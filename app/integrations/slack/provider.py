@@ -275,6 +275,7 @@ class SlackPlatformProvider:
         self._block_actions: dict[str, Callable[..., object]] = {}
         self._attachment_actions: dict[str, Callable[..., object]] = {}
         self._view_submissions: dict[str, Callable[..., object]] = {}
+        self._events: dict[str, Callable[..., object]] = {}
         self._legacy_ids: dict[str, str] = {}
         # A value-scoped alias shares one posted callback id between listeners, one owner per button value;
         # attached after the exact ids with a value matcher, so an unclaimed value reaches a later (legacy) listener.
@@ -741,6 +742,15 @@ class SlackPlatformProvider:
         """
         self._register_listener("view submission", self._view_submissions, callback_id, listener)
 
+    def register_event(self, event_type: str, listener: Callable[..., object]) -> None:
+        """Register a native Bolt listener for every event of one Slack event type.
+
+        Raises:
+            ValueError: The event type is blank or already registered.
+            RuntimeError: Listeners were already attached to the Bolt app.
+        """
+        self._register_listener("event", self._events, event_type, listener)
+
     def _register_action(
         self,
         kind: str,
@@ -784,7 +794,7 @@ class SlackPlatformProvider:
         self._logger.debug("slack_listener_registered", kind=kind, listener_id=listener_id)
 
     def _attach_interaction_listeners(self) -> None:
-        """Attach the registered block-action, attachment-action and view-submission listeners to the Bolt app, unwrapped."""
+        """Attach the registered action, view-submission and event listeners to the Bolt app, unwrapped."""
         if not self._app:
             return
         for action_id, listener in self._block_actions.items():
@@ -795,6 +805,8 @@ class SlackPlatformProvider:
             self._app.attachment_action(callback_id, matchers=[_value_in(values)])(listener)
         for callback_id, listener in self._view_submissions.items():
             self._app.view_submission(callback_id)(listener)
+        for event_type, listener in self._events.items():
+            self._app.event(event_type)(listener)
         self._listeners_attached = True
         self._logger.debug(
             "slack_interaction_listeners_attached",
@@ -802,6 +814,7 @@ class SlackPlatformProvider:
             attachment_actions=sorted(self._attachment_actions),
             scoped_attachment_actions=sorted(f"{callback_id}:{value}" for callback_id, value in self._legacy_callback_values),
             view_submissions=sorted(self._view_submissions),
+            events=sorted(self._events),
         )
 
     def _tokenize_command_text(self, text: str) -> list[str]:

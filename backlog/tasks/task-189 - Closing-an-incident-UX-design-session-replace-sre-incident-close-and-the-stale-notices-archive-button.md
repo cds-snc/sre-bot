@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T13:43:00Z'
-updated_date: '2026-11-20T22:05:00Z'
+updated_date: '2026-11-30T15:03:00Z'
 labels:
   - incident
   - ux
@@ -36,6 +36,7 @@ Questions for the session: who may close and what confirms it (a guard against c
 - [ ] #3 The fate of /sre incident close and the stale notice's archive button is decided with 90-day production usage evidence (migration.md step 4)
 - [ ] #4 Implementation tasks are created or re-cut (the response archive service, the stale nudge in TASK-145.9.2 if affected, postmortem's meeting post) and placed in the doc-11 or doc-15 queue
 - [ ] #5 Closing within a coordinated incident is designed: a parent with children still open, a child closing and its roll-up to the parent, and when each one's conversation is archived (TASK-165.5, TASK-165.3)
+- [ ] #6 Nudge cadence and snooze are decided: how often a stale or overdue notice repeats, whether and how long Ignore delays it and where that is stored, designed together with TASK-192's overdue reminders in the same conversation
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -52,6 +53,14 @@ created: 2026-11-20T22:05:00Z
 ---
 
 2026-11-20 (human, TASK-145.10 program-scope rulings): Closed comes after Reviewed or after a postmortem opt-out with a reason (TASK-147.1); archiving the conversation waits for it. The postmortem meeting lifecycle is TASK-145.10.6.
+
+---
+
+created: 2026-11-30T15:03:00Z
+
+---
+
+2026-11-30 (human, TASK-145.9.2 OQ4 and OQ8): AC added. Also resolve: the 2026-11-20 ruling (Closed comes after Reviewed, archiving waits for it) against the rebuilt archive button, which closes at once. TASK-145.9.2.4 keeps the three buttons and rewords Ignore's reply, which promised a 14-day delay that never happened.
 
 ---
 <!-- COMMENTS:END -->

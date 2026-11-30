@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T22:04:00Z'
-updated_date: '2026-11-25T15:18:00Z'
+updated_date: '2026-11-30T15:03:00Z'
 labels:
   - incident
   - features
@@ -32,6 +32,8 @@ Stack M layer M3, the production-changing cutover. plugin.py, entrypoints/slack.
 - [ ] #4 incident-management.md Postmortem availability paragraph written; INVENTORY.md rows updated
 - [ ] #5 ruff, mypy, the four make checks and pytest tests --ignore=tests/smoke pass
 - [ ] #6 Legacy calendar and holiday code is deleted with its last caller: insert_event, get_freebusy, generate_unique_id (core/adapters/google_calendar.py), get_federal_holidays and postmortem/adapters/public_holidays.py, the legacy find_first_available_slot/identify_unavailable_users path, and their tests (legacy cases of test_incident_core_calendar_adapter.py, test_incident_postmortem_public_holidays_fetch.py, test_incident_postmortem_slot_search.py); the retro pin's holiday stub is rewired to InMemoryHolidayCalendar; the Calendar insert entry leaves outbound-clients.md's per-call num_retries=0 list; the postmortem plugin requires the [canada_holidays] tenant at boot
+- [ ] #7 The bridge registration of incident.postmortem.schedule in modules/incident/incident_helper.py is deleted and the plugin claims the id natively
+- [ ] #8 The stale notice shows the schedule button only while incident.postmortem is enabled; decisions/incident-management.md (common/ action ids) states that a subdomain renders another plugin's control only while its owner is enabled
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -50,6 +52,14 @@ created: 2026-11-25T15:18:00Z
 ---
 
 2026-11-25 (TASK-145.10.2 rulings, human): legacy deletions moved here (AC #6, OQ1); NC8 amended: no reminder override (events.reminders is the bot user's only), NC8 = description and one requestId source.
+
+---
+
+created: 2026-11-30T15:03:00Z
+
+---
+
+2026-11-30 (human, TASK-145.9.2 OQ6): two ACs added; the mechanism is decided in this task's plan.
 
 ---
 <!-- COMMENTS:END -->

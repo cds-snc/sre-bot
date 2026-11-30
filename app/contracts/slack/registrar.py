@@ -3,7 +3,7 @@
 The ``register_slack_commands`` hookspec hands features this Protocol, never
 the Slack SDK runtime (the Bolt app or the platform provider). Through it a
 feature registers commands, and native Bolt listeners for block actions,
-legacy attachment actions and view submissions.
+legacy attachment actions, view submissions and Slack events.
 
 See: decisions/platform-entrypoints.md, decisions/transport-slack.md
 """
@@ -138,5 +138,24 @@ class SlackCommandRegistrar(Protocol):
         Raises:
             ValueError: The id is blank, lacks the plugin's prefix or is
                 already registered; this aborts boot.
+        """
+        ...
+
+    def register_event(self, event_type: str, listener: Callable[..., object]) -> None:
+        """Register a native Bolt listener for every event of one Slack event type.
+
+        The listener takes Bolt's own arguments by name (``ack``, ``body``,
+        ``event``, ``client``, ...), acks first, then does its work, and returns
+        at once for an event it has no interest in: no matcher is taken. It is
+        the only listener that runs for its event type.
+
+        Args:
+            event_type: Slack's own event type (e.g. "reaction_added"); it
+                carries no plugin prefix.
+            listener: The Bolt listener.
+
+        Raises:
+            ValueError: The event type is blank or already registered, by this
+                plugin or another; this aborts boot.
         """
         ...

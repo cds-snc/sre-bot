@@ -6,10 +6,10 @@ registers carries that plugin's entry-point name and two plugins cannot
 claim the same id. A legacy id (an alias already posted in Slack messages) is
 exempt from the prefix, must be non-blank and unique, and is logged once at
 registration so the legacy contract task can find it; a value-scoped legacy
-callback id is logged once per value. Commands and the reply
-interface pass through unchanged.
+callback id is logged once per value. Commands, events (whose types are
+Slack's own names) and the reply interface pass through unchanged.
 
-See: decisions/transport-slack.md (Block actions and view submissions),
+See: decisions/transport-slack.md (Block actions and view submissions, Events),
 decisions/platform-entrypoints.md rule 2
 """
 
@@ -112,6 +112,10 @@ class PluginSlackRegistrar:
         """Register a view submission whose id starts with the plugin's entry-point name."""
         self._require_own_prefix(callback_id)
         self._registrar.register_view_submission(callback_id, listener)
+
+    def register_event(self, event_type: str, listener: Callable[..., object]) -> None:
+        """Register an event listener on the host registrar unchanged; the host refuses a second one for its type."""
+        self._registrar.register_event(event_type, listener)
 
     def _require_valid_legacy_ids(self, legacy_ids: Sequence[str]) -> None:
         if any(not legacy_id.strip() for legacy_id in legacy_ids):

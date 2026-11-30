@@ -65,7 +65,7 @@ def test_registrar_register_command_mirrors_the_runtime_provider_signature() -> 
     }
 
 
-@pytest.mark.parametrize("method", ["register_block_action", "register_view_submission"])
+@pytest.mark.parametrize("method", ["register_block_action", "register_event", "register_view_submission"])
 def test_registrar_listener_methods_mirror_the_runtime_provider_signature(method: str) -> None:
     protocol_params = inspect.signature(getattr(SlackCommandRegistrar, method)).parameters
     provider_params = inspect.signature(getattr(SlackPlatformProvider, method)).parameters
