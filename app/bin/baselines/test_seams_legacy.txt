@@ -12,6 +12,5 @@ inline:tests/integration/legacy_surface/test_incident_updates_command_surface.py
 inline:tests/integration/legacy_surface/test_slack_command_registration_surface.py::features.incident.scribe.service.draft_incident_document
 inline:tests/integration/legacy_surface/test_slack_command_registration_surface.py::features.incident.scribe.service.summarize_transcript
 inline:tests/integration/legacy_surface/test_slack_command_registration_surface.py::modules.sre.platforms.slack.incident_helper.handle_incident_command
-inline:tests/integration/legacy_surface/test_slack_command_registration_surface.py::modules.sre.platforms.slack.webhook_helper.handle_webhook_command
 legacy_scribe_transcript_reader_seam::features.incident.scribe.service.get_incident_transcript_reader  # TASK-145.11
 legacy_sre_web_client_seam::modules.sre.platforms.slack._web_client  # TASK-145.13
