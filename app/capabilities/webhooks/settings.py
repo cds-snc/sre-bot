@@ -126,6 +126,7 @@ class WebhooksSettings(ConfigurationSlice):
             max_render_chars=self.max_render_chars,
             max_context_depth=self.max_context_depth,
             email_lookups_per_message=self.email_lookups_per_message,
+            max_json_depth=self.max_json_depth,
         )
 
 

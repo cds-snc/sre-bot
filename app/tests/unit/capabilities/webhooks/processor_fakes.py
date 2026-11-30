@@ -7,14 +7,14 @@ tokens are deterministic.
 """
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any
 
 from capabilities.webhooks.domain.events import EventType, InboundEvent
-from capabilities.webhooks.domain.extensions import EventAction, EventContext
+from capabilities.webhooks.domain.extensions import EventAction, EventContext, EventHandler
 from capabilities.webhooks.domain.inbox import InboxItem, ItemKind, ProtocolDelivery, item_key
 from capabilities.webhooks.domain.kinds import AuthTier, Destination, Owner, WebhookInstance
 from capabilities.webhooks.domain.messages import OutboundMessage
@@ -154,17 +154,24 @@ class World:
 
 
 def world(
-    *, instance_: WebhookInstance | None = None, jitter: Callable[[], float] = lambda: 1.0, records: RecordStore | None = None
+    *,
+    instance_: WebhookInstance | None = None,
+    jitter: Callable[[], float] = lambda: 1.0,
+    records: RecordStore | None = None,
+    kinds: Sequence[dict[str, Any]] = (),
+    handlers: Mapping[str, EventHandler] = MappingProxyType({}),
 ) -> World:
     catalogue = InMemoryContentCatalogue()
     catalogue.add(sender_kinds_content_kind(), "budget-alert", build_kind(kind_document()))
+    for document in kinds:
+        catalogue.add(sender_kinds_content_kind(), document["id"], build_kind(document))
     poster, consumer, confirmer, clock = Poster(), Consumer(), Confirmer(), Clock()
     instances = Instances({"ref-1": instance_ or instance()})
     inbox = RecordInboxStore(records or InMemoryRecordStore(), inbox_table("inbox"))
     tokens = iter(f"token-{n}" for n in range(1000))
     extensions = WebhookExtensions(
         consumers=MappingProxyType({EventType.ALERT: (RegisteredConsumer("incident", consumer),)}),
-        handlers=MappingProxyType({}),
+        handlers=handlers,
         service_scopes=object(),
     )
     processor = WebhookProcessor(

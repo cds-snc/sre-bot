@@ -9,7 +9,8 @@ allowlist is refused. Each refusal is ``UNAUTHENTIC``, which the route answers 4
 generic body. A certificate that could not be fetched is ``UNAVAILABLE`` (503), so SNS retries.
 
 The decoded document holds the signed fields only, with ``Message`` parsed when it is a strict
-JSON object, so sender kinds match ``$.Message.<field>`` (decisions/webhooks.md 2).
+JSON object, so sender kinds match ``$.Message.<field>``, and unwrapped when it is a JSON
+string (decisions/webhooks.md 2).
 """
 
 import base64
@@ -93,7 +94,7 @@ def _document(message: SnsMessage, max_depth: int) -> JsonDocument:
         parsed = loads_strict(message.Message, max_depth=max_depth)
     except StrictJsonError:
         parsed = None
-    if isinstance(parsed, dict):
+    if isinstance(parsed, dict | str):
         document["Message"] = parsed
     return document
 

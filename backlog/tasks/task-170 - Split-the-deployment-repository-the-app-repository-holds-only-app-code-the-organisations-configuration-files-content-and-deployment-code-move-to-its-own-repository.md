@@ -7,7 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-10-26T22:38:00Z'
-updated_date: '2026-11-25T20:53:00Z'
+updated_date: '2026-11-30T17:16:00Z'
 labels:
   - configuration
   - deployment
@@ -29,6 +29,12 @@ End state recorded in decisions/product-scope.md and decisions/configuration.md 
 - [ ] #2 This organisation's instance is configured, deployed and rolled back from its deployment repository, and production behaviour is unchanged
 - [ ] #3 decisions/configuration.md, deployment.md and product-scope.md describe the two repositories
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-11-30 (TASK-37.3 plan, human-approved): CODEOWNERS for content is TASK-203; its entries move here with the content.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

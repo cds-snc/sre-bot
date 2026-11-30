@@ -1,0 +1,24 @@
+kind: webhooks/sender-kinds
+version: 1
+id: budget-notification
+event: alert
+mentions: true
+match:
+  all:
+    - {path: "$.Message", op: contains, value: "AWS Budget Notification"}
+fields:
+  topic: {path: "$.TopicArn"}
+  subject: {path: "$.Subject"}
+  text: {path: "$.Message", required: true}
+templates:
+  title:
+    en-US: '💸 Budget alert | {{ fields.topic | split: ":" | slice: 4, 1 | first | default: "unknown" | truncate: 150 }}'
+    fr-FR: '💸 Alerte de budget | {{ fields.topic | split: ":" | slice: 4, 1 | first | default: "inconnu" | truncate: 150 }}'
+  summary: {en-US: "", fr-FR: ""}
+  details: |-
+    {{ fields.subject | truncate: 150 }}
+    {{ fields.text | truncate: 2700 }}
+links:
+  - url: "https://console.amazon.com/billing/home#/budgets"
+    allowed_hosts: [console.amazon.com]
+    label: {en-US: "Open the budgets", fr-FR: "Ouvrir les budgets"}

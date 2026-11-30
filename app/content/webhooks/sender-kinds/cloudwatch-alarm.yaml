@@ -1,0 +1,37 @@
+kind: webhooks/sender-kinds
+version: 1
+id: cloudwatch-alarm
+event: alert
+mentions: true
+match:
+  all:
+    - {path: "$.Message.AlarmArn", op: exists, value: true}
+fields:
+  arn: {path: "$.Message.AlarmArn"}
+  name: {path: "$.Message.AlarmName"}
+  account: {path: "$.Message.AWSAccountId"}
+  state: {path: "$.Message.NewStateValue"}
+  old_state: {path: "$.Message.OldStateValue"}
+  reason: {path: "$.Message.NewStateReason"}
+  description: {path: "$.Message.AlarmDescription"}
+templates:
+  title:
+    en-US: '{% case fields.state %}{% when "ALARM" %}🔥{% when "OK" %}✅{% else %}🤷‍♀️{% endcase %} CloudWatch alert | {{ fields.name | default: "Unknown alarm" | truncate: 150 }}'
+    fr-FR: '{% case fields.state %}{% when "ALARM" %}🔥{% when "OK" %}✅{% else %}🤷‍♀️{% endcase %} Alerte CloudWatch | {{ fields.name | default: "Alarme inconnue" | truncate: 150 }}'
+  summary:
+    en-US: |-
+      Region: {{ fields.arn | split: ":" | slice: 3, 1 | first | default: "unknown" | truncate: 150 }} | Account: {{ fields.account | default: "unknown" | truncate: 150 }}
+      New state: {{ fields.state | default: "UNKNOWN" | truncate: 150 }} | Old state: {{ fields.old_state | default: "UNKNOWN" | truncate: 150 }}
+    fr-FR: |-
+      Région : {{ fields.arn | split: ":" | slice: 3, 1 | first | default: "inconnue" | truncate: 150 }} | Compte : {{ fields.account | default: "inconnu" | truncate: 150 }}
+      Nouvel état : {{ fields.state | default: "UNKNOWN" | truncate: 150 }} | Ancien état : {{ fields.old_state | default: "UNKNOWN" | truncate: 150 }}
+  details: |-
+    {{ fields.description | truncate: 1400 }}
+    {{ fields.reason | truncate: 1400 }}
+links:
+  - url: 'https://console.aws.amazon.com/cloudwatch/home?region={{ fields.arn | split: ":" | slice: 3, 1 | first | truncate: 500 }}#alarm:alarmFilter=ANY;name={{ fields.name | replace: " ", "%20" | replace: "\n", "" | truncate: 500 }}'
+    allowed_hosts: [console.aws.amazon.com]
+    label: {en-US: "Open the alarm", fr-FR: "Ouvrir l'alarme"}
+alert:
+  status: '{% case fields.state %}{% when "ALARM" %}firing{% when "OK" %}resolved{% else %}info{% endcase %}'
+  dedup_key: "{{ fields.arn | truncate: 500 }}"

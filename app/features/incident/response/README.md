@@ -119,6 +119,8 @@ Slack (`entrypoints/slack_declare.py`, views in `slack_declare_views.py`):
   languages), then declared with the view id as idempotency key. The success view opens on the
   submission's trigger; a refused record or a missing channel is told to the declarer in a direct
   message; a failed later step posts a warning in the incident channel.
+- `service/alert_triage.py` contributes the triage actions to alerts the webhooks capability posts
+  (`incident.response.alert_call`, `incident.response.alert_ignore`); dark until TASK-37.4.3.
 - The alert buttons (`incident.response.alert_buttons`, legacy alias
   `handle_incident_action_buttons` for alerts posted before it): `call-incident` opens the
   form named after the alert with its channel and message, which become the source alert;

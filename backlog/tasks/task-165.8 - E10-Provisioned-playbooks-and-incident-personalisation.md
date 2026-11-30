@@ -4,7 +4,7 @@ title: E10 Provisioned playbooks and incident personalisation
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:59:00Z'
-updated_date: '2026-11-04T16:44:00Z'
+updated_date: '2026-11-30T17:16:00Z'
 labels:
   - incident
   - content
@@ -13,6 +13,7 @@ dependencies:
   - TASK-165.4
   - TASK-178
   - TASK-134
+  - TASK-203
 references:
   - .claude/skills/domain-model-evolution/SKILL.md
 parent_task_id: TASK-165

@@ -4,6 +4,7 @@ title: 'Webhooks slice 7: inbox on QueueService'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
+updated_date: '2026-11-30T17:16:00Z'
 labels:
   - migration
   - webhooks
@@ -45,3 +46,9 @@ Change notice: none expected (no caller-visible change); confirm at planning.
 - [ ] #4 Consumers and handlers are collected once at startup through the extension-point phase; no pluggy hook is called per request (test)
 - [ ] #5 TASK-36 smoke tests pass; existing Slack-render webhooks are unaffected
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-11-30 hand-off from TASK-37.3 plan D13 (human-approved): the sensitive-kind rule (no body in the fallback, no consumers, envelope emptied once done) carries onto the queue.
+<!-- SECTION:NOTES:END -->

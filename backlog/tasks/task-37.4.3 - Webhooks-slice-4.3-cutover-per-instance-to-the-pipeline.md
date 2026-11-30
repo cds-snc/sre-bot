@@ -4,7 +4,7 @@ title: 'Webhooks slice 4.3: cutover per instance to the pipeline'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:48:00Z'
-updated_date: '2026-11-27T17:31:00Z'
+updated_date: '2026-11-30T17:16:00Z'
 labels:
   - migration
   - webhooks
@@ -56,6 +56,8 @@ Change notice: developer notice, no action needed: redelivered SNS messages post
 - [ ] #8 TASK-36 smoke tests pass after cutover (test)
 - [ ] #9 The PR body carries the developer change notice (no action needed) (review)
 - [ ] #10 The inbox sweeper job (built dark in TASK-37.2.2) registers through register_background_jobs with a lease_ttl from [webhooks], so retry, takeover of an expired lease and dead-lettering run once the first instance is on the pipeline (test)
+- [ ] #11 The incident feature listens for incident.response.alert_call and incident.response.alert_ignore, whose value names instance_ref and delivery id (contributed by TASK-37.3's alert consumer) (test)
+- [ ] #12 The leak pin test_webhook_route_sns_api_key_leak_is_revoked_and_announced_in_both_channels is edited as a named change of kind (b): the instance channel gets a neutral notice and only the leak channel the outcome (test)
 <!-- AC:END -->
 
 ## Implementation Notes

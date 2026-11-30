@@ -3,10 +3,10 @@ id: TASK-37.3
 title: >-
   Webhooks slice 3: sender kinds as content, the Notify revocation handler and
   the incident alert consumer (dark)
-status: To Do
+status: Done
 assignee: []
 created_date: 2026-07-28 18:40
-updated_date: '2026-11-30T17:07:00Z'
+updated_date: '2026-11-30T18:00:00Z'
 labels:
   - migration
   - webhooks
@@ -50,17 +50,15 @@ Change notice: none (dark slice, packet section 7.4).
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Each legacy sender kind is a YAML file under app/content/webhooks/sender-kinds/ with an example under app/content/examples/webhooks/sender-kinds/; the kind is required and make check-content-schemas is green (check)
-- [ ] #2 For every TASK-36.2 fixture the content renders the same message as the legacy handler (parity test per kind)
-- [ ] #3 An injection case per kind: <!channel>, <@U123> and <https://x|y> in payload fields render inert (test)
-- [ ] #4 Matching order is declared, so the F-E tie no longer depends on os.listdir order; a suppress: true kind acknowledges with no post, replacing the F-F 400 (test)
-- [ ] #5 The Notify key-revocation handler lives in its own package, is registered by id through the webhooks hookspec, uses a linear regex and async httpx through the TASK-25.8 Notify client, runs from the inbox item and acts once per delivery id (test)
-- [ ] #6 The incident feature registers an alert consumer that contributes the triage actions; webhooks core imports no feature and the button contract is unchanged (test)
-- [ ] #7 A CODEOWNERS entry exists for each app/content/<owner>/ folder when its first content lands, and a check fails when a folder under app/content/ has no CODEOWNERS entry (check)
-- [ ] #8 The slice is dark: no instance uses the kinds and no route is mounted (review)
-- [ ] #9 Each kind's bot-worded templates hold en-US and fr-FR wording, the French reviewed by a human before merge; parity tests compare the en-US part (test + review)
-- [ ] #10 A kind whose handler: id no plugin registered fails boot naming the file (test)
-- [ ] #11 The Notify package's product area is named; the webhooks enablement key sits in that area's table, or in [plugins.shared] when its consumers span areas (check)
+- [x] #1 Each of the 10 legacy sender kinds other than api_key_detected is a YAML file under app/content/webhooks/sender-kinds/ with an example under app/content/examples/webhooks/sender-kinds/, and make check-content-schemas is green (check)
+- [x] #2 For every TASK-36.2 fixture of those kinds the content carries every fact the fixture lists (parity test per kind)
+- [x] #3 An injection case per kind: <!channel>, <@U123> and <https://x|y> in payload fields render inert (test)
+- [x] #4 Matching order is declared, so the F-E tie no longer depends on os.listdir order; a suppress: true kind acknowledges with no post, replacing the F-F 400 (test)
+- [x] #5 The incident feature registers an alert consumer that contributes the triage actions; webhooks core imports no feature and the button contract is unchanged (test)
+- [x] #6 The slice is dark for deliveries: no instance uses the kinds and no route is mounted (review)
+- [x] #7 Each kind's bot-worded templates hold en-US and fr-FR wording, the French reviewed by a human before merge; parity tests compare the en-US part (test + review)
+- [x] #8 A legacy_slack_json instance that lists kinds tries them in order and passes through when none matches; a kind that names a handler never runs on an unsigned protocol (test)
+- [x] #9 split, a content-authored link URL with required allowed hosts, json_path and a JSON-string SNS Message work within the existing limits, each with a boundary and an adversarial case (test)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -161,6 +159,10 @@ Sources: OWASP Webhook Security, Secrets Management, Logging; Svix Payload Reten
 2026-11-30 (planning, hand-offs from doc-11): from TASK-25.8, the Notify handler builds its client with build_notify_client's timeout_seconds and connect_retries under [webhooks] inline_processing_deadline_seconds, acts once per delivery id and never logs the key; TASK-161 is absorbed (AC #2, the [notify_api_key_leak] settings class) and archived as superseded. From TASK-37.2.4, planning decides seal or drop for the leaked key (plan D13). Hand-offs this plan makes, if approved: TASK-37.4.1 gives Upptime instances legacy_text and takes the AccessRequest evidence (D5, D10); TASK-37.4.3 adds the listeners for the incident.response.alert_* actions (D8); TASK-37.4.2's reviewed differences start from plan section 5.
 
 2026-11-30 (plan v2): the hand-off above naming legacy_text is superseded: Upptime instances stay on legacy_slack_json with the upptime kind (plan D5).
+
+2026-11-30: **implemented** (plan v2). ~190 production LOC in 14 files, 20 YAML files. Files: domain/rendering.py (split, link url templates), extraction.py and kinds.py (json_path), schemas.py, service.py (kinds on legacy_slack_json, no handler on an unsigned protocol), http_aws_sns.py (JSON-string Message), features/incident/response/service/alert_triage.py (under service/: the layout table has no consumer module name), locales, content/webhooks/sender-kinds and examples. Deviations: split is our own plain filter (python-liquid's runs a regex on a space and returns markup); every interpolation in the content is truncated, because an oversized value otherwise exceeds the render cap and falls back (test over every kind). Further named difference for the shadow run: IP addresses are no longer turned into geolocate links for kinds (the legacy route did; forwarded Slack JSON is not affected here). Evidence: ruff clean; make check-import-contracts (16 kept), check-package-shape, check-test-seams, check-settings-key-ownership, check-content-schemas pass; full mypy 33 errors in 11 untouched files (pre-existing); full pytest 8904 passed, run on main e929cdc2 before the rebase onto 91ccc343. Image: COPY app/ with only *.md excluded, so content ships (Dockerfile:16). Open: AC #7, the human review of the French wording.
+
+2026-11-30 (human): the French wording is approved (AC #7); no check is open, so Done ships with this PR.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -222,4 +224,18 @@ created: 2026-11-30T17:07:00Z
 2026-11-30 (human: Q1 split approved; CODEOWNERS owners not defined yet, other teams to consult). Proposed AC changes, awaiting approval with plan v2: #1 drop 'the kind is required' (moves to TASK-37.4.2); #2 reworded to 'the content carries every fact the TASK-36.2 fixture lists'; #5, #10, #11 move to TASK-37.3.1; #7 moves to a new task (proposed TASK-203). Proposed on other tasks: 37.4.1 AC #2 unchanged (D5), takes the AccessRequest evidence; 37.4.2 gains required=True; 37.4.3 gains the alert-action listeners and the leak-pin edit; 37.7 carries the sensitive flag; 125 and 170 notes; 165.8 depends on TASK-203.
 
 ---
+
+created: 2026-11-30T17:15:00Z
+
+---
+
+2026-11-30 (human): plan v2 and Q2, Q4, Q5, Q6 approved. AC changes applied: old #5, #10 and #11 moved to TASK-37.3.1; old #7 (CODEOWNERS) to TASK-203; #1 drops 'the kind is required' (TASK-37.4.2); #2 reworded to facts (migration.md step 2); the last two ACs cover the approved engine additions.
+
+---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Ten legacy sender kinds as content with examples, parity, injection and oversized-text tests; engine additions (split, content link URLs, json_path, JSON-string SNS Message, kinds on legacy_slack_json with no handler on an unsigned protocol); the incident alert consumer. Dark for deliveries; content loads at boot. The Notify handler is TASK-37.3.1 and CODEOWNERS is TASK-203. Full pytest 8904 passed; mypy 33 pre-existing in untouched files.
+<!-- SECTION:FINAL_SUMMARY:END -->

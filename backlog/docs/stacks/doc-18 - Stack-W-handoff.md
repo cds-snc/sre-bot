@@ -3,7 +3,7 @@ id: doc-18
 title: Stack W handoff
 type: guide
 created_date: '2026-11-25T20:23:00Z'
-updated_date: '2026-11-30T17:07:00Z'
+updated_date: '2026-11-30T17:59:00Z'
 ---
 ## Stack
 
@@ -36,28 +36,26 @@ updated_date: '2026-11-30T17:07:00Z'
 | W2 | TASK-37.2.1 event model, sender-kind content kind, engines, [webhooks] settings, Destination as a workplace reference | `stack-w/task-37.2.1-event-model` | #1891 | merged | merged 2026-11-27 (63ba6cd6); TASK-37.2.1 closed Done 2026-11-27 (committed on row 22.1a's branch `task-25.8-notify-outbound-client`) |
 | W2b | TASK-37.2.3 event-consumer extension point, platform-neutral Slack poster, fallback rendering, Translator contract | `stack-w/task-37.2.3-event-consumers` | #1896 | in review (bottom open layer, targets main) | all 10 ACs checked; In Progress; submitted 2026-11-27 and retitled; rebased onto main e929cdc2 by hand 2026-11-30 (conflicts with TASK-25.8 in outbound-clients.md and webhooks.md, both sides kept); before that rebased onto main abeff06e by hand 2026-11-30; before that onto 776ba97d 2026-11-27 (`git rebase --onto origin/main 63ba6cd6`: `gh stack sync` could not find the base because the merged W2 ref predates its squash), no conflict; shares server/lifespan.py, server/plugins/extension_points.py, integrations/slack/client.py, contracts/i18n/translator.py and three ADRs with main (keep both sides on rebase) |
 | W3 | TASK-37.2.2 async ingest: aws_sns and legacy_slack_json protocols, WebhookStore, the inbox on the records contract, inline processor, sweeper (built, not registered), route (not mounted) | `stack-w/task-37.2.2-async-ingest` | #1898 | in review | plan approved 2026-11-27 (D1-D20; one PR under a size-gate exception); plan commit 49f970e8, code commit 028c94f1; all 12 ACs checked, full mypy 33 pre-existing in untouched files, full pytest 8667 passed; In Progress; submitted 2026-11-27; rebased onto W2b 2026-11-27 (one conflict, the TASK-37.2.4 task file: main's copy kept per the side-row rule); stays open while W4 is planned; rebased onto W2b 2026-11-30 (one conflict, webhooks.md Changes, both sides kept) |
-| W4 | TASK-37.3 sender kinds as YAML, parity and injection tests, incident alert consumer | `stack-w/task-37.3-sender-kinds` | - | planned, awaiting approval | plan v2 2026-11-30, awaiting approval; split approved (human); the branch holds no code |
+| W4 | TASK-37.3 sender kinds as YAML, parity and injection tests, incident alert consumer | `stack-w/task-37.3-sender-kinds` | set at submit | in review once submitted | plan v2 approved 2026-11-30; implemented; pytest 8904 passed, mypy 33 pre-existing in untouched files; every AC checked (French approved by the human 2026-11-30); Done ships in its PR; loads content at boot; plan commit 68f88413 |
 | W4b | TASK-37.3.1 Notify key-leak feature, its kind, the sensitive flag | - | - | planned (task, no plan) | above W4; absorbs TASK-161 |
 
 ## Position
 
-- Top of stack: `stack-w/task-37.3-sender-kinds` (W4, no PR), above W3 (#1898) and W2b (#1896, the bottom open layer, targeting main). W1 (#1889) and W2 (#1891) merged; main at e929cdc2 (#1905). W2b is 052678b7 and W3 8386677a, both pushed. The W4 plan and this doc are the branch's only changes until the plan commit.
+- Top of stack: `stack-w/task-37.3-sender-kinds` (W4), above W3 (#1898) and W2b (#1896, the bottom open layer, targeting main). W1 (#1889) and W2 (#1891) merged; main at 91ccc343 (#1910). The stack block of 2026-11-30 rebases W2b, W3 and W4 onto it (no conflict; `uv lock` leaves uv.lock unchanged, `[options]` kept) and submits W4.
 - When a merged layer's local ref predates its squash and `gh stack sync` reports it cannot determine the previous base: rebase the bottom open layer with `git rebase --onto origin/main <squash commit of the merged layer> <bottom branch>`, each layer above with `git rebase --onto <rebased layer below> <its old tip> <branch>`, then `gh stack push`.
-- Row 22.1a (#1905) merged. Open Lane B side PRs: 22.1d #1910 (TASK-196) and 22.3b #1911 (TASK-198). Once #1911 merges, W3 drops its old-name copy of the TASK-198 file when it rebases; once #1910 merges, W3 runs `uv lock` and keeps `[options]`.
+- Rows 22.1a (#1905) and 22.1d (#1910) merged. Open side PR: 22.3b #1911 (TASK-198); once it merges, W3 drops its old-name copy of the TASK-198 file when it rebases.
 - Background agents: none.
 
 ## Next actions
 
-1. W2b and W3 stay open (W4 is planned): never merge them.
-2. **human**: commit the W4 plan; approve or correct TASK-37.3's plan (section 7: Q2, Q4, Q5, Q6).
-3. **agent**: on approval, apply the proposed AC and scope changes (TASK-37.3 comment of 2026-11-30) and implement W4; then plan W4b above it and archive TASK-161.
-4. **agent, later**: rows 22.12a and 22.12b (TASK-197) before 22.13.
+1. W2b, W3 and W4 stay open (W4b is planned above W4): never merge W4 while it is the top layer.
+2. **agent**: plan W4b (TASK-37.3.1) on a branch above W4; archive TASK-161 in its plan commit. Design input: TASK-37.3 plan D11-D16 and section 8, approved.
+3. **agent, later**: rows 22.12a and 22.12b (TASK-197) before 22.13.
 
 ## Open decisions
 
-- TASK-37.3 plan v2: Q2 (kinds on legacy_slack_json), Q4 (CODEOWNERS home, TASK-203), Q5 (leaked key dropped once handled), Q6 (neutral notice in the instance channel, a named change).
+- None. Q1, Q2, Q4, Q5 and Q6 of TASK-37.3 approved 2026-11-30 (human).
 
 ## Planning queue
 
-- W4 TASK-37.3: plan v2 awaiting approval.
-- W4b TASK-37.3.1: plan once W4 is implemented.
+- W4b TASK-37.3.1: plan next; waits on W4 open in review.

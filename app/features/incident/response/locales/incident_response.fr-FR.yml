@@ -154,3 +154,5 @@ incident_response:
   declare.post.source_alert_unlinked: "Alerte d'origine : un message dans {channel}"
   declare.post.no_product: "aucun produit"
   alert.ignored: "{user} a pris connaissance et ignoré l'incident."
+  alert.action.call: "🎉 Déclarer un incident"
+  alert.action.ignore: "🙈 Prendre connaissance et ignorer"

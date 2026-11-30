@@ -65,6 +65,16 @@ async def test_the_document_holds_the_signed_fields_with_the_message_parsed() ->
     }
 
 
+@pytest.mark.parametrize(("message", "decoded_message"), [('"a\\nb"', "a\nb"), ('"\\"x\\""', '"x"'), ("7", "7"), ("[1]", "[1]")])
+async def test_a_message_that_is_a_json_string_is_its_text(message: str, decoded_message: str) -> None:
+    """One level is unwrapped; any other JSON value that is not an object stays the text it arrived as."""
+    decoded = await _protocol().decode(encoded(signed_message(message=message)), {}, _instance())
+
+    assert isinstance(decoded, ProtocolDelivery)
+    assert isinstance(decoded.document, dict)
+    assert decoded.document["Message"] == decoded_message
+
+
 async def test_a_text_message_stays_text() -> None:
     decoded = await _protocol().decode(encoded(signed_message(message="plain words")), {}, _instance())
 

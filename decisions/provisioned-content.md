@@ -46,9 +46,10 @@ scope: Organisation content supplied as files: format, location, loading and val
 
 ## Migration
 
-Tickets: the loader, the `[content]` settings and the validator landed with TASK-37.1, with no kind registered. The first kind, webhook sender kinds, is registered in TASK-37.2.1 and its content and examples land with TASK-37.3, which adds a CODEOWNERS entry per `app/content/<owner>/` folder when the first content lands; there is no CODEOWNERS file yet. TASK-170 moves the content root to the deployment repository and runs the validator there from the pinned image.
+Tickets: the loader, the `[content]` settings and the validator landed with TASK-37.1, with no kind registered. The first kind, webhook sender kinds, is registered in TASK-37.2.1 and its content and examples land with TASK-37.3, optional until TASK-37.4.2 makes the kind required. Tolerated until TASK-203: there is no CODEOWNERS file; content owners are not agreed yet with the teams concerned, and the repository's one-approval rule reviews content meanwhile. TASK-170 moves the content root to the deployment repository and runs the validator there from the pinned image.
 
 **Changes:**
 - 2026-10-28: Draft (TASK-167). YAML per item validated by the consumer's model with exported JSON Schema; one content-root key; loaded once at startup for enabled plugins; CODEOWNERS; the image is the version; examples for adopters; Git Sync not adopted for now (human).
 - 2026-10-28: Accepted (human review, TASK-167).
 - 2026-11-25: layout `<content root>/<owner>/<kind>/[<folder>/...]<id>.yaml` with self-describing files (`kind`, `version`) and duplicate mapping keys failing boot; schemas owned by the app in `app/content/schemas/` with a validator command over any root; loading moves to lifecycle phase 3 through `register_content_kinds` (the "configuration phase" sentence was wrong); the loader landed (TASK-37.1).
+- 2026-11-30: the first content landed without CODEOWNERS: owners are agreed with the teams first (TASK-203, human; moved from TASK-37.3).

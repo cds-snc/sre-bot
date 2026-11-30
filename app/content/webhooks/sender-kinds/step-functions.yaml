@@ -1,0 +1,59 @@
+kind: webhooks/sender-kinds
+version: 1
+id: step-functions
+event: alert
+mentions: true
+match:
+  all:
+    - {path: "$.Message.ExecutionArn", op: exists, value: true}
+    - {path: "$.Message.Status", op: exists, value: true}
+    - {path: "$.Message.StateMachineArn", op: contains, value: "arn:aws:states:"}
+fields:
+  execution_arn: {path: "$.Message.ExecutionArn", required: true}
+  machine_arn: {path: "$.Message.StateMachineArn", required: true}
+  status: {path: "$.Message.Status", required: true}
+  name: {path: "$.Message.Name"}
+  error: {path: "$.Message.Error"}
+  cause: {path: "$.Message.Cause"}
+  started: {path: "$.Message.StartDate", type: integer}
+  started_text: {path: "$.Message.StartDate"}
+  stopped: {path: "$.Message.StopDate", type: integer}
+  stopped_text: {path: "$.Message.StopDate"}
+  # The account request, as the account-provisioning workflow passes it in its JSON input.
+  account: {path: "$.Message.Input", json_path: "$.control_tower_event.account_request.control_tower_parameters.AccountName"}
+  account_request: {path: "$.Message.Input", json_path: "$.account_request.control_tower_parameters.AccountName"}
+  account_info: {path: "$.Message.Input", json_path: "$.account_info.account.name"}
+  reason: {path: "$.Message.Input", json_path: "$.control_tower_event.account_request.change_management_parameters.change_reason"}
+  reason_request: {path: "$.Message.Input", json_path: "$.account_request.change_management_parameters.change_reason"}
+  requester: {path: "$.Message.Input", json_path: "$.control_tower_event.account_request.change_management_parameters.change_requested_by"}
+  requester_request: {path: "$.Message.Input", json_path: "$.account_request.change_management_parameters.change_requested_by"}
+templates:
+  title:
+    en-US: >-
+      {% case fields.status %}{% when "SUCCEEDED" %}✅ Step Functions execution succeeded{% when "FAILED" %}❌ Step Functions execution failed{% when "TIMED_OUT" %}⏱️ Step Functions execution timed out{% when "ABORTED" %}🛑 Step Functions execution aborted{% else %}ℹ️ Step Functions execution: {{ fields.status | truncate: 150 }}{% endcase %} | {{ fields.machine_arn | split: ":" | slice: 6, 1 | first | truncate: 150 }}
+    fr-FR: >-
+      {% case fields.status %}{% when "SUCCEEDED" %}✅ Exécution Step Functions réussie{% when "FAILED" %}❌ Exécution Step Functions échouée{% when "TIMED_OUT" %}⏱️ Exécution Step Functions expirée{% when "ABORTED" %}🛑 Exécution Step Functions interrompue{% else %}ℹ️ Exécution Step Functions : {{ fields.status | truncate: 150 }}{% endcase %} | {{ fields.machine_arn | split: ":" | slice: 6, 1 | first | truncate: 150 }}
+  summary:
+    en-US: |-
+      Region: {{ fields.machine_arn | split: ":" | slice: 3, 1 | first | truncate: 150 }} | Account: {{ fields.machine_arn | split: ":" | slice: 4, 1 | first | truncate: 150 }}
+      Status: {{ fields.status | truncate: 150 }} | Execution: {{ fields.name | default: "Unknown" | truncate: 50 }}
+      Started: {% if fields.started %}{{ fields.started | divided_by: 1000 | date: "%Y-%m-%d %H:%M:%S UTC" | truncate: 150 }}{% else %}{{ fields.started_text | default: "N/A" | truncate: 150 }}{% endif %} | Stopped: {% if fields.stopped %}{{ fields.stopped | divided_by: 1000 | date: "%Y-%m-%d %H:%M:%S UTC" | truncate: 150 }}{% else %}{{ fields.stopped_text | default: "N/A" | truncate: 150 }}{% endif %}
+      {% if fields.machine_arn contains "aft-account-provisioning" %}Account: {{ fields.account | default: fields.account_request | default: fields.account_info | default: "Unknown" | truncate: 150 }}
+      Change reason: {{ fields.reason | default: fields.reason_request | default: "Not specified" | truncate: 150 }}
+      Requested by: {{ fields.requester | default: fields.requester_request | default: "Unknown" | truncate: 150 }}{% endif %}
+    fr-FR: |-
+      Région : {{ fields.machine_arn | split: ":" | slice: 3, 1 | first | truncate: 150 }} | Compte : {{ fields.machine_arn | split: ":" | slice: 4, 1 | first | truncate: 150 }}
+      État : {{ fields.status | truncate: 150 }} | Exécution : {{ fields.name | default: "Inconnue" | truncate: 50 }}
+      Début : {% if fields.started %}{{ fields.started | divided_by: 1000 | date: "%Y-%m-%d %H:%M:%S UTC" | truncate: 150 }}{% else %}{{ fields.started_text | default: "S.O." | truncate: 150 }}{% endif %} | Fin : {% if fields.stopped %}{{ fields.stopped | divided_by: 1000 | date: "%Y-%m-%d %H:%M:%S UTC" | truncate: 150 }}{% else %}{{ fields.stopped_text | default: "S.O." | truncate: 150 }}{% endif %}
+      {% if fields.machine_arn contains "aft-account-provisioning" %}Compte : {{ fields.account | default: fields.account_request | default: fields.account_info | default: "Inconnu" | truncate: 150 }}
+      Raison du changement : {{ fields.reason | default: fields.reason_request | default: "Non précisée" | truncate: 150 }}
+      Demandé par : {{ fields.requester | default: fields.requester_request | default: "Inconnu" | truncate: 150 }}{% endif %}
+  details: >-
+    {% if fields.status == "FAILED" %}{{ fields.error | default: "Unknown error" | truncate: 1000 }}: {{ fields.cause | default: "No cause provided" | truncate: 1800 }}{% endif %}
+links:
+  - url: 'https://console.aws.amazon.com/states/home?region={{ fields.machine_arn | split: ":" | slice: 3, 1 | first | truncate: 500 }}#/executions/details/{{ fields.execution_arn | replace: " ", "%20" | replace: "\n", "" | truncate: 500 }}'
+    allowed_hosts: [console.aws.amazon.com]
+    label: {en-US: "Open the execution", fr-FR: "Ouvrir l'exécution"}
+alert:
+  status: '{% if fields.status == "SUCCEEDED" %}resolved{% elsif fields.status == "RUNNING" %}info{% else %}firing{% endif %}'
+  dedup_key: "{{ fields.execution_arn | truncate: 500 }}"

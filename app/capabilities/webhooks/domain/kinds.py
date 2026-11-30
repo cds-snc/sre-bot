@@ -64,13 +64,17 @@ class FieldType(StrEnum):
 
 @dataclass(frozen=True)
 class FieldSpec:
-    """One field the kind extracts: its name, singular path, type and whether it must be present."""
+    """One field the kind extracts: its name, singular path, type and whether it must be present.
+
+    With ``json_path``, ``path`` selects a string holding JSON and ``json_path`` the value inside it.
+    """
 
     name: str
     path: JSONPath
     type: FieldType
     required: bool = False
     allowed_hosts: frozenset[str] = frozenset()
+    json_path: JSONPath | None = None
 
 
 @dataclass(frozen=True)
@@ -85,10 +89,16 @@ class LocalizedTemplate:
 
 @dataclass(frozen=True)
 class LinkSpec:
-    """A link built from a url field, under a fixed per-language label."""
+    """A link under a fixed per-language label: from a url field, or from a url template.
 
-    field: str
+    Exactly one of ``field`` and ``url`` is set. A template's rendered URL is used only when its
+    host is one of ``allowed_hosts``, so payload text never picks the host.
+    """
+
     label: LocalizedTemplate
+    field: str | None = None
+    url: Template | None = None
+    allowed_hosts: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

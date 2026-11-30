@@ -1,0 +1,24 @@
+kind: webhooks/sender-kinds
+version: 1
+id: abuse-notification
+event: alert
+mentions: true
+match:
+  all:
+    - {path: "$.Message.detail.service", op: equals, value: ABUSE}
+fields:
+  topic: {path: "$.TopicArn"}
+  code: {path: "$.Message.detail.eventTypeCode"}
+  description: {path: "$.Message.detail.eventDescription[0].latestDescription"}
+templates:
+  title:
+    en-US: '🚨 Abuse alert | {{ fields.code | replace: "_", " " | default: "Unknown event" | truncate: 150 }}'
+    fr-FR: '🚨 Alerte d''abus | {{ fields.code | replace: "_", " " | default: "Événement inconnu" | truncate: 150 }}'
+  summary:
+    en-US: 'Account: {{ fields.topic | split: ":" | slice: 4, 1 | first | default: "unknown" | truncate: 150 }}'
+    fr-FR: 'Compte : {{ fields.topic | split: ":" | slice: 4, 1 | first | default: "inconnu" | truncate: 150 }}'
+  details: "{{ fields.description | truncate: 2900 }}"
+links:
+  - url: "https://health.amazon.com/health/home#/account/dashboard/open-issues"
+    allowed_hosts: [health.amazon.com]
+    label: {en-US: "Open the health dashboard", fr-FR: "Ouvrir le tableau de bord de santé"}

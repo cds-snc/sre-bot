@@ -1,0 +1,16 @@
+kind: webhooks/sender-kinds
+version: 1
+id: iam-user
+event: alert
+mentions: true
+match:
+  all:
+    - {path: "$.Message", op: contains, value: "IAM User"}
+fields:
+  text: {path: "$.Message", required: true}
+templates:
+  title:
+    en-US: "👾 New IAM user created 👾"
+    fr-FR: "👾 Nouvel utilisateur IAM créé 👾"
+  summary: {en-US: "", fr-FR: ""}
+  details: "{{ fields.text | truncate: 2900 }}"
