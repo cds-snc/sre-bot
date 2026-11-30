@@ -16,13 +16,8 @@ from features.incident.core.adapters import google_docs as incident_drive
 from infrastructure.coordination import get_lease_store, run_if_leased
 from integrations import maxmind
 from integrations.opsgenie import build_opsgenie_client, classify_opsgenie_error, get_opsgenie_settings
-from integrations.slack.client import get_slack_web_client
-from integrations.slack.settings import get_slack_settings
 from jobs.settings import get_scheduler_settings
 from modules.aws import identity_center, spending
-from modules.incident.notify_stale_incident_channels import (
-    notify_stale_incident_channels,
-)
 from packages.aws_platform.adapters.identity_center import build_identity_center_adapter
 
 logger = get_logger()
@@ -161,16 +156,6 @@ def init(register_plugin_jobs: Callable[[BackgroundJobRegistry], None], service_
         job=provision_aws_identity_center,
         lease_ttl=legacy_lease_ttl,
     )
-    # A vendor's tenant entry enables its client (decisions/configuration.md).
-    if get_slack_settings().tenant is not None:
-        registry.register_daily(
-            job_name="notify_stale_incident_channels",
-            schedule="16:00",
-            job=notify_stale_incident_channels_job,
-            lease_ttl=legacy_lease_ttl,
-        )
-    else:
-        logger.debug("scheduled_job_skipped", job_name="notify_stale_incident_channels", reason="slack_not_configured")
     registry.register_daily(
         job_name="spending_generate_spending_data",
         schedule="00:00",
@@ -179,11 +164,6 @@ def init(register_plugin_jobs: Callable[[BackgroundJobRegistry], None], service_
     )
 
     register_plugin_jobs(registry)
-
-
-def notify_stale_incident_channels_job() -> None:
-    """Run the legacy stale-channel notice on the outbound Slack Web API client, built per run."""
-    notify_stale_incident_channels(client=get_slack_web_client())
 
 
 def scheduler_heartbeat():

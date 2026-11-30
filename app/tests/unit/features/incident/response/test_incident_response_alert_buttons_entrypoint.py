@@ -79,7 +79,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     records = InMemoryRecordStore()
     records.put(WEBHOOKS_TABLE, {"id": "hook-1", "name": "alerts"})
     sink = RecordingSink()
-    monkeypatch.setattr(providers, "declare_event_sink", lambda: sink)
+    monkeypatch.setattr(providers, "response_event_sink", lambda: sink)
     monkeypatch.setattr(providers, "incident_report", lambda: InMemoryIncidentReport(placements=(("F0FORMS", "Forms"),)))
     yield World(records, FakeSlackReply(), sink, incident_scopes(records, tenants={WorkplaceSystem.SLACK: SLACK_TENANT}), [])
 

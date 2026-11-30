@@ -135,8 +135,8 @@ class AlertAcknowledgements(Protocol):
         ...
 
 
-class DeclareEventSink(Protocol):
-    """Where the declare's audit events go (the command, the alert buttons); a send failure is the sink's to log."""
+class ResponseEventSink(Protocol):
+    """Where the audit events go that the declare, the alert buttons and the stale notice send; a send failure is the sink's to log."""
 
     async def send(self, event: str, message: Mapping[str, str]) -> None:
         """Send ``event`` with ``message``, ids only, never a request body; never raises."""

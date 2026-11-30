@@ -54,7 +54,7 @@ class _SingleJobRegistry:
         return self._scopes
 
     def register_daily(self, **_: Any) -> None:
-        raise AssertionError("unexpected daily job")
+        return  # the daily nudge has its own tests
 
     def register_interval(
         self, *, job_name: str, every: timedelta, job: Callable[[], None], lease_ttl: timedelta | None = None

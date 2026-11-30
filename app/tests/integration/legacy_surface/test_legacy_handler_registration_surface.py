@@ -8,6 +8,8 @@ fails here. What each listener does is pinned by the per-surface test files.
 ``/incident``, ``incident_change_locale``, ``incident_view`` and
 ``handle_incident_action_buttons`` are served by incident.response (the declare
 cutover), so the legacy modules no longer register them.
+``incident.postmortem.schedule`` is the schedule button of the rebuilt stale notice, which the
+legacy scheduling handler answers until incident.postmortem claims it.
 """
 
 from collections import Counter
@@ -36,6 +38,7 @@ LEGACY_ACTIONS = (
     "confirm_click",
     "user_select_action",
     "archive_channel",
+    "incident.postmortem.schedule",
 )
 
 LEGACY_VIEWS = (

@@ -1,4 +1,4 @@
-"""The response events sent to Sentinel through the legacy client: the archived event and the declare's events.
+"""The response events sent to Sentinel through the legacy client: the archived event, the declare's and the stale notice's.
 
 TODO(TASK-122): moves onto the audit capability's sink, with TASK-171's Logs
 Ingestion API rebuild. Until then each event keeps the legacy envelope
@@ -29,8 +29,8 @@ class SentinelArchiveEventSink:
         await asyncio.to_thread(log_to_sentinel, CHANNEL_ARCHIVED, message)
 
 
-class SentinelDeclareEventSink:
-    """Send a declare event (the form submitted, an alert button pressed) with ``log_to_sentinel``; never raises."""
+class SentinelResponseEventSink:
+    """Send one event (the form submitted, a button pressed, a stale notice posted) with ``log_to_sentinel``; never raises."""
 
     async def send(self, event: str, message: Mapping[str, str]) -> None:
         """Send ``event`` with its ids-only ``message``, off the event loop."""

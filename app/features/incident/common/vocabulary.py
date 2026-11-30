@@ -1,9 +1,12 @@
 """No-I/O vocabulary shared by the incident subdomains and core.
 
-Stored strings and levels only; labels belong to whoever renders them.
+Stored strings, levels and action ids only; labels belong to whoever renders them.
 """
 
 from enum import IntEnum, StrEnum
+
+# The button that schedules the postmortem meeting: rendered by incident.response, answered for incident.postmortem.
+SCHEDULE_POSTMORTEM_ACTION_ID = "incident.postmortem.schedule"
 
 
 class IncidentStatus(StrEnum):

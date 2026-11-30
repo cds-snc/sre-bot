@@ -31,6 +31,7 @@ _FIELDS = ("handbook_id", "notify_management_placement_id")
 _SLACK_IDS = ("announcement_channel_id", "security_group_id", "policy_group_id", "notify_management_group_id")
 _UPGRADE_KEYS = {"upgrade_mode": "off", "upgrade_interval_minutes": 30, "upgrade_lease_ttl_seconds": 900}
 _DECLARE_KEYS = {"initial_status": "Open"}
+_NUDGE_KEYS = {"stale_nudge_schedule": "16:00", "stale_after_days": 14, "stale_nudge_lease_ttl_seconds": 1800}
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,9 @@ class _Files:
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setitem(IncidentResponseSettings.model_config, "env_file", None)
-    for name in (f"INCIDENT_RESPONSE__{field.upper()}" for field in (*_SLACK_IDS, *_UPGRADE_KEYS, *_DECLARE_KEYS, *_FIELDS)):
+    for name in (
+        f"INCIDENT_RESPONSE__{field.upper()}" for field in (*_SLACK_IDS, *_UPGRADE_KEYS, *_DECLARE_KEYS, *_NUDGE_KEYS, *_FIELDS)
+    ):
         monkeypatch.delenv(name, raising=False)
     get_incident_response_settings.cache_clear()
     yield
@@ -52,7 +55,12 @@ def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def test_base_declares_every_id_empty_and_the_upgrade_keys_at_their_defaults() -> None:
     base = tomllib.loads((CONFIG_DIR / "base.toml").read_text(encoding="utf-8"))
 
-    assert base["incident_response"] == {**dict.fromkeys((*_SLACK_IDS, *_FIELDS), ""), **_DECLARE_KEYS, **_UPGRADE_KEYS}
+    assert base["incident_response"] == {
+        **dict.fromkeys((*_SLACK_IDS, *_FIELDS), ""),
+        **_DECLARE_KEYS,
+        **_NUDGE_KEYS,
+        **_UPGRADE_KEYS,
+    }
     assert "incident" not in base
 
 
@@ -217,3 +225,15 @@ def test_an_initial_status_that_is_not_open_fails_naming_the_key(monkeypatch: py
 
     with pytest.raises(ConfigurationError, match="initial_status"):
         IncidentResponseSettings()
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("stale_nudge_schedule", "24:00"), ("stale_nudge_schedule", "9:00"), ("stale_after_days", "0")],
+)
+def test_a_nudge_value_outside_its_range_fails_naming_the_key(monkeypatch: pytest.MonkeyPatch, key: str, value: str) -> None:
+    install_configuration_files(load_configuration_files("ci"))
+    monkeypatch.setenv(f"INCIDENT_RESPONSE__{key.upper()}", value)
+
+    with pytest.raises(ConfigurationError, match=key):
+        get_incident_response_settings()

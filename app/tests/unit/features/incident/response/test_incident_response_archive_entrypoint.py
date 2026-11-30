@@ -32,7 +32,8 @@ from features.incident.core.adapters.in_memory import (
 from features.incident.core.api import ConversationReference, ReportReference
 from features.incident.response import plugin, providers
 from features.incident.response.entrypoints.slack_archive import (
-    ARCHIVE_CALLBACK_ID,
+    ARCHIVE_ACTION_ID,
+    ARCHIVE_ATTACHMENT_ID,
     handle_archive_press,
     handle_close_command,
 )
@@ -142,13 +143,14 @@ def surface(monkeypatch: pytest.MonkeyPatch) -> _Surface:
     return _Surface(monkeypatch)
 
 
-def test_the_plugin_registers_the_archive_button_with_the_archive_value_of_the_legacy_notice() -> None:
+def test_the_plugin_registers_the_archive_button_and_the_archive_value_of_the_legacy_notice() -> None:
     registrar = FakeSlackRegistrar(service_scopes=incident_scopes())
 
     plugin.register_slack_commands(registrar=registrar)
 
-    assert ARCHIVE_CALLBACK_ID in registrar.attachment_actions
-    assert registrar.legacy_callback_values == {("archive_channel", "archive"): ARCHIVE_CALLBACK_ID}
+    assert ARCHIVE_ACTION_ID in registrar.block_actions
+    assert registrar.legacy_callback_values[("archive_channel", "archive")] == ARCHIVE_ATTACHMENT_ID
+    assert registrar.attachment_actions[ARCHIVE_ATTACHMENT_ID] is registrar.block_actions[ARCHIVE_ACTION_ID]
 
 
 def test_close_closes_the_incident_archives_the_channel_and_says_so(surface: _Surface) -> None:

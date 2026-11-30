@@ -10,7 +10,7 @@ rebuilds the legacy `modules/incident` surfaces one cutover at a time (TASK-145.
 | `/sre incident status update <status>` | Changes the status of the channel's incident: the record, then the report's status line, the incident list's status cell and a notice in the incident channel. One private reply names the outcome and any write that was skipped or failed. | `entrypoints/slack.py`, `service/status.py` |
 | `/sre incident roles manage` | Opens the roles modal (callback `incident.response.roles`): five user pickers, the incident commander and operations lead required, the communications lead, policy lead and postmortem owner optional, preselected from the record. The submission writes the five roles to the record, announces each role whose holder changed and rewrites the channel purpose's `IC: ... / OL: ...` line. | `entrypoints/slack_roles.py`, `service/roles.py` |
 | `/sre incident roles`, `roles show` | The command's generated help (the `roles show` stub is retired). | `entrypoints/slack_roles.py` |
-| `/sre incident close` and the stale notice's archive button | Closes the channel's incident and archives its channel: joins the channel, sets the status to Closed (the record, the report line, the list and a notice), posts the archived notice, archives the channel and sends one `incident_channel_archived` event. The button is the legacy attachment `archive_channel`, registered as `incident.response.archive` with the alias scoped to its `archive` value; its texts are in the instance languages and order, since a button press names no locale (decisions/languages.md). | `entrypoints/slack_archive.py`, `service/archive.py`, `adapters/sentinel.py` |
+| `/sre incident close` and the stale notice's archive button | Closes the channel's incident and archives its channel: joins the channel, sets the status to Closed (the record, the report line, the list and a notice), posts the archived notice, archives the channel and sends one `incident_channel_archived` event. The button is `incident.response.archive` on a Block Kit notice; on an attachment notice already posted it is `archive_channel`, through the alias scoped to its `archive` value. Its texts are in the instance languages and order, since a button press names no locale (decisions/languages.md). | `entrypoints/slack_archive.py`, `service/archive.py`, `adapters/sentinel.py` |
 | `/sre incident show` and its update modal | Opens the information modal on the channel's incident (callback `incident.response.show`): the report and Meet links, the five roles, severity, status, security flag and times, each changeable field with an Update button (`incident.response.update_field.open`). The button pushes a field modal (callback `incident.response.update_field`): a select, or one date-and-time picker for a time. The submission writes the record, posts a notice in the instance languages to the incident channel and refreshes the information modal; the status field goes through `change_status`. | `entrypoints/slack_show.py`, `entrypoints/slack_show_views.py`, `service/fields.py` |
 | `/sre incident status`, `status show` | The command's help. A bare valid status (`status Closed`, retired after 2025-11-01) answers a pointer to `status update` and changes nothing; TASK-145.13 deletes the pointer. | `entrypoints/slack.py` |
 
@@ -129,7 +129,31 @@ Slack (`entrypoints/slack_declare.py`, views in `slack_declare_views.py`):
   over the webhooks table; approximate, decisions/webhooks.md section 8; TODO(TASK-37.6.2)), and
   replaces the buttons with who ignored it.
 - Each handler sends its Sentinel event (`incident_called`, `call_incident_button_pressed`,
-  `ignore_incident_button_pressed`) with ids only, through `DeclareEventSink`.
+  `ignore_incident_button_pressed`) with ids only, through `ResponseEventSink`.
+
+## Stale nudge
+
+`service/nudge.py` holds `nudge_stale_incidents`; `response/plugin.py` registers it as the leased
+daily job `notify_stale_incident_channels`, and `entrypoints/slack_nudge.py` renders the notice and
+answers its ignore button.
+
+- Candidates are the open records declared more than `stale_after_days` ago whose conversation the
+  bot can join and where no person posted within that window. An archived conversation, or one the
+  bot cannot join, is skipped; an unread activity is a failure, never silence.
+- Each post is claimed first (`incident.response:stale_nudge:<incident id>:<UTC date>`), so a second
+  run posts nothing. A completed claim lives `[coordination] record_ttl_seconds` (an hour by
+  default), so the claim covers replicas and retries of one day's run, not a second schedule
+  hours later. A post that may have landed keeps its claim; a refused one frees it.
+- One incident's failure is logged and does not stop the run. A failed listing raises to the
+  scheduler's error boundary.
+- The notice is posted in the conversation's shared languages with three buttons: archive and ignore
+  are this plugin's, schedule is `incident.postmortem.schedule` (`common/vocabulary.py`).
+- Ignore replaces the notice with who ignored it, in the instance languages. It delays nothing; the
+  next run nudges again while nobody posts. Attachment notices already posted reach it through the
+  `archive_channel` alias scoped to `ignore`.
+- Sentinel gets `sent_stale_channel_notification` after a post and `incident_channel_archive_delayed`
+  after an ignore, ids and times only.
+- `[incident_response]`: `stale_nudge_schedule` (UTC), `stale_after_days`, `stale_nudge_lease_ttl_seconds`.
 
 ## Timeline capture
 
@@ -168,8 +192,9 @@ other emoji is only acknowledged.
 - `service/status.py`: `change_status`; `service/fields.py`: `update_fields`; `service/roles.py`:
   `assign_roles`; `service/archive.py`: `archive_incident`; `service/declare.py`: `declare`;
   `service/conversation.py`: `ensure_conversation`;
-  `service/capture.py`: `capture_message` and `remove_message`.
-- `interfaces.py`: `ArchiveEventSink` and `ArchivedEvent`, and `DeclareEventSink`,
+  `service/capture.py`: `capture_message` and `remove_message`;
+  `service/nudge.py`: `nudge_stale_incidents`.
+- `interfaces.py`: `ArchiveEventSink` and `ArchivedEvent`, and `ResponseEventSink`,
   `adapters/sentinel.py` implements both; `AlertAcknowledgements`,
   `adapters/alert_acknowledgements.py` implements it;
   `Claims` (async claims), `adapters/claims.py` implements it over the `IdempotencyStore`;

@@ -4,10 +4,10 @@ Both call ``archive_incident`` (service/archive.py) at the sync Bolt edge with
 ``asyncio.run``. Both post their channel notices in the channel's shared
 languages, in order (decisions/languages.md). The command replies in the
 invoker's language like ``status update``: the outcome and a line per skipped
-or failed stage. The button is the
-legacy attachment ``archive_channel``, registered as ``incident.response.archive``
-with the alias scoped to its ``archive`` value (decisions/transport-slack.md), so
-``ignore`` and ``schedule_retro`` still reach the legacy listener. A button press
+or failed stage. The button is
+``incident.response.archive`` on a Block Kit notice; on an attachment notice already
+posted it is ``archive_channel``, through the alias scoped to its ``archive`` value
+(decisions/transport-slack.md). A button press
 names no locale, so its replies are in the instance languages too; it replies only on a refusal or a
 skipped or failed stage, since the channel notices announce a success.
 """
@@ -36,7 +36,9 @@ logger = structlog.get_logger()
 
 ARCHIVE_DOMAIN = "incident_response.archive"
 STATUS_DOMAIN = "incident_response.status"
-ARCHIVE_CALLBACK_ID = "incident.response.archive"
+ARCHIVE_ACTION_ID = "incident.response.archive"
+# Block and attachment actions share one id namespace; this id only carries the alias.
+ARCHIVE_ATTACHMENT_ID = "incident.response.archive_attachment"
 LEGACY_ARCHIVE_VALUES = {"archive_channel": ("archive",)}
 
 
@@ -64,7 +66,8 @@ def register_archive(registrar: SlackCommandRegistrar, scopes: ServiceScopeOpene
         examples=[""],
         example_keys=[f"{ARCHIVE_DOMAIN}.examples.default"],
     )
-    registrar.register_attachment_action(ARCHIVE_CALLBACK_ID, _press, legacy_callback_values=LEGACY_ARCHIVE_VALUES)
+    registrar.register_block_action(ARCHIVE_ACTION_ID, _press)
+    registrar.register_attachment_action(ARCHIVE_ATTACHMENT_ID, _press, legacy_callback_values=LEGACY_ARCHIVE_VALUES)
 
 
 def handle_close_command(payload: CommandPayload, scopes: ServiceScopeOpener) -> CommandResponse:
@@ -102,7 +105,7 @@ def handle_archive_press(
 
     Args:
         ack: Bolt ack callable, called first.
-        body: The ``interactive_message`` payload; carries the channel and the presser.
+        body: The ``block_actions`` or ``interactive_message`` payload; carries the channel and the presser.
         client: Bolt Slack web client, used for the presser's private refusal.
         respond: Bolt ``response_url`` sender, used for every other reply.
         scopes: Opens the service scope the incident store is built in.

@@ -1,7 +1,6 @@
 dev:
   subcommands.google.description: "Commandes de développement Google Workspace"
   subcommands.slack.description: "Commandes de développement Slack"
-  subcommands.stale.description: "Tester la notification de canal inactif"
   subcommands.incident.description: "Lister les incidents"
   help.title: "Commandes de développement"
   help.section_header: "Sous-commandes disponibles:"

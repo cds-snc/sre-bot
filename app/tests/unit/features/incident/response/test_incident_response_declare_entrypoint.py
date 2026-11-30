@@ -110,7 +110,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     monkeypatch.setattr(providers, "video_call", InMemoryVideoCall)
     monkeypatch.setattr(providers, "placement_schedule_lookup", InMemoryPlacementScheduleLookup)
     monkeypatch.setattr(providers, "oncall_lookup", lambda: InMemoryOnCallLookup(people={}))
-    monkeypatch.setattr(providers, "declare_event_sink", lambda: world.sink)
+    monkeypatch.setattr(providers, "response_event_sink", lambda: world.sink)
     yield world
 
 

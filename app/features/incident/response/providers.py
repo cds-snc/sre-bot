@@ -32,10 +32,11 @@ from features.incident.core.api import (
 )
 from features.incident.response.adapters.alert_acknowledgements import RecordStoreAlertAcknowledgements
 from features.incident.response.adapters.claims import ThreadedClaims
-from features.incident.response.adapters.sentinel import SentinelArchiveEventSink, SentinelDeclareEventSink
-from features.incident.response.interfaces import AlertAcknowledgements, ArchiveEventSink, Claims, DeclareEventSink
+from features.incident.response.adapters.sentinel import SentinelArchiveEventSink, SentinelResponseEventSink
+from features.incident.response.interfaces import AlertAcknowledgements, ArchiveEventSink, Claims, ResponseEventSink
 from features.incident.response.service.capture import CapturePorts
 from features.incident.response.service.declare import ChatSurface, DeclarePolicy, DeclarePorts
+from features.incident.response.service.nudge import NudgePorts
 from features.incident.response.settings import get_incident_response_settings
 
 
@@ -106,6 +107,17 @@ def capture_ports(records: RecordStore, claims_store: ConditionalWriteStore, sys
     )
 
 
+def nudge_ports(records: RecordStore, claims_store: ConditionalWriteStore, systems: ConfiguredSystems) -> NudgePorts:
+    """Return the ports one stale nudge run goes through, built over the scope's stores."""
+    return NudgePorts(
+        incidents=build_incident_store(records, systems, get_incident_core_settings()),
+        conversations=incident_conversation(),
+        transcripts=incident_transcript_reader(),
+        claims=claims(claims_store),
+        events=response_event_sink(),
+    )
+
+
 def declare_policy() -> DeclarePolicy:
     """Return the declare policy from the ``[incident_response]`` slice and ``[incident_core]``'s naming keys, read now."""
     core = get_incident_core_settings()
@@ -121,9 +133,9 @@ def alert_acknowledgements(records: RecordStore) -> AlertAcknowledgements:
     return RecordStoreAlertAcknowledgements(records)
 
 
-def declare_event_sink() -> DeclareEventSink:
-    """Return the sink the declare's events are sent to (TODO(TASK-122): the audit capability's sink)."""
-    return SentinelDeclareEventSink()
+def response_event_sink() -> ResponseEventSink:
+    """Return the sink the declare's and the stale notice's events are sent to (TODO(TASK-122): the audit capability's sink)."""
+    return SentinelResponseEventSink()
 
 
 def declare_ports(

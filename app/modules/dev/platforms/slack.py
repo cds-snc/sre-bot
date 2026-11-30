@@ -1,13 +1,12 @@
 """Slack platform implementation for the dev module.
 
 Uses decorator-based command registration via auto-discovery.
-Registers the /sre dev subcommands for google, slack, stale and incident.
+Registers the /sre dev subcommands for google, slack and incident.
 
 Only available in local development (ENVIRONMENT=local).
 """
 
 from collections.abc import Callable
-from typing import Any
 
 import structlog
 from slack_sdk import WebClient
@@ -149,90 +148,6 @@ def handle_slack_dev_command(payload: CommandPayload) -> CommandResponse:
     )
 
 
-def handle_stale_dev_command(payload: CommandPayload) -> CommandResponse:
-    """Handle /sre dev stale - send test stale channel notification."""
-    logger.info(
-        "command_received",
-        command="stale",
-        channel_id=payload.channel_id,
-    )
-
-    if error := _require_dev_environment(payload):
-        return error
-
-    text = (
-        "👋  Hi! There have been no updates in this incident channel for "
-        "14 days! "
-        "Consider scheduling a retro or archiving it.\n"
-        "Bonjour! Il n'y a pas eu de mise à jour dans ce canal d'incident "
-        "depuis 14 jours. Pensez à planifier une rétro ou à l'archiver."
-    )
-
-    attachments: list[dict[str, Any]] = [
-        {
-            "text": (
-                "Would you like to archive the channel now or schedule a "
-                "retro? | Souhaitez-vous archiver le canal maintenant ou "
-                "planifier une rétro?"
-            ),
-            "fallback": ("You are unable to archive the channel | Vous ne pouvez pas archiver ce canal"),
-            "callback_id": "archive_channel",
-            "color": "#3AA3E3",
-            "attachment_type": "default",
-            "actions": [
-                {
-                    "name": "archive",
-                    "text": "Archive channel | Canal d'archives",
-                    "type": "button",
-                    "value": "archive",
-                    "style": "danger",
-                },
-                {
-                    "name": "schedule_retro",
-                    "text": "Schedule Retro | Calendrier rétro",
-                    "type": "button",
-                    "value": "schedule_retro",
-                    "style": "primary",
-                },
-                {
-                    "name": "ignore",
-                    "text": "Ignore | Ignorer",
-                    "type": "button",
-                    "value": "ignore",
-                },
-            ],
-        }
-    ]
-
-    try:
-        channel_id = payload.channel_id
-        if channel_id is None:
-            logger.error("missing_channel_id_for_stale_notification")
-            return CommandResponse(
-                message="Missing channel ID for stale notification.",
-                ephemeral=True,
-            )
-        _web_client().chat_postMessage(
-            channel=channel_id,
-            text=text,
-            attachments=attachments,
-        )
-        return CommandResponse(
-            message=("Stale channel notification sent (check channel for the message)"),
-            ephemeral=True,
-        )
-    except Exception as e:
-        logger.error(
-            "failed_to_send_stale_notification",
-            error=str(e),
-            exc_info=True,
-        )
-        return CommandResponse(
-            message=f"Failed to send stale notification: {str(e)}",
-            ephemeral=True,
-        )
-
-
 def handle_incident_dev_command(payload: CommandPayload) -> CommandResponse:
     """Handle /sre dev incident - list incidents from DynamoDB."""
     logger.info(
@@ -279,14 +194,6 @@ def register_commands(registrar: SlackCommandRegistrar) -> None:
         parent="sre.dev",
         description="Slack dev commands",
         description_key="dev.subcommands.slack.description",
-    )
-
-    registrar.register_command(
-        command="stale",
-        handler=handle_stale_dev_command,
-        parent="sre.dev",
-        description="Test stale channel notification",
-        description_key="dev.subcommands.stale.description",
     )
 
     registrar.register_command(

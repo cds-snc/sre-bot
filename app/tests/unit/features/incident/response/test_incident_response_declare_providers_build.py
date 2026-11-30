@@ -15,7 +15,7 @@ from contracts.workplace import WorkplaceSystem
 from features.incident.core.adapters.in_memory import InMemoryIncidentConversation
 from features.incident.response import providers
 from features.incident.response.adapters.alert_acknowledgements import RecordStoreAlertAcknowledgements
-from features.incident.response.adapters.sentinel import SentinelDeclareEventSink
+from features.incident.response.adapters.sentinel import SentinelResponseEventSink
 from infrastructure.coordination.in_memory import InMemoryConditionalWriteStore
 from infrastructure.records.in_memory import InMemoryRecordStore
 from integrations.sentinel import client as sentinel_client
@@ -49,13 +49,13 @@ def test_without_slack_the_ports_have_no_chat_surface() -> None:
 
 def test_the_counter_and_the_sink() -> None:
     assert isinstance(providers.alert_acknowledgements(InMemoryRecordStore()), RecordStoreAlertAcknowledgements)
-    assert isinstance(providers.declare_event_sink(), SentinelDeclareEventSink)
+    assert isinstance(providers.response_event_sink(), SentinelResponseEventSink)
 
 
 async def test_the_sentinel_sink_sends_the_legacy_envelope_with_the_ids_only(monkeypatch: pytest.MonkeyPatch) -> None:
     sent: list[Any] = []
     monkeypatch.setattr(sentinel_client, "send_event", lambda payload: sent.append(payload) or True)
 
-    await SentinelDeclareEventSink().send("incident_called", {"user_id": "U0", "view_id": "V0"})
+    await SentinelResponseEventSink().send("incident_called", {"user_id": "U0", "view_id": "V0"})
 
     assert sent == [{"event": "incident_called", "message": {"user_id": "U0", "view_id": "V0"}}]
