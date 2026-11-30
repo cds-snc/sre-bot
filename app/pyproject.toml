@@ -367,6 +367,7 @@ modules = [
     "packages.geolocate",
     "features.cloud_operations",
     "features.incident",
+    "features.notify_key_leak",
     "features.talent",
     "packages.oncall_sync",
     "packages.rant",

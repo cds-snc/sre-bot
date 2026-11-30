@@ -8,10 +8,10 @@ from structlog import get_logger
 
 from contracts.operations.codes import ErrorCode
 from contracts.operations.status import OperationStatus
+from features.notify_key_leak.settings import get_notify_api_key_leak_settings
 from integrations.notify import build_notify_client, classify_notify_error, get_notify_settings
 from models.webhooks import AwsSnsPayload
 from modules.webhooks.aws_sns_notification import AwsNotificationPattern
-from modules.webhooks.patterns.aws_sns_notification.settings import get_notify_api_key_leak_settings
 
 logger = get_logger()
 

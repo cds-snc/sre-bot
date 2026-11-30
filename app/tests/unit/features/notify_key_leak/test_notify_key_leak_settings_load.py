@@ -1,9 +1,9 @@
-"""Unit tests for the [notify_api_key_leak] slice beside the API-key-leak handler."""
+"""Unit tests for the [notify_api_key_leak] slice in the Notify key-leak feature."""
 
 import pytest
 
 from contracts.configuration import ConfigurationError, install_configuration_files
-from modules.webhooks.patterns.aws_sns_notification.settings import (
+from features.notify_key_leak.settings import (
     NotifyApiKeyLeakSettings,
     get_notify_api_key_leak_settings,
 )

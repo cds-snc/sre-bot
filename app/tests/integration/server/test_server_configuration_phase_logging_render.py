@@ -26,13 +26,13 @@ from pydantic import ValidationError
 
 from contracts.configuration import ConfigurationError, uninstall_configuration_files, uninstall_host_info
 from features.incident.common.settings import get_incident_core_settings
+from features.notify_key_leak.settings import get_notify_api_key_leak_settings
 from infrastructure.configuration.features.sre_ops import get_sre_ops_settings
 from infrastructure.directory import get_directory_settings
 from infrastructure.logging.settings import get_logging_settings
 from infrastructure.security.settings import get_security_settings
 from integrations.google_workspace.settings import get_google_workspace_settings
 from integrations.slack.settings import get_slack_settings
-from modules.webhooks.patterns.aws_sns_notification.settings import get_notify_api_key_leak_settings
 from server.configuration import CONFIG_DIR as REAL_CONFIG_DIR
 from server.configuration import get_identity_settings, get_server_settings, load_host_configuration
 from server.slack.settings import get_slack_transport_settings
