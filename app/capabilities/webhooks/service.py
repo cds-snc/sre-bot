@@ -208,6 +208,8 @@ def fallback_message(
 
 
 PASSTHROUGH_PROTOCOL = "legacy_slack_json"
+# Protocols that verify no sender: a kind that names a handler never runs on them.
+UNSIGNED_PROTOCOLS = frozenset({PASSTHROUGH_PROTOCOL})
 
 
 class IngestOutcome(StrEnum):
@@ -376,15 +378,22 @@ class WebhookProcessor:
         kinds, skipped = resolve_kinds(instance, catalogue, max_kinds=self._settings.max_kinds_per_instance)
         if skipped:
             logger.warning("webhook_kinds_skipped", instance_ref=instance.instance_ref, kinds=list(skipped))
+        if instance.protocol in UNSIGNED_PROTOCOLS:
+            refused = [kind.id for kind in kinds if kind.handler is not None]
+            if refused:
+                logger.warning(
+                    "webhook_kinds_skipped",
+                    instance_ref=instance.instance_ref,
+                    kinds=refused,
+                    reason="handler_on_unsigned_protocol",
+                )
+            return tuple(kind for kind in kinds if kind.handler is None)
         return kinds
 
     def _message(
         self, run: _Run, instance: WebhookInstance, kinds: Sequence[SenderKind], destination: Destination
     ) -> tuple[EventType | None, OutboundMessage] | None:
         """What to post to ``destination``, or None when the matched kind posts nothing."""
-        if instance.protocol == PASSTHROUGH_PROTOCOL:
-            message = run.item.envelope if isinstance(run.item.envelope, Mapping) else {}
-            return EventType.SLACK_PASSTHROUGH, PassthroughMessage(message)
         languages = self._languages.shared_languages(
             system=destination.system, tenant=destination.tenant, conversation_id=destination.conversation_id
         )
@@ -397,6 +406,9 @@ class WebhookProcessor:
                 return event.type, channel_message(event, actions=actions, mentions=kind.mentions)
             case Suppressed():
                 return None
+            case Unmatched() if instance.protocol == PASSTHROUGH_PROTOCOL:
+                message = run.item.envelope if isinstance(run.item.envelope, Mapping) else {}
+                return EventType.SLACK_PASSTHROUGH, PassthroughMessage(message)
             case Unmatched():
                 run.render_problem = "unmatched"
             case RenderFailed(kind_id=kind_id, field=field_name, reason=reason):
@@ -421,7 +433,7 @@ class WebhookProcessor:
         )
 
     async def _deliver(self, run: _Run, instance: WebhookInstance) -> None:
-        kinds = () if instance.protocol == PASSTHROUGH_PROTOCOL else self._kinds(instance)
+        kinds = self._kinds(instance)
         sessions: dict[WorkplaceSystem, DeliveryPoster] = {}
         for destination in instance.destinations:
             target = post_target(destination)
@@ -448,7 +460,7 @@ class WebhookProcessor:
                 return
         if run.render_problem == "unmatched":
             logger.info("webhook_unmatched", instance_ref=instance.instance_ref, protocol=instance.protocol)
-        if instance.protocol != PASSTHROUGH_PROTOCOL:
+        if kinds:
             await self._features(run, instance, kinds)
 
     async def _record(self, run: _Run, target: str, result: OperationResult[Any]) -> bool:

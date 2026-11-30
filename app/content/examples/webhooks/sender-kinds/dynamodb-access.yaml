@@ -1,0 +1,16 @@
+kind: webhooks/sender-kinds
+version: 1
+id: dynamodb-access
+event: alert
+mentions: true
+match:
+  all:
+    - {path: "$.Message", op: contains, value: "Unexpected DynamoDB access"}
+fields:
+  text: {path: "$.Message", required: true}
+templates:
+  title:
+    en-US: "Unexpected DynamoDB access"
+    fr-FR: "Accès DynamoDB inattendu"
+  summary: {en-US: "", fr-FR: ""}
+  details: "{{ fields.text | truncate: 2900 }}"

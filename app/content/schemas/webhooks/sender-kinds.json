@@ -108,6 +108,19 @@
           "title": "Allowed Hosts",
           "type": "array"
         },
+        "json_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "When path selects a string holding JSON: the singular query of the value inside it.",
+          "title": "Json Path"
+        },
         "path": {
           "description": "An RFC 9535 singular JSONPath query.",
           "title": "Path",
@@ -202,21 +215,49 @@
     },
     "LinkFile": {
       "additionalProperties": false,
-      "description": "A link from a url field, under fixed wording that names no payload field.",
+      "description": "A link from a url field or a url template, under fixed wording that names no payload field.",
       "properties": {
+        "allowed_hosts": {
+          "description": "For a url template, required: the hosts the rendered URL may point at.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Hosts",
+          "type": "array"
+        },
         "field": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "description": "The url field the link points at.",
-          "pattern": "^[a-z][a-z0-9_]{0,63}$",
-          "title": "Field",
-          "type": "string"
+          "title": "Field"
         },
         "label": {
           "$ref": "#/$defs/LocalizedTemplateFile",
           "description": "The link's label in every supported language."
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A template of the link's https URL, instead of a field.",
+          "title": "Url"
         }
       },
       "required": [
-        "field",
         "label"
       ],
       "title": "LinkFile",

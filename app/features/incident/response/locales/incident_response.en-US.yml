@@ -154,3 +154,5 @@ incident_response:
   declare.post.source_alert_unlinked: "Source alert: a message in {channel}"
   declare.post.no_product: "no product"
   alert.ignored: "🙈  {user} has acknowledged and ignored the incident."
+  alert.action.call: "🎉 Call incident"
+  alert.action.ignore: "🙈 Acknowledge and ignore"

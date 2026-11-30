@@ -1,0 +1,9 @@
+kind: webhooks/sender-kinds
+version: 1
+id: budget-auto-adjustment
+event: notification
+suppress: true
+match:
+  all:
+    - {path: "$.Message.previousBudgetLimit", op: exists, value: true}
+    - {path: "$.Message.currentBudgetLimit", op: exists, value: true}

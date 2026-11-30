@@ -1,0 +1,16 @@
+kind: webhooks/sender-kinds
+version: 1
+id: auto-mitigation
+event: alert
+mentions: true
+match:
+  all:
+    - {path: "$.Message", op: contains, value: "AUTO-MITIGATED"}
+fields:
+  text: {path: "$.Message", required: true}
+templates:
+  title:
+    en-US: "🛠 Auto-mitigated: an inbound rule change was reversed 🔩"
+    fr-FR: "🛠 Atténuation automatique : une modification de règle entrante a été annulée 🔩"
+  summary: {en-US: "", fr-FR: ""}
+  details: "{{ fields.text | truncate: 2900 }}"

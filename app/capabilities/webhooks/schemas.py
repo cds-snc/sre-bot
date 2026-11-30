@@ -107,11 +107,15 @@ class FieldFile(_Strict):
     allowed_hosts: list[str] = Field(
         default_factory=list, description="For a url field: the hosts a link may point at; any https host when empty."
     )
+    json_path: str | None = Field(
+        default=None, description="When path selects a string holding JSON: the singular query of the value inside it."
+    )
 
-    @field_validator("path")
+    @field_validator("path", "json_path")
     @classmethod
-    def _singular(cls, path: str) -> str:
-        compile_path(path)
+    def _singular(cls, path: str | None) -> str | None:
+        if path is not None:
+            compile_path(path)
         return path
 
     @field_validator("allowed_hosts")
@@ -140,10 +144,27 @@ class LocalizedTemplateFile(_Strict):
 
 
 class LinkFile(_Strict):
-    """A link from a url field, under fixed wording that names no payload field."""
+    """A link from a url field or a url template, under fixed wording that names no payload field."""
 
-    field: str = Field(pattern=FIELD_NAME_PATTERN, description="The url field the link points at.")
+    field: str | None = Field(default=None, pattern=FIELD_NAME_PATTERN, description="The url field the link points at.")
+    url: str | None = Field(default=None, description="A template of the link's https URL, instead of a field.")
+    allowed_hosts: list[str] = Field(
+        default_factory=list, description="For a url template, required: the hosts the rendered URL may point at."
+    )
     label: LocalizedTemplateFile = Field(description="The link's label in every supported language.")
+
+    @field_validator("allowed_hosts")
+    @classmethod
+    def _punycode_hosts(cls, hosts: list[str]) -> list[str]:
+        return _hosts(hosts, _limits())
+
+    @model_validator(mode="after")
+    def _one_form(self) -> Self:
+        if (self.field is None) == (self.url is None):
+            raise ValueError("a link sets exactly one of 'field' and 'url'")
+        if (self.url is None) == bool(self.allowed_hosts):
+            raise ValueError("a link sets allowed_hosts with 'url', and only with it")
+        return self
 
 
 class AlertFile(_Strict):
@@ -202,6 +223,8 @@ class SenderKindFile(ContentDocument):
         if self.alert is not None and self.event is not EventType.ALERT:
             raise ValueError("alert values apply to event alert only")
         for link in self.links:
+            if link.field is None:
+                continue
             spec = self.fields.get(link.field)
             if spec is None or spec.type is not FieldType.URL:
                 raise ValueError(f"link field {link.field!r} is not an extracted url field")
@@ -227,6 +250,8 @@ class SenderKindFile(ContentDocument):
             if self.templates.details is not None:
                 sources.append(("templates.details", self.templates.details, True))
         for index, link in enumerate(self.links):
+            if link.url is not None:
+                sources.append((f"links.{index}.url", link.url, True))
             sources += [(f"links.{index}.label.{lang}", text, False) for lang, text in link.label.by_language().items()]
         if self.alert is not None:
             for name in ("status", "severity", "dedup_key"):
@@ -270,13 +295,22 @@ def build_sender_kind(document: SenderKindFile) -> SenderKind:
                 type=spec.type,
                 required=spec.required,
                 allowed_hosts=frozenset(spec.allowed_hosts),
+                json_path=compile_path(spec.json_path) if spec.json_path is not None else None,
             )
             for name, spec in document.fields.items()
         ),
         title=localized(templates.title) if templates else None,
         summary=localized(templates.summary) if templates else None,
         details=template(templates.details) if templates and templates.details is not None else None,
-        links=tuple(LinkSpec(field=link.field, label=localized(link.label, allow_fields=False)) for link in document.links),
+        links=tuple(
+            LinkSpec(
+                label=localized(link.label, allow_fields=False),
+                field=link.field,
+                url=template(link.url) if link.url is not None else None,
+                allowed_hosts=frozenset(link.allowed_hosts),
+            )
+            for link in document.links
+        ),
         alert=_alert(document, template),
         handler=document.handler,
         suppress=document.suppress,

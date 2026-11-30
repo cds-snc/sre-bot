@@ -20,3 +20,4 @@ class WebhookLimits:
     max_render_chars: int
     max_context_depth: int
     email_lookups_per_message: int
+    max_json_depth: int

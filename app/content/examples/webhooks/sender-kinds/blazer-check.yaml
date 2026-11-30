@@ -1,0 +1,29 @@
+kind: webhooks/sender-kinds
+version: 1
+id: blazer-check
+event: alert
+mentions: true
+match:
+  any:
+    - {path: "$.Subject", op: equals, value: "Blazer check"}
+    - {path: "$.Message.source", op: equals, value: blazer}
+fields:
+  text: {path: "$.Message"}
+  name: {path: "$.Message.query_name"}
+  state: {path: "$.Message.state"}
+  description: {path: "$.Message.description"}
+  message: {path: "$.Message.message"}
+  url: {path: "$.Message.query_url", type: url}
+templates:
+  title:
+    en-US: '{% if fields.state == "passing" %}✅{% elsif fields.state == "failing" %}🔥{% elsif fields.state == "error" %}⚠️{% elsif fields.state == "timed out" %}⏱️{% elsif fields.state == "disabled" %}🚫{% elsif fields.text contains "Check Passing" %}✅{% elsif fields.text contains "Check Failing" %}🔥{% elsif fields.text contains "Check Error" %}⚠️{% elsif fields.text contains "Check Timed Out" %}⏱️{% elsif fields.text contains "Check Disabled" %}🚫{% else %}🔔{% endif %} Blazer check{% if fields.name %} | {{ fields.name | truncate: 150 }}{% endif %}'
+    fr-FR: '{% if fields.state == "passing" %}✅{% elsif fields.state == "failing" %}🔥{% elsif fields.state == "error" %}⚠️{% elsif fields.state == "timed out" %}⏱️{% elsif fields.state == "disabled" %}🚫{% elsif fields.text contains "Check Passing" %}✅{% elsif fields.text contains "Check Failing" %}🔥{% elsif fields.text contains "Check Error" %}⚠️{% elsif fields.text contains "Check Timed Out" %}⏱️{% elsif fields.text contains "Check Disabled" %}🚫{% else %}🔔{% endif %} Vérification Blazer{% if fields.name %} | {{ fields.name | truncate: 150 }}{% endif %}'
+  summary:
+    en-US: "{% if fields.state %}State: {{ fields.state | truncate: 150 }}{% endif %}"
+    fr-FR: "{% if fields.state %}État : {{ fields.state | truncate: 150 }}{% endif %}"
+  details: |-
+    {% if fields.text %}{{ fields.text | truncate: 2900 }}{% else %}{{ fields.description | truncate: 1400 }}
+    {{ fields.message | truncate: 1400 }}{% endif %}
+links:
+  - field: url
+    label: {en-US: "Open the query", fr-FR: "Ouvrir la requête"}

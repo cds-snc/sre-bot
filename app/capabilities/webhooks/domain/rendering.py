@@ -18,9 +18,9 @@ from liquid import Environment, ResourceLimits, StrictUndefined, Template
 from liquid.exceptions import LiquidError
 
 from capabilities.webhooks.domain.events import Alert, AlertStatus, FieldValue, Link, Notification, Severity
-from capabilities.webhooks.domain.kinds import AlertSpec, LocalizedTemplate, SenderKind
+from capabilities.webhooks.domain.kinds import AlertSpec, LinkSpec, LocalizedTemplate, SenderKind
 from capabilities.webhooks.domain.limits import WebhookLimits
-from capabilities.webhooks.domain.values import truncate
+from capabilities.webhooks.domain.values import normalise_https_url, truncate
 from contracts.languages import MultilingualText
 
 KEPT_TAGS = frozenset({"#", "break", "case", "continue", "doc", "echo", "for", "if", "raw", "unless"})
@@ -59,6 +59,7 @@ KEPT_FILTERS = frozenset(
         "slice",
         "sort",
         "sort_natural",
+        "split",
         "strip",
         "strip_newlines",
         "times",
@@ -76,6 +77,13 @@ INSTANCE_NAME = "name"
 RECEIVED_AT = "received_at"
 
 
+def _split(_context: object, left: object, separator: object) -> list[str]:
+    """Split text on a literal separator; anything but text gives no parts, and no separator the whole text."""
+    if not isinstance(left, str) or not left:
+        return []
+    return left.split(separator) if isinstance(separator, str) and separator else [left]
+
+
 class _ContentEnvironment(Environment):
     """A Liquid environment with only the plain-text tags and filters."""
 
@@ -85,6 +93,9 @@ class _ContentEnvironment(Environment):
             del self.tags[name]
         for name in set(self.filters) - KEPT_FILTERS:
             del self.filters[name]
+        # python-liquid's split runs a regular expression for a single space and returns markup;
+        # this one is a plain string split.
+        self.filters["split"] = _split
 
 
 @lru_cache(maxsize=4)
@@ -165,9 +176,9 @@ def render(
     summary = _localized(kind, "summary", kind.summary, data, languages)
     details = _single(kind, "details", kind.details, data) if kind.details is not None else None
     links = tuple(
-        Link(url=url, label=_localized(kind, f"links.{link.field}", link.label, data, languages))
-        for link in kind.links
-        if isinstance(url := fields.get(link.field), str)
+        Link(url=url, label=_localized(kind, f"links.{index}", link.label, data, languages))
+        for index, link in enumerate(kind.links)
+        if (url := _link_url(kind, index, link, fields, data, limits)) is not None
     )
     attributes = dict(fields)
     if kind.alert is None:
@@ -183,6 +194,22 @@ def render(
         links=links,
         attributes=attributes,
     )
+
+
+def _link_url(
+    kind: SenderKind,
+    index: int,
+    link: LinkSpec,
+    fields: Mapping[str, FieldValue],
+    data: Mapping[str, object],
+    limits: WebhookLimits,
+) -> str | None:
+    """The link's URL, or None when its field is absent or its rendered URL is ambiguous or on another host."""
+    if link.url is None:
+        value = fields.get(link.field) if link.field is not None else None
+        return value if isinstance(value, str) else None
+    rendered = _single(kind, f"links.{index}.url", link.url, data)
+    return normalise_https_url(rendered, max_chars=limits.max_url_chars, allowed_hosts=link.allowed_hosts)
 
 
 def _localized(
