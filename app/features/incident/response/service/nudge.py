@@ -127,11 +127,12 @@ async def _nudge(
     if active.data:
         return NudgeOutcome.ACTIVE
 
+    # Rendered before the claim, so a notice that cannot be rendered leaves no claim behind.
+    rendered = notice(conversation)
     key = f"incident.response:stale_nudge:{incident.id}:{at.astimezone(UTC).date().isoformat()}"
     claimed = await ports.claims.claim(key)
     if claimed.result is not ClaimResult.NEW or claimed.claim_token is None:
         return NudgeOutcome.ALREADY_NOTIFIED
-    rendered = notice(conversation)
     may_have_landed = True
     try:
         posted = await ports.conversations.post(conversation, rendered.text, blocks=rendered.blocks)

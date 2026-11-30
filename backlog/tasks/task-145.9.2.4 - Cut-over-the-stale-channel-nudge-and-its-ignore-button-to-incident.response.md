@@ -4,7 +4,7 @@ title: Cut over the stale-channel nudge and its ignore button to incident.respon
 status: Done
 assignee: []
 created_date: '2026-11-30T14:58:00Z'
-updated_date: '2026-11-30T17:28:00Z'
+updated_date: '2026-11-30T22:08:00Z'
 labels:
   - incident
   - features
@@ -43,6 +43,8 @@ Open human check: no Sentinel query reads message.channel.name on sent_stale_cha
 2026-11-30 (human): N12 and N13 approved, both ship as kind (a). Still open: AC #2 (the claim lifetime) and the Sentinel query check.
 
 2026-11-30 (human): AC #2 accepted with the one-hour claim lifetime documented in response/README.md. Sentinel check done: no alert, workbook or saved query uses either event name or the removed fields. Nothing is open.
+
+2026-11-30 (#1913 review): the notice is rendered before the claim, so a notice that cannot be rendered leaves no claim (test added).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

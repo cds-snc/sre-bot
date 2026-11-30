@@ -4,7 +4,7 @@ title: Make the three Tier-2 scheduled job bodies safe to run twice
 status: To Do
 assignee: []
 created_date: 2026-09-17 20:39
-updated_date: '2026-11-30T17:28:00Z'
+updated_date: '2026-11-30T22:08:00Z'
 labels:
   - infrastructure
   - reliability
@@ -51,6 +51,8 @@ Approach is for the planner to settle. Options that exist in this codebase alrea
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-30 (human, TASK-145.9.2.4): AC #2 is delivered for the stale nudge by a claim per incident and UTC date; a completed claim lives [coordination] record_ttl_seconds (one hour), accepted for this job. A job whose duplicate does real harm needs a per-key lifetime on complete, decided here.
+
+2026-11-30 (human, #1913 review): a claim is freed when the work fails before its effect (reliability.md). The stale nudge now renders its notice before claiming. Declare's one-time messages (response/service/declare.py _once) and the alert-ignore count (entrypoints/slack_declare.py _count_ignore) still keep an in-progress claim for [coordination] in_progress_ttl_seconds when the call raises: check both here.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

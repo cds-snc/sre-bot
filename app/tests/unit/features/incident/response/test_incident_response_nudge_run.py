@@ -101,6 +101,7 @@ class _Run:
         self.reader = _Reader()
         self.events = _Events()
         self.claims = InMemoryConditionalWriteStore(record_ttl_seconds=3600, in_progress_ttl_seconds=300)
+        self.unrenderable: set[str] = set()
 
     async def run(self, at: datetime = AT) -> Mapping[NudgeOutcome, int]:
         ports = NudgePorts(
@@ -110,7 +111,12 @@ class _Run:
             claims=providers.claims(self.claims),
             events=self.events,
         )
-        return await nudge_stale_incidents(ports, _notice, at=at, stale_after=STALE_AFTER)
+        return await nudge_stale_incidents(ports, self._render, at=at, stale_after=STALE_AFTER)
+
+    def _render(self, conversation: ConversationReference) -> NudgeNotice:
+        if conversation.vendor_id in self.unrenderable:
+            raise KeyError("stale.notice")
+        return _notice(conversation)
 
     def posts(self, channel_id: str) -> int:
         return len(self.conversations.posts_in(slack_conversation(channel_id)))
@@ -215,6 +221,17 @@ async def test_a_refused_post_frees_its_claim_and_does_not_stop_the_run() -> Non
 
     run.conversations.post_fails = {}
     await run.run()
+    assert (run.posts("C0ONE"), run.posts("C0TWO")) == (1, 1)
+
+
+async def test_a_notice_that_cannot_be_rendered_leaves_no_claim_so_a_later_run_posts() -> None:
+    run = _Run(incident_on("C0ONE", "inc-1"), incident_on("C0TWO", "inc-2"))
+    run.unrenderable = {"C0ONE"}
+
+    assert await run.run() == {NudgeOutcome.FAILED: 1, NudgeOutcome.POSTED: 1}
+
+    run.unrenderable = set()
+    assert await run.run() == {NudgeOutcome.POSTED: 1, NudgeOutcome.ALREADY_NOTIFIED: 1}
     assert (run.posts("C0ONE"), run.posts("C0TWO")) == (1, 1)
 
 
