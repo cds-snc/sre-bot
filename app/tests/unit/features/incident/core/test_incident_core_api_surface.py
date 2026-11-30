@@ -47,6 +47,7 @@ def test_api_exports_exactly_the_public_names() -> None:
         "BindingKind",
         "BusyInterval",
         "CalendarAvailability",
+        "CapturedMessage",
         "ConversationName",
         "ConversationReference",
         "DocumentField",
@@ -95,6 +96,8 @@ def test_api_exports_exactly_the_public_names() -> None:
         "build_legacy_upgrade",
         "build_meeting_scheduler",
         "build_status_update_store",
+        "build_timeline_store",
+        "captured_entry_id",
         "conversation_is_writable",
         "find_incident_for_conversation",
         "get_calendar_availability",
@@ -109,6 +112,7 @@ def test_api_exports_exactly_the_public_names() -> None:
         "read_incident_roles",
         "resolve_new_incident_system",
         "slack_conversation_link",
+        "slack_message_posted_at",
         "translate",
     ]
     assert all(hasattr(api, name) for name in api.__all__)
@@ -157,7 +161,7 @@ _REPORT_METHODS = (
     "append_timeline_entry",
     "remove_timeline_entry",
 )
-_READER_METHODS = ("conversation_started_at", "read_transcript")
+_READER_METHODS = ("conversation_started_at", "read_transcript", "read_message", "read_permalink", "people_posted_since")
 
 
 @pytest.mark.parametrize(

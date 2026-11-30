@@ -5,10 +5,11 @@ Subdomains of the incident feature import this module and nothing else from
 functions that build or provide their implementations, and
 ``find_incident_for_conversation``, the command check every incident command
 applies first. ``IncidentStore`` reads the incident record and
-``StatusUpdateStore`` keeps each public status update as its own record under
-the incident id; entry points build both per service scope with
-``build_incident_store`` and ``build_status_update_store`` and pass them, with
-the conversation reference they build, to the subdomain services.
+``StatusUpdateStore`` and ``TimelineStore`` keep each public status update and each
+timeline entry as its own record under the incident id; entry points build them per
+service scope with ``build_incident_store``, ``build_status_update_store`` and
+``build_timeline_store`` and pass them, with the conversation reference they build, to
+the subdomain services. ``captured_entry_id`` derives a captured message's entry id.
 ``build_legacy_upgrade`` builds the incident legacy upgrade (``LegacyUpgrade``,
 reporting an ``UpgradeReport``) from the services its job resolves per run.
 ``IncidentReport`` works on the incident report the record references
@@ -17,7 +18,9 @@ reporting an ``UpgradeReport``) from the services its job resolves per run.
 ``IncidentConversation`` writes to the incident's conversation
 (``ConversationReference``); ``get_incident_conversation`` provides the Slack one,
 and ``conversation_is_writable`` is the check every caller applies before a write.
-``IncidentTranscriptReader`` reads what was said in a conversation.
+``IncidentTranscriptReader`` reads what was said in a conversation, one message for
+capture (``CapturedMessage``) and whether a person posted; ``slack_message_posted_at``
+is the posted time of a Slack message id.
 ``VideoCall`` creates the incident's video call (``VideoCallReference``);
 ``get_video_call`` provides the Google Meet one.
 ``MeetingScheduler`` books, reads, changes and deletes meetings on one calendar
@@ -59,11 +62,14 @@ from features.incident.core.adapters.slack import (
     build_incident_conversation,
     build_incident_transcript_reader,
     slack_conversation_link,
+    slack_message_posted_at,
 )
+from features.incident.core.adapters.timeline_items import captured_entry_id
 from features.incident.core.domain import (
     AttendeeBusy,
     BindingKind,
     BusyInterval,
+    CapturedMessage,
     ConversationName,
     ConversationReference,
     DocumentField,
@@ -117,6 +123,7 @@ __all__ = [
     "BindingKind",
     "BusyInterval",
     "CalendarAvailability",
+    "CapturedMessage",
     "ConversationName",
     "ConversationReference",
     "DocumentField",
@@ -165,6 +172,8 @@ __all__ = [
     "build_legacy_upgrade",
     "build_meeting_scheduler",
     "build_status_update_store",
+    "build_timeline_store",
+    "captured_entry_id",
     "conversation_is_writable",
     "find_incident_for_conversation",
     "get_calendar_availability",
@@ -179,6 +188,7 @@ __all__ = [
     "read_incident_roles",
     "resolve_new_incident_system",
     "slack_conversation_link",
+    "slack_message_posted_at",
     "translate",
 ]
 
@@ -225,6 +235,30 @@ class IncidentTranscriptReader(Protocol):
         Returns:
             The messages in chronological order, or the classified failure of
             the first read; a failure after it keeps what was read.
+        """
+        ...
+
+    async def read_message(self, conversation: ConversationReference, message_id: str) -> OperationResult[CapturedMessage]:
+        """Return the one message ``message_id`` names, as the timeline shows it, with its link.
+
+        A thread reply is read itself, never its parent. A message that cannot be
+        read is NOT_FOUND; a failed name or link lookup fails the read. An answer
+        without a link is a PERMANENT_ERROR with ``INVALID_RESPONSE``.
+        """
+        ...
+
+    async def read_permalink(self, conversation: ConversationReference, message_id: str) -> OperationResult[str]:
+        """Return the message's link without reading the message.
+
+        An answer without a link is a PERMANENT_ERROR with ``INVALID_RESPONSE``.
+        """
+        ...
+
+    async def people_posted_since(self, conversation: ConversationReference, since: datetime) -> OperationResult[bool]:
+        """Say whether a person, not a bot or the platform, posted since ``since`` (timezone-aware).
+
+        Every page is read until a person is found; a failed page is the classified
+        result, never ``False``. A reply counts only when it was also sent to the conversation.
         """
         ...
 
@@ -462,7 +496,7 @@ def build_incident_store(records: RecordStore, systems: ConfiguredSystems, setti
         incidents_table(settings.incidents_table),
         dict(systems.tenants()),
         bindings=bindings_table(settings.bindings_table),
-        timeline=RecordTimelineStore(records, timeline_table(settings.timeline_table)),
+        timeline=timeline_table(settings.timeline_table),
     )
 
 
@@ -474,6 +508,16 @@ def build_status_update_store(records: RecordStore, settings: IncidentCoreSettin
     core settings.
     """
     return RecordStatusUpdateStore(records, status_updates_table(settings.status_updates_table))
+
+
+def build_timeline_store(records: RecordStore, settings: IncidentCoreSettings) -> TimelineStore:
+    """Return the ``TimelineStore`` over the resolved ``RecordStore``.
+
+    A plain function, called by an entry point inside its service scope with the
+    records contract it resolved there. The table name comes from the incident
+    core settings.
+    """
+    return RecordTimelineStore(records, timeline_table(settings.timeline_table))
 
 
 def build_legacy_upgrade(
