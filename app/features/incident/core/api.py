@@ -461,9 +461,10 @@ class IncidentReport(Protocol):
         the cause. A message already in the timeline is a success with no write.
         Concurrent edits are absorbed by one bounded optimistic-concurrency recompute
         ([incident_core] ``timeline_update_attempts`` guarded writes, each from a fresh
-        read, no sleep), never a retry. A report that cannot be read is TRANSIENT_ERROR
-        ``DOCUMENT_UNREADABLE``; one without the timeline markers ``RANGE_NOT_FOUND``;
-        other write failures are the classified results of the write.
+        read, no sleep), never a retry. A missing report is NOT_FOUND, a refused one
+        UNAUTHORIZED, a read or write that timed out ``TIMEOUT``, an unusable answer
+        TRANSIENT_ERROR ``DOCUMENT_UNREADABLE`` and a report without the timeline markers
+        ``RANGE_NOT_FOUND``; other failures are classified results.
         """
         ...
 

@@ -168,11 +168,33 @@ def test_other_write_failures_stop_after_one_write(docs: StubDocs, status: int) 
     assert docs.write_attempts == 1
 
 
-def test_an_unreadable_report_is_document_unreadable_and_writes_nothing(docs: StubDocs) -> None:
-    result = google_docs.update_timeline_section("D0OTHER", _add("1759435320.000100", "first"))
+@pytest.mark.parametrize(
+    ("raised", "status", "error_code"),
+    [
+        (google_http_error(404), OperationStatus.NOT_FOUND, "404"),
+        (google_http_error(403), OperationStatus.UNAUTHORIZED, "403"),
+        (TimeoutError(), OperationStatus.TRANSIENT_ERROR, ErrorCode.TIMEOUT),
+    ],
+)
+def test_a_failed_read_before_any_write_is_its_classification(
+    docs: StubDocs, raised: Exception, status: OperationStatus, error_code: str
+) -> None:
+    docs.service.documents.return_value.get.side_effect = raised
 
-    assert result.status is OperationStatus.TRANSIENT_ERROR and result.error_code == ErrorCode.DOCUMENT_UNREADABLE
+    result = google_docs.update_timeline_section(DOCUMENT_ID, _add("1759435320.000100", "first"))
+
+    assert result.status is status and result.error_code == error_code
     assert docs.write_attempts == 0
+
+
+def test_a_multiline_entry_an_inline_arrow_and_a_manual_note_survive_a_later_write(docs: StubDocs) -> None:
+    docs.set_timeline("Manual note\n")
+    google_docs.update_timeline_section(DOCUMENT_ID, _add("1759435320.000100", "first ➡️ still first\ncontinuation"))
+    google_docs.update_timeline_section(DOCUMENT_ID, _add("1759435380.000200", "second"))
+
+    assert "Manual note" in docs.timeline()
+    assert "first ➡️ still first\ncontinuation" in docs.timeline()
+    assert docs.timeline().count("second") == 1
 
 
 def test_a_report_without_the_markers_is_range_not_found_and_writes_nothing(docs: StubDocs) -> None:

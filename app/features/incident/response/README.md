@@ -131,6 +131,27 @@ Slack (`entrypoints/slack_declare.py`, views in `slack_declare_views.py`):
 - Each handler sends its Sentinel event (`incident_called`, `call_incident_button_pressed`,
   `ignore_incident_button_pressed`) with ids only, through `DeclareEventSink`.
 
+## Timeline capture
+
+`service/capture.py` holds `capture_message` and `remove_message`; `entrypoints/slack_capture.py`
+calls them for a floppy-disk reaction added or removed (`reaction_added`, `reaction_removed`). Any
+other emoji is only acknowledged.
+
+- The incident is found by its record, so a conversation without one does nothing and calls no
+  Slack API. A capture is the exact reacted-to message, a thread reply included.
+- The timeline record is written (or removed, by key and with no read) first: a failed record write
+  stops. The report's timeline follows; its failure is told to the person who reacted and never
+  rolls the record back. An incident without a report skips that step and says so.
+- A delivery is claimed on its event id (`incident.response:timeline_capture:<event_id>`), completed
+  when it ends and freed when it fails, so a redelivered capture never brings back a removed entry.
+- A bot post without a user is saved under its bot name, an author without a real name under the user
+  id, and a message that holds no text under its link.
+- Whoever reacted gets one private notice in the instance languages when the change failed, could not
+  be confirmed (a timeout, or an error the ports do not classify), skipped the report, or could not be
+  looked up. Look for `incident_capture_step_failed`, `incident_capture_lookup_failed`,
+  `incident_capture_notice_failed` and `incident_timeline_update_failed`.
+- Delivery is not durable: recover a missing entry from Slack and the document's version history.
+
 ## Layout
 
 - `plugin.py`: the entry point `incident.response` (requirements, the new-incident policy
@@ -146,14 +167,15 @@ Slack (`entrypoints/slack_declare.py`, views in `slack_declare_views.py`):
   language, or the instance languages when the payload names none (decisions/languages.md).
 - `service/status.py`: `change_status`; `service/fields.py`: `update_fields`; `service/roles.py`:
   `assign_roles`; `service/archive.py`: `archive_incident`; `service/declare.py`: `declare`;
-  `service/conversation.py`: `ensure_conversation`.
+  `service/conversation.py`: `ensure_conversation`;
+  `service/capture.py`: `capture_message` and `remove_message`.
 - `interfaces.py`: `ArchiveEventSink` and `ArchivedEvent`, and `DeclareEventSink`,
   `adapters/sentinel.py` implements both; `AlertAcknowledgements`,
   `adapters/alert_acknowledgements.py` implements it;
   `Claims` (async claims), `adapters/claims.py` implements it over the `IdempotencyStore`;
   `DeclareTexts`, the declare's words, which the cutover's entry points render.
-- `providers.py`: the core report, list projection, conversation, video call, placement schedule
+- `providers.py`: the core report, transcript reader, list projection, conversation, video call, placement schedule
   lookup and legacy roles reader, the on-call lookup, claims over the scope's conditional-write
-  store, the declare policy and ports, the alert acknowledgements, and the archive and declare
+  store, the capture ports, the declare policy and ports, the alert acknowledgements, and the archive and declare
   event sinks, the services use; tests substitute them here.
 - `settings.py`, `legacy_upgrade_job.py`: see the umbrella README.

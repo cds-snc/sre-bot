@@ -1,4 +1,4 @@
-"""The incident.response plugin: its requirements, the new-incident policy check, its Slack commands and the incident legacy upgrade job.
+"""The incident.response plugin: its requirements, the new-incident policy check, its Slack commands and listeners, and the incident legacy upgrade job.
 
 The entry point names this module, not the package, because the host
 configuration phase and the legacy modules read ``response/settings.py`` before
@@ -59,7 +59,7 @@ def startup_warmup(logger: structlog.stdlib.BoundLogger, systems: ConfiguredSyst
 
 @hookimpl
 def register_slack_commands(registrar: SlackCommandRegistrar) -> None:
-    """Register the incident commands under ``/sre incident`` and ``/incident`` with the declare form and alert buttons.
+    """Register the incident commands under ``/sre incident`` and ``/incident`` with the declare form, alert buttons and reaction listeners.
 
     Args:
         registrar: Slack command registrar.

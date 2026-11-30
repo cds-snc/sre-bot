@@ -9,7 +9,7 @@ per key, a repeat a replay that succeeds, removing an absent one a success. ``In
 the ``GoogleDocsIncidentReport`` rules (Google references only, unknown reports not
 found, empty document ids refused naming the key, no draft copy without content; the
 timeline holds one entry per message link, a message without a link or a system entry
-unsupported, and an unknown report's timeline unreadable).
+unsupported).
 ``InMemoryIncidentConversation``: the ``SlackIncidentConversation`` rules (Slack
 references only, unknown conversations not found, archived or non-member
 conversations not writable and refusing writes, repeated archives and empty
@@ -507,7 +507,7 @@ class InMemoryIncidentReport:
         )
 
     async def append_timeline_entry(self, report: ReportReference, entry: TimelineEntry) -> OperationResult[None]:
-        """Hold ``entry`` once per message link on a known report; an unknown report is unreadable, as the adapter says."""
+        """Hold ``entry`` once per message link on a known report; an unknown report is NOT_FOUND."""
         if report.system is not WorkplaceSystem.GOOGLE:
             return _report_unsupported(report)
         url = timeline_entry_url(entry)
@@ -515,7 +515,7 @@ class InMemoryIncidentReport:
             return _unholdable_timeline_entry()
         stored = self._reports.get(report.vendor_id)
         if stored is None:
-            return _unreadable_report()
+            return _no_such_report()
         stored.timeline.setdefault(timeline_message_key(url), entry)
         return OperationResult.success()
 
@@ -527,7 +527,7 @@ class InMemoryIncidentReport:
             return _unholdable_timeline_entry()
         stored = self._reports.get(report.vendor_id)
         if stored is None:
-            return _unreadable_report()
+            return _no_such_report()
         stored.timeline.pop(timeline_message_key(message.url), None)
         return OperationResult.success()
 
@@ -540,10 +540,6 @@ def _unholdable_timeline_entry[T]() -> OperationResult[T]:
     return OperationResult.permanent_error(
         "The report timeline holds captured messages identified by their link", ErrorCode.UNSUPPORTED_OPERATION
     )
-
-
-def _unreadable_report[T]() -> OperationResult[T]:
-    return OperationResult.transient_error("Document could not be read", error_code=ErrorCode.DOCUMENT_UNREADABLE)
 
 
 def _report_unsupported[T](report: ReportReference) -> OperationResult[T]:

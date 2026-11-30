@@ -32,6 +32,7 @@ from collections.abc import Callable, Coroutine, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
+from itertools import count
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 from urllib.parse import urlencode
@@ -189,7 +190,7 @@ def capture_response_url_posts(monkeypatch: pytest.MonkeyPatch, responses: list[
     monkeypatch.setattr(WebhookClient, "send_dict", capture_send_dict)
 
 
-class _AwaitedSlackClient:
+class AwaitedSlackClient:
     """Async view of the harness's ``FakeSlackClient``: each Web API method is awaited and delegates to the fake, which records it."""
 
     def __init__(self, client: FakeSlackClient) -> None:
@@ -216,7 +217,7 @@ def legacy_scribe_transcript_reader_seam(monkeypatch: pytest.MonkeyPatch) -> Fak
     deleted there (or earlier if TASK-145.9 moves summarize off it).
     """
     client = FakeSlackClient()
-    reader = SlackIncidentTranscriptReader(cast(AsyncWebClient, _AwaitedSlackClient(client)))
+    reader = SlackIncidentTranscriptReader(cast(AsyncWebClient, AwaitedSlackClient(client)))
     monkeypatch.setattr(incident_scribe_service, "get_incident_transcript_reader", lambda: reader)
     return client
 
@@ -275,6 +276,7 @@ class LegacyHandlerHarness:
     command_prefix: str
     sentinel_events: list[dict[str, Any]] = field(default_factory=list)
     responses: list[dict[str, Any]] = field(default_factory=list)
+    event_ids: Iterator[int] = field(default_factory=lambda: count(1))
 
     def command(self, command: str, text: str = "", **fields: str) -> BoltResponse:
         """Send one slash command through ``App.dispatch`` as Slack would; ``fields`` add form fields such as ``channel_name``."""
@@ -301,8 +303,9 @@ class LegacyHandlerHarness:
         return self.app.dispatch(request)
 
     def event(self, event: dict[str, Any]) -> BoltResponse:
-        """Send one Events API callback wrapping ``event`` as Slack would."""
-        body = json.dumps({"type": "event_callback", "team_id": TEAM_ID, "event_id": "Ev0TEST", "event": event})
+        """Send one Events API callback wrapping ``event`` as Slack would, under an event id of its own."""
+        event_id = f"Ev{next(self.event_ids)}"
+        body = json.dumps({"type": "event_callback", "team_id": TEAM_ID, "event_id": event_id, "event": event})
         request = BoltRequest(body=body, headers={"content-type": ["application/json"]})
         return self.app.dispatch(request)
 

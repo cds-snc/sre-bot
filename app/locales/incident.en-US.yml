@@ -1,7 +1,0 @@
-en-US:
-  timeline:
-    this_message: "this message"
-    save_failed: "I could not save %{link} to the incident timeline. Check the report, then retry or add it manually."
-    save_unconfirmed: "I could not confirm that %{link} was saved to the incident timeline. Check the report before you retry."
-    remove_failed: "I could not remove %{link} from the incident timeline. Check the report, then retry or remove it manually."
-    remove_unconfirmed: "I could not confirm that %{link} was removed from the incident timeline. Check the report before you retry."

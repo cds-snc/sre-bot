@@ -179,23 +179,6 @@ def get_user_locale(client: WebClient, user_id=None):
     return default_locale
 
 
-def replace_user_id_with_handle(client, message):
-    """Function to replace the user id with the user handle in a message."""
-    user_id_pattern = r"<@(\w+)>"
-
-    # Callback function to process each match
-    def replace_with_handle(match):
-        user_id = match.group(1)  # Extract the actual user ID without <@ and >
-        # Fetch user details using the provided client; adjust this to fit your actual method
-        user = client.users_profile_get(user=user_id)
-        user_handle = "@" + user["profile"]["display_name"]  # Construct user handle
-        return user_handle  # Return the user handle to replace the original match
-
-    # Use re.sub() with the callback function to replace all matches
-    updated_message = re.sub(user_id_pattern, replace_with_handle, message)
-    return updated_message
-
-
 def replace_users_emails_with_mention(text: str) -> str:
     """Replace email addresses in the given text with Slack user mentions when resolvable.
 
