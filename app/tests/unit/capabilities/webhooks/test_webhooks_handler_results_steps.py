@@ -209,3 +209,34 @@ async def test_a_step_that_cannot_be_written_reports_false() -> None:
     await _ingest(_world(Handler(act), records=_StepsDown()))
 
     assert outcomes == [False]
+
+
+class _StepsDownOnce(InMemoryRecordStore):
+    down = False
+
+    def update(self, *args: Any, **kwargs: Any) -> OperationResult:
+        if self.down:
+            return OperationResult.transient_error("throttled")
+        return super().update(*args, **kwargs)
+
+
+async def test_a_handler_that_succeeds_after_a_failed_step_write_is_done_and_not_run_again() -> None:
+    """The store fails the step write only: the handler's own target and the item's end are still written."""
+    records = _StepsDownOnce()
+
+    async def act(context: EventContext) -> OperationResult[None]:
+        records.down = True
+        recorded = await context.record_step("announced")
+        records.down = False
+        assert recorded is False
+        return OperationResult.success()
+
+    handler = Handler(act)
+    made = _world(handler, records=records)
+    await _ingest(made)
+    await _sweep_later(made, hours=3)
+
+    item = await made.item()
+    assert item.state is ItemState.DONE
+    assert "handler:leak.revoke" in item.done_targets
+    assert handler.calls == 1

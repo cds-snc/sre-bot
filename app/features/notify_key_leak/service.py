@@ -110,6 +110,8 @@ class KeyLeakResponse:
                 error_code=result.error_code,
             )
             return result
+        # Already posted, so an unrecorded step is not retried: that would post it again. The inbox marks
+        # the handler done in its own write, and a lost item stops the attempt whatever is returned here.
         await context.record_step(step)
         return OperationResult.success()
 

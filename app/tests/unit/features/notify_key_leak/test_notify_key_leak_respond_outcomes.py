@@ -162,6 +162,22 @@ async def test_a_step_that_could_not_be_recorded_stops_before_the_announcement()
     assert announcer.sent == []
 
 
+class _AnnouncementUnrecorded(Steps):
+    async def record(self, name: str) -> bool:
+        return False if name.startswith("announced.") else await super().record(name)
+
+
+async def test_a_posted_announcement_whose_step_is_not_recorded_is_still_finished() -> None:
+    """A retry would post the same announcement again, so the result stays a success."""
+    revoker, announcer, steps = Revoker(), Announcer(), _AnnouncementUnrecorded()
+
+    result = await _response(revoker, announcer).respond(message(), context(steps))
+
+    assert result.is_success
+    assert len(revoker.reports) == 1 and len(announcer.sent) == 1
+    assert steps.recorded == {"revoked"}
+
+
 async def test_with_nowhere_to_announce_the_key_is_still_revoked_and_the_item_is_visible() -> None:
     revoker, announcer, steps = Revoker(), Announcer(), Steps()
 

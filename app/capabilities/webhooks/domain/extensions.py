@@ -46,7 +46,7 @@ class StepLog(Protocol):
         ...
 
     async def record(self, name: str) -> bool:
-        """Record ``name``; False when it was not written, so the attempt must stop."""
+        """Record ``name``; False when it was not written, so the attempt starts no effect that depends on it."""
         ...
 
 
