@@ -17,6 +17,8 @@ Current state: Python 3.11 in CI, 3.12 in the venv, **3.14 in the Docker image**
 
 **Packaging:** `uv` end to end. Loose constraints in `[project] dependencies` (exactness lives in `uv.lock`); dev tools in PEP 735 `[dependency-groups]`; `uv lock --check` and `uv sync --locked` in CI; the Dockerfile is multi-stage and installs with `uv sync --locked --no-dev`. The repo keeps its **flat import layout** (the layer names of [plugin-architecture.md](plugin-architecture.md) — `server`, `contracts`, `features`, `capabilities`, `infrastructure`, `integrations` — as top-level names with `app/` as the working root) — an installed `app.`-rooted package is deliberately deferred; the cost (generic top-level names) is accepted and revisited only if the app ever ships as a library. `awscli` leaves runtime dependencies; stale `core` references are deleted.
 
+**Dependency cooldown:** dependency resolution considers only Python releases at least 7 days old: `[tool.uv] exclude-newer = "7 days"` in `app/pyproject.toml`, and the same `minimumReleaseAge` for PyPI in `renovate.json`, so Renovate proposes nothing uv would refuse to lock ([uv](https://docs.astral.sh/uv/guides/integration/renovate/)). A week outlasts most known attacks: 8 of 10 sampled had a window under a week ([source](https://blog.yossarian.net/2025/11/21/We-should-all-be-using-dependency-cooldowns)). `required-version` is the lowest uv that applies the cooldown as this record relies on. Only a security fix is exempt: its package gets a dated `exclude-newer-package` entry (never `false`, which has no end), set just after the fix's upload, with a comment giving the advisory, the reason and the date to remove it. The lowest fixed version is chosen. The entry is removed once the locked version is 7 days old, because it also holds back later releases ([runbook](../docs/runbooks/lock-a-security-fix-inside-the-cooldown.md)). uv itself is pinned in the image build and in CI, verified by digest or hash ([OWASP CI/CD](https://cheatsheetseries.owasp.org/cheatsheets/CI_CD_Security_Cheat_Sheet.html)), and moves by a Renovate PR under the same cooldown.
+
 **Format & lint:** ruff for both (black removed). Rule families: `E,F,W,I,B,UP,C4,SIM` + `S` (bandit-via-ruff — no separate bandit gate; one tool, one suppression syntax). Line length 100–130 per current code; `I` makes import order enforced for the first time.
 
 **Types:** mypy with a **ratchet, not a strict default**: loose global baseline (`check_untyped_defs = true`), plus a growing per-package strict list starting with `packages/` and `infrastructure/` — new code is strict, legacy earns strictness as it's touched. The strict list only grows. (Re-evaluate Astral's `ty` when it reaches 1.0; the ratchet config transfers.)
@@ -38,10 +40,12 @@ Current state: Python 3.11 in CI, 3.12 in the venv, **3.14 in the Docker image**
 - CI: `uv lock --check`, `uv sync --locked`, `pre-commit run --all-files`, import-linter, mypy (blocking), pytest.
 - grep: no `|| true` in Makefile/workflows; no `black` in dependencies; single Python version string across `.python-version`/CI/Dockerfile.
 - Dockerfile: multi-stage, `--locked --no-dev`, non-editable install.
+- Review: `exclude-newer` and the PyPI `minimumReleaseAge` are equal; every `exclude-newer-package` entry is dated, carries an advisory and is not past its removal date.
 
 ## Migration
 
-Tickets: toolchain convergence (Phase 2); import-linter contracts (TASK-18). Tolerated until closed: black formatting, soft-fail mypy, 3.11 CI / 3.12 venv lagging the 3.14 image, optional-dependencies dev group; no import-linter configuration yet.
+Tickets: toolchain convergence (Phase 2); import-linter contracts (TASK-18); pinned uv (TASK-202). Tolerated until closed: black formatting, soft-fail mypy, 3.11 CI / 3.12 venv lagging the 3.14 image, optional-dependencies dev group; no import-linter configuration yet; the Dockerfile and CI install the newest uv.
 
 **Changes:**
 - 2026-09-24: import-linter contracts follow the six layers of plugin-architecture.md and land before any move.
+- 2026-11-30: a 7-day dependency cooldown with dated security exemptions, a uv version floor, and uv itself pinned (TASK-196, TASK-202).

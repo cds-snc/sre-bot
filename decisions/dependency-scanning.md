@@ -13,11 +13,11 @@ Renovate (`renovate.json`, extends `cds-snc/renovate-config`) opens dependency-u
 
 ## Decision
 
-**A blocking CI gate, scoped to severity and directness.** A new step in `ci_code.yml`, run on every PR, scans Python dependencies against `uv.lock` for known vulnerabilities (`uv run pip-audit`; re-evaluate `osv-scanner` if `pip-audit`'s advisory coverage proves insufficient). A **Critical or High** severity finding on a **direct** dependency fails the build — no `|| true` ([toolchain.md](toolchain.md)'s rule). A Medium/Low finding, or a finding confined to a transitive dependency, is logged but does not fail the build — blocking on transitive noise the team often cannot fix same-day would make the gate something people route around, not respect.
+**A blocking CI gate, scoped to severity and directness.** A new step in `ci_code.yml`, run on every PR, scans Python dependencies against `uv.lock` for known vulnerabilities (the scanner must read `uv.lock` and report severity; `pip-audit` and `uv audit` do not do both, so TASK-66 chooses the tool). A **Critical or High** severity finding on a **direct** dependency fails the build — no `|| true` ([toolchain.md](toolchain.md)'s rule). A Medium/Low finding, or a finding confined to a transitive dependency, is logged but does not fail the build — blocking on transitive noise the team often cannot fix same-day would make the gate something people route around, not respect.
 
 **Triage owner is a role, not a person.** The PR author triages first (same as any other failing check); unresolved after 2 business days escalates to the repo maintainer / on-call SRE. A team of one-to-few makes a named individual owner brittle ([governance.md](governance.md)'s "smallest system that works" ethos) — the role is stable even as people rotate.
 
-**Renovate is unaffected.** This record governs whether an *already-merged* vulnerable dependency blocks CI, not how updates are proposed; Renovate PRs continue to open and are reviewed like any other PR, now with this new check running over them too.
+**Renovate's proposals are unaffected.** This record governs whether an *already-merged* vulnerable dependency blocks CI, not how updates are proposed; Renovate PRs continue to open and are reviewed like any other PR, now with this new check running over them too. A fix younger than the dependency cooldown ([toolchain.md](toolchain.md)) does not lock until its PR adds a dated exemption ([runbook](../docs/runbooks/lock-a-security-fix-inside-the-cooldown.md)).
 
 **The Docker/Trivy scan and the OSSF scorecard stay observability, not gates.** Re-enabling `docker_vulnerability_scan.yml`'s schedule (once the upstream Trivy architecture limitation clears) is a tolerated follow-up, not a precondition for this record — it scans the shipped image, a different asset than the dependency graph this record covers.
 
@@ -39,3 +39,4 @@ Ticket: TASK-66. Tolerated until closed: no automated dependency-vulnerability g
 
 **Changes:**
 - 2026-09-24: Migration names epic tickets only; the backlog owns the breakdown.
+- 2026-11-30: the scanner is chosen by requirement instead of named, and a fix inside the dependency cooldown needs an exemption (TASK-196).
