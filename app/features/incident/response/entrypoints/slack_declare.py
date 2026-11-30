@@ -187,6 +187,7 @@ def handle_locale_toggle(ack: Callable[..., Any], body: dict[str, Any], reply: S
         locale=toggled(form_locale(current)),
         private_metadata=str(view.get("private_metadata") or ""),
         handbook_url=_handbook_url(),
+        offered_severities=providers.offered_severities(),
     )
     updated = reply.update_view(view_id=str(view.get("id", "")), view=form)
     if not updated.is_success:
@@ -329,7 +330,12 @@ def _open_form(reply: SlackReplySender, trigger_id: str, *, name: str, locale: s
     if not opened.is_success or opened.data is None:
         return False
     form = build_declare_view(
-        name=name, placements=_placements(), locale=locale, private_metadata=metadata, handbook_url=_handbook_url()
+        name=name,
+        placements=_placements(),
+        locale=locale,
+        private_metadata=metadata,
+        handbook_url=_handbook_url(),
+        offered_severities=providers.offered_severities(),
     )
     updated = reply.update_view(view_id=opened.data, view=form)
     if not updated.is_success:

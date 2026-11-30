@@ -5,16 +5,17 @@ and the submission's success view reads; its private metadata is the caller's
 (the source alert's channel and message when called from an alert) and passes
 through every re-render unchanged. Product options are the report placements in
 label order; with none listed the product block is left out and the report is
-filed in the default folder. Severity offers the update modal's options, SEV0 first
-after none. Every word comes from the ``incident_response`` catalogue.
+filed in the default folder. Severity offers the update modal's options: none, then the
+offered levels in order. Every word comes from the ``incident_response`` catalogue.
 """
 
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from features.incident.common.vocabulary import Severity
 from features.incident.core.api import ReportPlacement
 from features.incident.core.api import translate as t
-from features.incident.response.entrypoints.slack_show_views import SEVERITY_OPTIONS
+from features.incident.response.entrypoints.slack_show_views import severity_options
 
 DECLARE_DOMAIN = "incident_response.declare"
 DECLARE_CALLBACK_ID = "incident.response.declare"
@@ -58,8 +59,9 @@ def build_declare_view(
     locale: str,
     private_metadata: str,
     handbook_url: str,
+    offered_severities: Sequence[Severity],
 ) -> dict[str, Any]:
-    """The declare form in ``locale``, its name field prefilled with ``name``."""
+    """The declare form in ``locale``, its name field prefilled with ``name``, offering ``offered_severities`` after unset."""
     blocks: list[dict[str, Any]] = [
         {
             "type": "actions",
@@ -106,7 +108,7 @@ def build_declare_view(
             "element": {
                 "type": "static_select",
                 "placeholder": _plain(_t("modal.severity", locale)),
-                "options": [_option(_severity_text(value, locale), value) for value in SEVERITY_OPTIONS],
+                "options": [_option(_severity_text(value, locale), value) for value in severity_options(offered_severities)],
                 "action_id": SEVERITY_BLOCK_ID,
             },
             "label": _plain(_t("modal.severity", locale)),

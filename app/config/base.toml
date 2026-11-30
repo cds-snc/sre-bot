@@ -235,6 +235,10 @@ timeline_update_attempts = 3
 conversation_name_attempts = 5
 # Whether conversation names start incident-dev- instead of incident- (non-production files say true).
 dev_conversation_names = false
+# The severity levels (0 to 4, 0 the most severe) offered when an incident is declared or its
+# severity changed, in display order; unset is always offered. A stored level outside the list
+# stays valid and is shown.
+offered_severities = [0, 1, 2, 3, 4]
 folder_id = ""
 report_template_id = ""
 list_sheet_id = ""

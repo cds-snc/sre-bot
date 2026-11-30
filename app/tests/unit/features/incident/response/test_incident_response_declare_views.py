@@ -2,8 +2,7 @@
 
 Pure builders over the real catalogues (the directory's conftest loads them).
 Assertions are on what the user sees and on the ids the handlers read back: the
-products in label order, the severity options equal to the update modal's with
-SEV0 first after none, both yes/no questions defaulting to no, the locale carried
+products in label order, unset then the offered severities in the configured order, both yes/no questions defaulting to no, the locale carried
 on the locale button, the product block left out with no placements, and the
 success view naming the channel.
 """
@@ -11,6 +10,7 @@ success view naming the channel.
 import pytest
 
 from contracts.workplace import WorkplaceSystem
+from features.incident.common.vocabulary import Severity
 from features.incident.core.api import ReportPlacement
 from features.incident.response.entrypoints.slack_declare_views import (
     DECLARE_CALLBACK_ID,
@@ -22,7 +22,6 @@ from features.incident.response.entrypoints.slack_declare_views import (
     toggled,
     view_locale,
 )
-from features.incident.response.entrypoints.slack_show_views import SEVERITY_OPTIONS
 from tests.factories.incident import GOOGLE_TENANT
 
 pytestmark = pytest.mark.unit
@@ -33,9 +32,18 @@ PLACEMENTS = tuple(
 )
 
 
-def _form(locale: str = "en-US", placements: tuple[ReportPlacement, ...] = PLACEMENTS) -> dict:
+def _form(
+    locale: str = "en-US",
+    placements: tuple[ReportPlacement, ...] = PLACEMENTS,
+    offered_severities: tuple[Severity, ...] = tuple(Severity),
+) -> dict:
     return build_declare_view(
-        name="db down", placements=placements, locale=locale, private_metadata="meta", handbook_url="https://h"
+        name="db down",
+        placements=placements,
+        locale=locale,
+        private_metadata="meta",
+        handbook_url="https://h",
+        offered_severities=offered_severities,
     )
 
 
@@ -43,7 +51,7 @@ def _block(view: dict, block_id: str) -> dict:
     return next(block for block in view["blocks"] if block.get("block_id") == block_id)
 
 
-def test_the_form_offers_the_placements_and_the_update_modals_severities() -> None:
+def test_the_form_offers_the_placements_and_unset_then_every_severity() -> None:
     form = _form()
 
     assert (form["callback_id"], form["private_metadata"]) == (DECLARE_CALLBACK_ID, "meta")
@@ -52,8 +60,18 @@ def test_the_form_offers_the_placements_and_the_update_modals_severities() -> No
         ("F0NOTIFY", "Notify"),
     ]
     severities = _block(form, "severity")["element"]["options"]
-    assert tuple(option["value"] for option in severities) == SEVERITY_OPTIONS
+    assert [option["value"] for option in severities] == ["none", "sev-0", "sev-1", "sev-2", "sev-3", "sev-4"]
     assert [option["text"]["text"] for option in severities][:2] == ["None", "SEV-0"]
+
+
+def test_the_form_offers_unset_then_the_configured_severities_in_order() -> None:
+    severities = _block(_form(offered_severities=(Severity.SEV3, Severity.SEV1)), "severity")["element"]["options"]
+
+    assert [(option["value"], option["text"]["text"]) for option in severities] == [
+        ("none", "None"),
+        ("sev-3", "SEV-3"),
+        ("sev-1", "SEV-1"),
+    ]
 
 
 @pytest.mark.parametrize("block_id", ["security_incident", "policy_help"])

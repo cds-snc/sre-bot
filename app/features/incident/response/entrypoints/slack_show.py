@@ -184,7 +184,13 @@ def handle_update_press(
         _tell(reply, channel_id, user_id, _refusal(found, locales), log)
         return
 
-    view = build_field_view(found.data, Field(value), locale=locales[0], channel_id=channel_id)
+    view = build_field_view(
+        found.data,
+        Field(value),
+        locale=locales[0],
+        channel_id=channel_id,
+        offered_severities=providers.offered_severities(),
+    )
     pushed = reply.push_view(trigger_id=str(body.get("trigger_id", "")), view=view)
     if not pushed.is_success:
         log.warning("incident_update_push_failed", error=pushed.message, error_code=pushed.error_code)

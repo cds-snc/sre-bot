@@ -36,21 +36,73 @@ def test_a_set_time_is_a_slack_date_token_and_an_unset_one_is_unknown() -> None:
 
 
 def test_the_severity_field_offers_sev0_first_and_preselects_a_stored_sev0() -> None:
-    element = _input(build_field_view(replace(INCIDENT, severity=Severity.SEV0), Field.SEVERITY, locale="en-US", channel_id="C0"))
+    element = _input(
+        build_field_view(
+            replace(INCIDENT, severity=Severity.SEV0),
+            Field.SEVERITY,
+            locale="en-US",
+            channel_id="C0",
+            offered_severities=tuple(Severity),
+        )
+    )
 
     assert element["initial_option"]["value"] == "sev-0"
     assert [option["value"] for option in element["options"]] == ["none", "sev-0", "sev-1", "sev-2", "sev-3", "sev-4"]
 
 
+def test_the_severity_field_offers_unset_then_the_configured_levels_in_order() -> None:
+    element = _input(
+        build_field_view(
+            replace(INCIDENT, severity=Severity.SEV3),
+            Field.SEVERITY,
+            locale="en-US",
+            channel_id="C0",
+            offered_severities=(Severity.SEV3, Severity.SEV1),
+        )
+    )
+
+    assert [option["value"] for option in element["options"]] == ["none", "sev-3", "sev-1"]
+    assert element["initial_option"]["value"] == "sev-3"
+
+
+def test_a_stored_severity_outside_the_offered_levels_is_shown_and_preselects_nothing() -> None:
+    incident = replace(INCIDENT, severity=Severity.SEV4)
+
+    shown = build_show_view(incident, {}, report_link=None, call_link=None, locale="en-US", channel_id="C0")
+    element = _input(
+        build_field_view(incident, Field.SEVERITY, locale="en-US", channel_id="C0", offered_severities=(Severity.SEV1,))
+    )
+
+    assert "*Severity*:\nsev-4" in [block["text"]["text"] for block in shown["blocks"] if block.get("accessory")]
+    assert [option["value"] for option in element["options"]] == ["none", "sev-1"]
+    assert "initial_option" not in element
+
+
+def test_sev0_alone_is_offered_after_unset() -> None:
+    element = _input(
+        build_field_view(INCIDENT, Field.SEVERITY, locale="en-US", channel_id="C0", offered_severities=(Severity.SEV0,))
+    )
+
+    assert [option["value"] for option in element["options"]] == ["none", "sev-0"]
+
+
 def test_an_unrated_severity_preselects_none() -> None:
-    element = _input(build_field_view(INCIDENT, Field.SEVERITY, locale="en-US", channel_id="C0"))
+    element = _input(
+        build_field_view(INCIDENT, Field.SEVERITY, locale="en-US", channel_id="C0", offered_severities=tuple(Severity))
+    )
 
     assert element["initial_option"]["value"] == "none"
 
 
 def test_the_security_field_offers_yes_and_no_in_the_locale_and_preselects_the_stored_flag() -> None:
     element = _input(
-        build_field_view(replace(INCIDENT, security_incident=True), Field.SECURITY_INCIDENT, locale="fr-FR", channel_id="C0")
+        build_field_view(
+            replace(INCIDENT, security_incident=True),
+            Field.SECURITY_INCIDENT,
+            locale="fr-FR",
+            channel_id="C0",
+            offered_severities=tuple(Severity),
+        )
     )
 
     assert [(option["value"], option["text"]["text"]) for option in element["options"]] == [("yes", "Oui"), ("no", "Non")]
@@ -59,7 +111,13 @@ def test_the_security_field_offers_yes_and_no_in_the_locale_and_preselects_the_s
 
 def test_a_set_time_prefills_the_picker_with_its_instant() -> None:
     element = _input(
-        build_field_view(replace(INCIDENT, detected_at=DETECTED), Field.DETECTION_TIME, locale="en-US", channel_id="C0")
+        build_field_view(
+            replace(INCIDENT, detected_at=DETECTED),
+            Field.DETECTION_TIME,
+            locale="en-US",
+            channel_id="C0",
+            offered_severities=tuple(Severity),
+        )
     )
 
     assert (element["type"], element["initial_date_time"]) == ("datetimepicker", int(DETECTED.timestamp()))

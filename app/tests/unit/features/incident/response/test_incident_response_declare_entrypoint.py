@@ -238,7 +238,38 @@ def test_the_toggle_rerenders_the_form_in_french_keeping_the_name(world: World) 
     assert name["element"]["initial_value"] == "db down"
 
 
+def _severity_options(view: dict[str, Any]) -> list[str]:
+    block = next(block for block in view["blocks"] if block.get("block_id") == "severity")
+    return [option["value"] for option in block["element"]["options"]]
+
+
+def test_the_form_and_its_toggle_offer_the_levels_configured_when_each_is_rendered(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The setting is read at each open and each re-render, so a change shows without reopening."""
+    monkeypatch.setattr(providers, "offered_severities", lambda: (Severity.SEV3, Severity.SEV1))
+    handle_declare_command(_payload("db down"), world.reply, world.scopes)
+    monkeypatch.setattr(providers, "offered_severities", lambda: (Severity.SEV2,))
+    handle_locale_toggle(Ack(), {"actions": [{"value": "en-US"}], "view": {"id": VIEW_ID}}, world.reply)
+
+    opened, toggled_form = world.reply.calls_to("update_view")
+    assert _severity_options(opened["view"]) == ["none", "sev-3", "sev-1"]
+    assert _severity_options(toggled_form["view"]) == ["none", "sev-2"]
+
+
 # The submission
+
+
+def test_a_form_opened_before_the_levels_were_narrowed_still_declares_its_choice(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The level is checked against the list in force when it was offered, so a declare is never lost to a change."""
+    monkeypatch.setattr(providers, "offered_severities", lambda: (Severity.SEV1,))
+
+    handle_declare_submission(Ack(), _submission("db down", severity="sev-4"), world.reply, world.scopes)
+
+    incident = world.incident()
+    assert incident is not None and incident.severity is Severity.SEV4
 
 
 def test_a_valid_submission_acks_once_and_records_the_incident_with_the_declarer_as_commander(world: World) -> None:

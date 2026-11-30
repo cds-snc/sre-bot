@@ -285,6 +285,35 @@ def test_pressing_update_acks_and_pushes_a_select_on_the_current_value(surface: 
     assert pushed["view"]["callback_id"] == FIELD_CALLBACK_ID
 
 
+def test_the_severity_field_offers_the_levels_configured_when_it_is_pressed(
+    surface: _Surface, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The setting is read at each press; the stored SEV2 is preselected only while it is offered."""
+    surface.show()
+    info = surface.info()
+    seen = []
+    for offered in ((Severity.SEV2, Severity.SEV1), (Severity.SEV3,)):
+        monkeypatch.setattr(providers, "offered_severities", lambda offered=offered: offered)
+        surface.press("severity", info)
+        [block] = [block for block in surface.pushed()["blocks"] if block["type"] == "input"]
+        seen.append(([o["value"] for o in block["element"]["options"]], "initial_option" in block["element"]))
+
+    assert seen == [(["none", "sev-2", "sev-1"], True), (["none", "sev-3"], False)]
+
+
+def test_a_field_modal_opened_before_the_levels_were_narrowed_still_writes_its_choice(
+    surface: _Surface, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The level is checked against the list in force when it was offered, so a submission is never lost to a change."""
+    surface.show()
+    surface.press("severity")
+    monkeypatch.setattr(providers, "offered_severities", lambda: (Severity.SEV1,))
+
+    surface.submit(surface.pushed(), option="sev-4")
+
+    assert surface.stored().severity is Severity.SEV4
+
+
 def test_pressing_a_time_pushes_one_date_and_time_picker(surface: _Surface) -> None:
     surface.show()
 

@@ -11,7 +11,7 @@ press and submission read fresh.
 """
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -47,9 +47,6 @@ TIME_ATTRIBUTES = {
     Field.END_IMPACT_TIME: "impact_ended_at",
 }
 
-# The severity picker's options, shared by the update modal and the declare modal: unset, then every
-# level of the domain's closed set (common/vocabulary.py), so the pickers never restate the scale.
-SEVERITY_OPTIONS = ("none", *(f"sev-{level.value}" for level in Severity))
 STATUS_OPTIONS = tuple(
     status.value
     for status in (
@@ -66,6 +63,11 @@ SECURITY_OPTIONS = ("yes", "no")
 def severity_value(severity: Severity | None) -> str:
     """The option value of ``severity``: ``sev-<n>``, or ``none`` while not rated."""
     return "none" if severity is None else f"sev-{severity.value}"
+
+
+def severity_options(offered: Sequence[Severity]) -> tuple[str, ...]:
+    """The severity picker's option values, shared by the update and declare modals: unset, then ``offered`` in order."""
+    return (severity_value(None), *(severity_value(level) for level in offered))
 
 
 def security_value(flag: bool) -> str:
@@ -130,8 +132,13 @@ def build_show_view(
     }
 
 
-def build_field_view(incident: Incident, field: Field, *, locale: str, channel_id: str) -> dict[str, Any]:
-    """Build the modal pushed over the information modal to change ``field`` of ``incident``."""
+def build_field_view(
+    incident: Incident, field: Field, *, locale: str, channel_id: str, offered_severities: Sequence[Severity]
+) -> dict[str, Any]:
+    """Build the modal pushed over the information modal to change ``field`` of ``incident``.
+
+    ``offered_severities`` are the levels the severity picker offers after unset.
+    """
     input_block: dict[str, Any]
     if field in TIME_ATTRIBUTES:
         element: dict[str, Any] = {"type": "datetimepicker", "action_id": VALUE_ACTION_ID}
@@ -148,7 +155,7 @@ def build_field_view(incident: Incident, field: Field, *, locale: str, channel_i
         input_block = {
             "type": "input",
             "block_id": SELECT_BLOCK_ID,
-            "element": _select(field, field_value(incident, field), locale),
+            "element": _select(field, field_value(incident, field), locale, offered_severities),
             "label": {"type": "plain_text", "text": _t("field.pick_item", locale)},
         }
     return {
@@ -178,8 +185,12 @@ def instant_text(when: datetime) -> str:
     return f"<!date^{int(when.timestamp())}^{{date_num}} {{time}}|{when.isoformat()}>"
 
 
-def _select(field: Field, current: str | None, locale: str) -> dict[str, Any]:
-    values = {Field.SEVERITY: SEVERITY_OPTIONS, Field.STATUS: STATUS_OPTIONS, Field.SECURITY_INCIDENT: SECURITY_OPTIONS}[field]
+def _select(field: Field, current: str | None, locale: str, offered_severities: Sequence[Severity]) -> dict[str, Any]:
+    values = {
+        Field.SEVERITY: severity_options(offered_severities),
+        Field.STATUS: STATUS_OPTIONS,
+        Field.SECURITY_INCIDENT: SECURITY_OPTIONS,
+    }[field]
     options = [{"text": {"type": "plain_text", "text": option_text(field, value, locale)}, "value": value} for value in values]
     element: dict[str, Any] = {
         "type": "static_select",

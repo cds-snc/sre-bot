@@ -64,8 +64,9 @@ submission; `entrypoints/slack_show_views.py` builds the views; `service/fields.
   closed it fails with `not_found`, an expected outcome logged at info.
 - The security flag is a yes/no field anyone who passes the command check may change; a flip
   triggers nothing beyond the record and the notice (decisions/incident-management.md).
-- Severity options are `none`, then `sev-0` to `sev-4`, one list (`SEVERITY_OPTIONS`) shared
-  with the declare form.
+- Severity options are `none`, then `[incident_core] offered_severities` in order, one list
+  (`severity_options`) shared with the declare form and read each time a form is rendered. A
+  stored level outside it is shown and preselects nothing; a form already open keeps its levels.
 
 ## Archive
 
@@ -110,8 +111,8 @@ no platform: the caller passes a `DeclareRequest`, the ports (`DeclarePorts`, bu
 Slack (`entrypoints/slack_declare.py`, views in `slack_declare_views.py`):
 
 - `/incident <name>` (a host root command) opens a loading view on the trigger, then the form
-  (callback `incident.response.declare`): name, product (the report placements), severity with
-  SEV0, security and policy-help questions, the handbook link. Its locale button
+  (callback `incident.response.declare`): name, product (the report placements), severity (the
+  same options), security and policy-help questions, the handbook link. Its locale button
   (`incident.response.locale`, legacy alias `incident_change_locale`) re-renders it in the other
   language, keeping the name.
 - The submission is validated before its single ack (the name's field error in the instance
