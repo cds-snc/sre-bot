@@ -5,6 +5,9 @@ points name one place to substitute them (decisions/testing.md, provider
 substitution) and never import adapters.
 """
 
+from datetime import timedelta
+
+from capabilities.ai_writing.api import AIWriter, get_ai_writer
 from capabilities.oncall.api import OnCallLookup, get_oncall_lookup
 from contracts.coordination import ConditionalWriteStore
 from contracts.languages import LanguagePolicy
@@ -37,7 +40,8 @@ from features.incident.response.interfaces import AlertAcknowledgements, Archive
 from features.incident.response.service.capture import CapturePorts
 from features.incident.response.service.declare import ChatSurface, DeclarePolicy, DeclarePorts
 from features.incident.response.service.nudge import NudgePorts
-from features.incident.response.settings import get_incident_response_settings
+from features.incident.response.service.summary import SummaryPolicy
+from features.incident.response.settings import get_incident_response_settings, get_incident_summary_settings
 
 
 def incident_report() -> IncidentReport:
@@ -88,6 +92,23 @@ def offered_severities() -> tuple[Severity, ...]:
 def oncall_lookup() -> OnCallLookup:
     """Return the on-call capability's lookup."""
     return get_oncall_lookup()
+
+
+def ai_writer() -> AIWriter:
+    """Return the AI writing capability's process writer."""
+    return get_ai_writer()
+
+
+def summary_policy() -> SummaryPolicy:
+    """Return the summary's history bounds, zone and completion budget, read now."""
+    settings = get_incident_summary_settings()
+    return SummaryPolicy(
+        history_limit=settings.DEFAULT_HISTORY_LIMIT,
+        max_history_limit=settings.MAX_HISTORY_LIMIT,
+        default_since=timedelta(hours=settings.DEFAULT_SINCE_HOURS),
+        time_zone=settings.TIMEZONE,
+        max_output_tokens=settings.MAX_OUTPUT_TOKENS,
+    )
 
 
 def claims(store: ConditionalWriteStore) -> Claims:

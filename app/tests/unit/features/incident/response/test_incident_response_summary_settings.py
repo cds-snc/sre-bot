@@ -1,8 +1,8 @@
-"""Tests for the incident scribe summarize settings defaults and overrides."""
+"""Tests for the incident response summary settings defaults and overrides."""
 
 import pytest
 
-from features.incident.scribe.settings import (
+from features.incident.response.settings import (
     IncidentSummarySettings,
     get_incident_summary_settings,
 )

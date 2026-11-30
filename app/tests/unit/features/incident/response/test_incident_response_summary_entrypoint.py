@@ -1,0 +1,202 @@
+"""The ``/sre incident summarize`` Slack entry point.
+
+The command runs through the registered handlers over a scope opener naming the Slack
+tenant; the response providers return a transcript reader recording what it was asked and
+the AI writing capability's in-memory writer. Replies are read from the real catalogues,
+which the directory's conftest loads. Assertions read the reply and what was read and written.
+"""
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from capabilities.ai_writing.adapters.in_memory import InMemoryAIWriter
+from contracts.operations import OperationResult
+from contracts.slack.models import CommandPayload, CommandResponse
+from features.incident.core.api import ConversationReference, TranscriptMessage
+from features.incident.response import providers
+from features.incident.response.entrypoints.slack_summary import register_summary
+from features.incident.response.entrypoints.slack_summary_views import to_slack_mrkdwn
+from tests.factories.incident import incident_scopes, slack_conversation
+from tests.factories.slack import FakeSlackRegistrar
+
+pytestmark = pytest.mark.unit
+
+DISCLAIMER = "*This summary is AI-generated and AI can make mistakes, please review for accuracy.*"
+STARTED = datetime(2026, 2, 28, 9, 30, tzinfo=UTC)
+
+
+class _Reader:
+    def __init__(self) -> None:
+        self.messages: tuple[TranscriptMessage, ...] = (TranscriptMessage(author="Ada", text="prod is down"),)
+        self.reads: list[dict[str, Any]] = []
+
+    async def conversation_started_at(self, conversation: ConversationReference) -> OperationResult[datetime | None]:
+        return OperationResult.success(STARTED)
+
+    async def read_transcript(self, conversation: ConversationReference, **asked: Any) -> OperationResult[Any]:
+        self.reads.append({"conversation": conversation, **asked})
+        return OperationResult.success(self.messages)
+
+
+class _Surface:
+    """The registered command over a recording reader and an in-memory writer."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.reader = _Reader()
+        self.writer = InMemoryAIWriter(respond=lambda source, instructions: "the summary body")
+        monkeypatch.setattr(providers, "incident_transcript_reader", lambda: self.reader)
+        monkeypatch.setattr(providers, "ai_writer", lambda: self.writer)
+        registrar = FakeSlackRegistrar(service_scopes=incident_scopes())
+        register_summary(registrar, registrar.service_scopes)
+        (self.command,) = registrar.commands
+
+    def summarize(
+        self, args: dict[str, Any] | None = None, *, channel_id: str = "C123", locale: str = "en-US"
+    ) -> CommandResponse:
+        payload = CommandPayload(text="", user_id="U9", channel_id=channel_id, user_locale=locale)
+        response = self.command["fallback_handler"](payload) if args is None else self.command["handler"](payload, args)
+        assert response.ephemeral is True
+        return response
+
+
+@pytest.fixture
+def surface(monkeypatch: pytest.MonkeyPatch) -> _Surface:
+    return _Surface(monkeypatch)
+
+
+def test_the_command_is_registered_under_sre_incident(surface: _Surface) -> None:
+    assert (surface.command["parent"], surface.command["command"]) == ("sre.incident", "summarize")
+    assert [argument.name for argument in surface.command["arguments"]] == ["--since", "--limit"]
+
+
+def test_without_arguments_the_channel_is_summarized_from_its_start(surface: _Surface) -> None:
+    response = surface.summarize()
+
+    assert "the summary body" in response.message
+    (read,) = surface.reader.reads
+    assert (read["conversation"], read["since"], read["limit"]) == (slack_conversation("C123"), STARTED, 750)
+
+
+def test_the_message_is_the_header_the_summary_then_the_bold_disclaimer(surface: _Surface) -> None:
+    header, body, disclaimer = surface.summarize().message.split("\n\n")
+
+    assert header.endswith("AI-generated Incident summary")
+    assert (body, disclaimer) == ("the summary body", DISCLAIMER)
+
+
+def test_the_blocks_are_a_header_block_the_summary_then_the_bold_disclaimer(surface: _Surface) -> None:
+    """Slack shows a header block bold and larger; the plain message stays as the notification fallback."""
+    blocks = surface.summarize().blocks
+
+    assert blocks is not None
+    header, *body, disclaimer = blocks
+    assert (header["type"], header["text"]["type"]) == ("header", "plain_text")
+    assert header["text"]["text"].endswith("AI-generated Incident summary")
+    assert [block["text"]["text"] for block in body] == ["the summary body"]
+    assert disclaimer == {"type": "section", "text": {"type": "mrkdwn", "text": DISCLAIMER}}
+
+
+def test_a_long_summary_is_split_under_slacks_section_limit(surface: _Surface) -> None:
+    surface.writer = InMemoryAIWriter(respond=lambda source, instructions: "x" * 7000)
+
+    blocks = surface.summarize().blocks
+
+    assert blocks is not None
+    assert [len(block["text"]["text"]) for block in blocks[1:-1]] == [3000, 3000, 1000]
+
+
+def test_the_summary_body_is_normalized_to_slack_mrkdwn(surface: _Surface) -> None:
+    surface.writer = InMemoryAIWriter(respond=lambda source, instructions: "## **Key events**\n- \u2022 first\n- second")
+
+    assert "*Key events*\n\u2022 first\n\u2022 second" in surface.summarize().message
+
+
+def test_the_reply_is_in_the_invokers_language(surface: _Surface) -> None:
+    assert "Résumé de l'incident généré par l'IA" in surface.summarize(locale="fr-FR").message
+
+
+def test_an_empty_history_is_a_notice_without_the_disclaimer(surface: _Surface) -> None:
+    surface.reader.messages = ()
+
+    assert surface.summarize().message == "There's nothing to summarize yet in this channel."
+
+
+def test_a_writer_error_is_the_generic_error_without_the_disclaimer(surface: _Surface) -> None:
+    surface.writer = InMemoryAIWriter(result=OperationResult.transient_error("boom", "SERVER_ERROR"))
+
+    response = surface.summarize()
+
+    assert response.message == "❌ Couldn't generate a summary right now. Please try again shortly."
+    assert response.blocks is None
+
+
+def test_a_missing_channel_is_an_error_and_reads_nothing(surface: _Surface) -> None:
+    assert surface.summarize(channel_id="").message.startswith("❌")
+    assert (surface.reader.reads, surface.writer.calls) == ([], [])
+
+
+@pytest.mark.parametrize(("raw", "expected"), [(25, 25), ("30", 30), ("bad", 750), (9999, 1000)])
+def test_the_limit_is_read_or_defaulted_and_capped(surface: _Surface, raw: Any, expected: int) -> None:
+    surface.summarize({"--limit": raw})
+
+    assert surface.reader.reads[0]["limit"] == expected
+
+
+@pytest.mark.parametrize(("raw", "seconds"), [("30m", 1800), ("2h", 7200), ("1d", 86400), ("3", 10800), (" 2H ", 7200)])
+def test_since_is_a_look_back_from_now_a_bare_number_being_hours(surface: _Surface, raw: str, seconds: int) -> None:
+    before = datetime.now(UTC)
+    surface.summarize({"--since": raw})
+
+    looked_back = surface.reader.reads[0]["since"] + timedelta(seconds=seconds)
+    assert before <= looked_back <= datetime.now(UTC)
+
+
+@pytest.mark.parametrize("raw", [None, "", "abc", "0h", "-5"])
+def test_an_unusable_since_summarizes_from_the_start(surface: _Surface, raw: str | None) -> None:
+    surface.summarize({"--since": raw})
+
+    assert surface.reader.reads[0]["since"] == STARTED
+
+
+class TestToSlackMrkdwn:
+    def test_converts_double_asterisk_bold_to_single(self):
+        assert to_slack_mrkdwn("**Key events**") == "*Key events*"
+
+    def test_converts_double_underscore_bold_to_single(self):
+        assert to_slack_mrkdwn("__Key events__") == "*Key events*"
+
+    def test_markdown_heading_becomes_bold_line(self):
+        assert to_slack_mrkdwn("### Key events") == "*Key events*"
+
+    def test_heading_with_bold_markers_is_not_doubled(self):
+        assert to_slack_mrkdwn("## **Key events**") == "*Key events*"
+
+    def test_collapses_double_bullets(self):
+        assert to_slack_mrkdwn("\u2022 \u2022 item") == "\u2022 item"
+
+    def test_dash_bullet_becomes_slack_bullet(self):
+        assert to_slack_mrkdwn("- item") == "\u2022 item"
+
+    def test_mixed_dash_and_bullet_markers_collapse(self):
+        assert to_slack_mrkdwn("- \u2022 item") == "\u2022 item"
+
+    def test_asterisk_bullet_becomes_slack_bullet(self):
+        # A Markdown "* item" line is a bullet; the asterisk is followed by whitespace.
+        assert to_slack_mrkdwn("* item") == "\u2022 item"
+
+    def test_asterisk_bullet_keeps_bold_text_inside_the_item(self):
+        assert to_slack_mrkdwn("* **Next step**: roll back") == "\u2022 *Next step*: roll back"
+
+    def test_bold_title_line_is_preserved_not_treated_as_bullet(self):
+        # A standalone *bold* title must not be mistaken for a bullet marker.
+        assert to_slack_mrkdwn("*Key events*") == "*Key events*"
+
+    def test_plain_text_is_unchanged(self):
+        assert to_slack_mrkdwn("just a sentence") == "just a sentence"
+
+    def test_multiline_document_is_normalized(self):
+        raw = "## **Key events**\n- \u2022 first thing\n- second thing"
+        expected = "*Key events*\n\u2022 first thing\n\u2022 second thing"
+        assert to_slack_mrkdwn(raw) == expected

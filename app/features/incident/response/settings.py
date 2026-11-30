@@ -13,7 +13,7 @@ from enum import StrEnum
 from functools import lru_cache
 
 from pydantic import Field, field_validator
-from pydantic_settings import SettingsConfigDict
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from contracts.configuration import ConfigurationSlice, env_only
 from features.incident.common.vocabulary import IncidentStatus
@@ -94,3 +94,32 @@ class IncidentResponseSettings(ConfigurationSlice):
 def get_incident_response_settings() -> IncidentResponseSettings:
     """Return the process-wide [incident_response] slice."""
     return IncidentResponseSettings()
+
+
+class IncidentSummarySettings(BaseSettings):
+    """History-bounding settings for the ``/sre incident summarize`` command."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        case_sensitive=True,
+        extra="ignore",
+    )
+
+    DEFAULT_HISTORY_LIMIT: int = Field(default=750, alias="INCIDENT_SUMMARY__DEFAULT_HISTORY_LIMIT")
+    MAX_HISTORY_LIMIT: int = Field(default=1000, alias="INCIDENT_SUMMARY__MAX_HISTORY_LIMIT")
+    DEFAULT_SINCE_HOURS: int = Field(default=24, alias="INCIDENT_SUMMARY__DEFAULT_SINCE_HOURS")
+
+    # Transcript lines and the "current time" anchor are stamped in this zone,
+    # matching the draft's ET convention. Without times the model cannot tell a
+    # day-one measure from one that was lifted a week later.
+    TIMEZONE: str = Field(default="America/Toronto", alias="INCIDENT_SUMMARY__TIMEZONE")
+
+    # Completion budget of one catch-up summary: a few Slack paragraphs, far less
+    # than the draft's multi-section JSON.
+    MAX_OUTPUT_TOKENS: int = Field(default=3000, alias="INCIDENT_SUMMARY__MAX_OUTPUT_TOKENS")
+
+
+@lru_cache(maxsize=1)
+def get_incident_summary_settings() -> IncidentSummarySettings:
+    """Return the process-wide ``IncidentSummarySettings`` singleton."""
+    return IncidentSummarySettings()

@@ -1,4 +1,4 @@
-"""EN/FR parity of the incident response catalogue, and no copy of its wording in the entry points."""
+"""EN/FR parity of the incident response catalogues, and no copy of its wording in the entry points."""
 
 import ast
 from pathlib import Path
@@ -14,14 +14,15 @@ _LOCALES_DIR = Path(plugin.__file__).parent / "locales"
 _ENTRYPOINTS_DIR = Path(plugin.__file__).parent / "entrypoints"
 
 
-def _keys(filename: str) -> set[str]:
-    data = yaml.safe_load((_LOCALES_DIR / filename).read_text(encoding="utf-8"))
-    return set(data["incident_response"].keys())
+def _keys(catalogue: str, locale: str) -> set[str]:
+    data = yaml.safe_load((_LOCALES_DIR / f"{catalogue}.{locale}.yml").read_text(encoding="utf-8"))
+    return set(data[catalogue].keys())
 
 
-def test_en_and_fr_have_the_same_keys() -> None:
-    en = _keys("incident_response.en-US.yml")
-    fr = _keys("incident_response.fr-FR.yml")
+@pytest.mark.parametrize("catalogue", ["incident_response", "incident_summary"])
+def test_en_and_fr_have_the_same_keys(catalogue: str) -> None:
+    en = _keys(catalogue, "en-US")
+    fr = _keys(catalogue, "fr-FR")
 
     assert en
     assert en == fr, en ^ fr

@@ -1,7 +1,6 @@
-"""Incident scribe subdomain: AI-drafted incident documents and catch-up summaries.
+"""Incident scribe subdomain: AI-drafted incident documents.
 
-Exposes the ``/sre incident draft`` and ``/sre incident summarize`` Slack
-subcommands and the scribe i18n resources via pluggy hookimpls, and requires the
+Exposes the ``/sre incident draft`` Slack subcommand and the scribe i18n resources via pluggy hookimpls, and requires the
 OpenAI, Slack and Google Workspace tenants, the [ai_writing] model and the
 [incident_core] report folder and template ids (decisions/plugins.md register_requirements). Registration is
 startup-driven and side effect free at import time (only decorated hookimpls
@@ -19,7 +18,7 @@ from features.incident.scribe.entrypoints import slack
 
 @hookimpl
 def register_requirements() -> tuple[Requirement, ...]:
-    """Require the tenants, the AI writing model and the incident report ids: drafting and summarizing have no fallback without them.
+    """Require the tenants, the AI writing model and the incident report ids: drafting has no fallback without them.
 
     The [ai_writing] model and the [incident_core] folder and template ids are other
     packages' keys; the host resolves them against the slices the configuration phase built.
@@ -36,7 +35,7 @@ def register_requirements() -> tuple[Requirement, ...]:
 
 @hookimpl
 def register_slack_commands(registrar: SlackCommandRegistrar) -> None:
-    """Register the ``draft`` and ``summarize`` subcommands.
+    """Register the ``draft`` subcommand.
 
     Args:
         registrar: Slack command registrar.
@@ -48,10 +47,7 @@ def register_slack_commands(registrar: SlackCommandRegistrar) -> None:
 def register_i18n_resources(registry: I18nResourceRegistrar) -> None:
     """Register the incident scribe translation resource location.
 
-    The one ``locales`` directory holds both catalogues, ``incident_draft`` and
-    ``incident_summary``. The registry keys resources on their path and the
-    loader reads every ``<domain>.<locale>.yml`` file under it, so a single
-    registration loads both.
+    The ``locales`` directory holds the ``incident_draft`` catalogue.
 
     Args:
         registry: Registrar for translation resource specifications.

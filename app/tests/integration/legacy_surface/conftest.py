@@ -70,6 +70,7 @@ from contracts.plugins.namespace import PLUGIN_NAMESPACE
 from contracts.workplace import WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.adapters.slack import SlackIncidentTranscriptReader
+from features.incident.response import providers as incident_response_providers
 from features.incident.scribe import service as incident_scribe_service
 from features.notify_key_leak.settings import get_notify_api_key_leak_settings
 from infrastructure.configuration.features.sre_ops import get_sre_ops_settings
@@ -212,13 +213,14 @@ def legacy_scribe_transcript_reader_seam(monkeypatch: pytest.MonkeyPatch) -> Fak
 
     Scribe resolves its reader through ``core/api.py``, not a provider, so the
     real Slack reader is built over an awaited view of the returned fake client and handed to
-    scribe's service module. Owning rebuild task: TASK-145.11, which moves the
+    scribe's service module (and to the response providers, which summarize reads through). Owning rebuild task: TASK-145.11, which moves the
     report draft into incident/postmortem and deletes scribe; this fixture is
-    deleted there (or earlier if TASK-145.9 moves summarize off it).
+    deleted there.
     """
     client = FakeSlackClient()
     reader = SlackIncidentTranscriptReader(cast(AsyncWebClient, AwaitedSlackClient(client)))
     monkeypatch.setattr(incident_scribe_service, "get_incident_transcript_reader", lambda: reader)
+    monkeypatch.setattr(incident_response_providers, "incident_transcript_reader", lambda: reader)
     return client
 
 
