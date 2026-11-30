@@ -15,6 +15,11 @@
       "matchDepNames": ["python"],
       "matchUpdateTypes": ["minor", "major"],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Same cooldown as uv's exclude-newer (app/pyproject.toml), so Renovate proposes no Python release uv would refuse to lock (decisions/toolchain.md)",
+      "matchDatasources": ["pypi"],
+      "minimumReleaseAge": "7 days"
     }
   ]
 }
