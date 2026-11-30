@@ -5,8 +5,8 @@ title: >-
   problem details; fix the logging pipeline
 status: To Do
 assignee: []
-created_date: '2026-07-07 19:56'
-updated_date: '2026-09-15 19:39'
+created_date: 2026-07-07 19:56
+updated_date: '2026-11-30T16:26:00Z'
 labels:
   - infrastructure
   - phase-4
@@ -18,7 +18,7 @@ references:
   - decisions/observability.md
   - decisions/errors-and-http.md
   - decisions/security.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1282'
+  - https://github.com/cds-snc/sre-bot/issues/1282
 priority: high
 ordinal: 28000
 ---
@@ -42,6 +42,7 @@ Steps:
 - [ ] #3 Each OperationStatus maps per the table; an injected exception yields a 500 whose body contains no exception text; 429/503 carry Retry-After when applicable (tests)
 - [ ] #4 A uvicorn access line renders as JSON through the pipeline; timestamps are UTC ISO-8601
 - [ ] #5 grep: no HTTPException(status_code=5 with interpolated exception text; no correlation_id binding remains
+- [ ] #6 A body over the server's body limit answers 413 as problem details, whether the length was declared or counted (test)
 <!-- AC:END -->
 
 ## Definition of Done

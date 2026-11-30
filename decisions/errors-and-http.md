@@ -41,4 +41,4 @@ Rate-limit rejections follow the same format: 429 problem details with `Retry-Af
 
 ## Migration
 
-Ticket: middleware/edge trio (with correlation + security headers). Tolerated until closed: bare `HTTPException` in existing routes; new routes must use the helper from day one.
+Ticket: middleware/edge trio (with correlation + security headers). Tolerated until closed: bare `HTTPException` in existing routes; the body limit's 413, which Starlette answers as plain text or JSON (TASK-28); new routes must use the helper from day one.

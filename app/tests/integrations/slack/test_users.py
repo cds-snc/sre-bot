@@ -5,6 +5,7 @@ import pytest
 from slack_sdk import WebClient
 
 from integrations.slack import users
+from server.configuration import ServerSettings
 
 
 def test_get_all_users():
@@ -478,7 +479,7 @@ def test_replace_users_emails_in_dict_non_string_non_dict_non_list(
     mock_replace_function.assert_not_called()
 
 
-_BODY_CAP_BYTES = 262_144
+_BODY_CAP_BYTES = ServerSettings.model_fields["max_body_bytes"].default
 _LINEAR_TIME_BUDGET_SECONDS = 0.5
 
 

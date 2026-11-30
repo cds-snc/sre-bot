@@ -69,6 +69,7 @@ RETIRED = {
     "GCP_SRE_SERVICE_ACCOUNT_KEY_FILE": "nothing (fed terraform's destroyed gcp_sre_service_account_key parameter;"
     " the key is secret GOOGLE_WORKSPACE__TENANT__SERVICE_ACCOUNT_KEY)",
     "GOOGLE_PICKLE_STRING": "nothing (fed TF_VAR_google_oauth_pickle_string, which no terraform variable read)",
+    "SERVER__WEBHOOK_MAX_BODY_BYTES": "the configuration key [server] max_body_bytes",
 }
 
 PARAMETER_DESTINATION = re.compile(r"secret ([A-Z0-9_]+)")

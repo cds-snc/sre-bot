@@ -9,7 +9,7 @@ redaction_extra_keys = []
 [server]
 public_base_url = "http://127.0.0.1:8000"
 sre_test_channel_id = ""
-webhook_max_body_bytes = 262144
+max_body_bytes = 524288
 
 [security]
 # Trusted JWT issuers: one [[security.issuers]] entry each, with issuer,

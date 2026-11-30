@@ -135,10 +135,27 @@ def test_webhook_route_counter_write_failure_still_delivers(webhook_surface: Web
 def test_webhook_route_oversized_body_answers_413_before_any_lookup(webhook_surface: WebhookSurface) -> None:
     """A body whose Content-Length is over the configured cap is refused before the record is read."""
     webhook_surface.records.seed()
-    cap = get_server_settings().webhook_max_body_bytes
+    cap = get_server_settings().max_body_bytes
 
     response = webhook_surface.post_content(b"x" * (cap + 1), headers={"content-type": "application/json"})
 
+    assert response.status_code == 413
+    assert webhook_surface.records.reads == 0
+    assert webhook_surface.all_posts == []
+
+
+@pytest.mark.parametrize("prefix", ["/hook", "/api/v1/hook"])
+def test_webhook_route_chunked_body_past_the_cap_answers_413_before_any_lookup(
+    webhook_surface: WebhookSurface, prefix: str
+) -> None:
+    """A body sent in chunks, with no Content-Length, is refused once the bytes received pass the cap."""
+    webhook_surface.records.seed()
+    cap = get_server_settings().max_body_bytes
+    chunks = (b"x" * 65_536 for _ in range(cap // 65_536 + 1))
+
+    response = webhook_surface.client.post(f"{prefix}/{WEBHOOK_ID}", content=chunks, headers={"content-type": "application/json"})
+
+    assert "content-length" not in response.request.headers
     assert response.status_code == 413
     assert webhook_surface.records.reads == 0
     assert webhook_surface.all_posts == []
@@ -151,7 +168,7 @@ def test_webhook_route_body_just_under_the_cap_is_served(webhook_surface: Webhoo
     text-rewriting passes.
     """
     webhook_surface.records.seed(hook_type="info")
-    cap = get_server_settings().webhook_max_body_bytes
+    cap = get_server_settings().max_body_bytes
 
     response = webhook_surface.post({"text": "padded sender", "username": "u" * (cap - 1024)})
 
