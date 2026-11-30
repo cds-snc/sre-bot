@@ -170,7 +170,7 @@ def append_incident_buttons(payload: WebhookPayload, webhook_id) -> WebhookPaylo
     payload.attachments += [
         {
             "fallback": "Incident",
-            "callback_id": "handle_incident_action_buttons",
+            "callback_id": "incident.response.alert_buttons",
             "color": "#3AA3E3",
             "attachment_type": "default",
             "actions": [

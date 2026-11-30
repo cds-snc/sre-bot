@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-10-09 16:43
-updated_date: '2026-11-26T18:28:00Z'
+updated_date: '2026-11-30T19:52:00Z'
 labels:
   - incident
   - features
@@ -70,7 +70,7 @@ RECORD SHAPE (decisions/incident-management.md Stored form and Migration)
 - [ ] #12 find_incident_for_conversation reads the IncidentBinding by_conversation index first and falls back to channel_id/by_channel until TASK-145.13, failing closed on ambiguity; a binding whose record is missing is not an incident (tested)
 - [x] #13 The TASK-145.5.7 job puts one binding per item and raises the marker to 2 in one pass, idempotently (tested); it is switched on in production (dry run, then apply) after TASK-145.8's cutovers deploy and before the declare cutover
 - [ ] #14 Declare invites the on-call people through capabilities.oncall.api (TASK-146.3) with the schedule resolved by an incident-owned schedule-source port; no module in the incident umbrella imports integrations.opsgenie
-- [ ] #15 The alert-button producer (api/v1/routes/webhooks.py) posts the new id only in a separate PR merged after the declare cutover has baked
+- [x] #15 The alert-button producer (api/v1/routes/webhooks.py) posts the new id only in a separate PR merged after the declare cutover has baked
 <!-- AC:END -->
 
 ## Implementation Plan

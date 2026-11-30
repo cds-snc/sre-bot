@@ -10,7 +10,8 @@ Rules under test (reliability.md: a claim per message; webhooks.md section 8: th
 count is approximate and never blocks the click): the first ignore of a message
 counts one, a repeat press counts nothing and still replaces the buttons; a count
 that fails (the webhook is gone) is logged and the buttons are still replaced; an
-unknown button only acks.
+unknown button only acks. The replaced attachment is the one carrying the buttons'
+callback id, posted or legacy, wherever it sits: Slack appends link previews after it.
 """
 
 from collections.abc import Iterator
@@ -92,6 +93,22 @@ def test_the_first_ignore_counts_one_and_replaces_the_buttons_with_who_ignored(w
     assert (update["channel_id"], update["ts"], update["text"]) == (CHANNEL, TS, "Disk full")
     assert update["attachments"] == [{"color": "3AA3E3", "fallback": IGNORED, "text": IGNORED}]
     assert world.sink.events == ["ignore_incident_button_pressed"]
+
+
+@pytest.mark.parametrize("callback_id", ["incident.response.alert_buttons", "handle_incident_action_buttons"])
+def test_an_ignore_replaces_the_buttons_and_keeps_the_link_preview_after_them(world: World, callback_id: str) -> None:
+    attachments = [
+        {"callback_id": callback_id, "fallback": "Incident", "actions": [{"name": "ignore-incident"}]},
+        {"title": "Runbook", "fallback": "Runbook", "from_url": "https://runbook.test/x"},
+    ]
+
+    world.press("ignore-incident", original_message={"ts": TS, "text": "Disk full", "attachments": attachments})
+
+    [update] = world.reply.calls_to("update_message")
+    assert update["attachments"] == [
+        {"title": "Runbook", "fallback": "Runbook"},
+        {"color": "3AA3E3", "fallback": IGNORED, "text": IGNORED},
+    ]
 
 
 def test_a_repeat_ignore_of_the_same_message_counts_nothing_more_and_still_replaces_the_buttons(world: World) -> None:

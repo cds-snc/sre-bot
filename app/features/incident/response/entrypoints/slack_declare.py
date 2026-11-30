@@ -15,8 +15,9 @@ submission's trigger, naming the new channel. A declare that could not record th
 incident, or created no channel, tells the declarer in a direct message; one whose
 later steps failed says so in the incident channel.
 
-The alert buttons arrive as a legacy attachment's ``interactive_message`` under the
-callback id the webhook producer posts. ``call-incident`` opens the form named after
+The alert buttons arrive as a legacy attachment's ``interactive_message`` under
+``incident.response.alert_buttons``, which the webhook producer posts, or its legacy
+alias on messages posted before it. ``call-incident`` opens the form named after
 the alert, carrying the alert's channel and message in its private metadata, which
 the submission turns into the incident's source alert with its permalink.
 ``ignore-incident`` claims the press for that message, counts one acknowledgement
@@ -76,9 +77,10 @@ from features.incident.response.settings import get_incident_response_settings
 logger = structlog.get_logger()
 
 ALERT_BUTTONS_CALLBACK_ID = "incident.response.alert_buttons"
-# The callback id and locale action the legacy declare used; the webhook producer posts the callback id.
+# Ids on messages and forms posted before the plugin's own ids: aliases of the same listeners.
 LEGACY_ALERT_BUTTONS_CALLBACK_ID = "handle_incident_action_buttons"
 LEGACY_LOCALE_ACTION_ID = "incident_change_locale"
+_POSTED_ALERT_BUTTONS_IDS = frozenset({ALERT_BUTTONS_CALLBACK_ID, LEGACY_ALERT_BUTTONS_CALLBACK_ID})
 
 CALL_INCIDENT = "call-incident"
 IGNORE_INCIDENT = "ignore-incident"
@@ -445,7 +447,7 @@ def _replace_buttons(
     original = body.get("original_message") or {}
     attachments = list(original.get("attachments") or [])
     buttons = next(
-        (i for i, attachment in enumerate(attachments) if attachment.get("callback_id") == LEGACY_ALERT_BUTTONS_CALLBACK_ID),
+        (i for i, attachment in enumerate(attachments) if attachment.get("callback_id") in _POSTED_ALERT_BUTTONS_IDS),
         len(attachments) - 1,
     )
     kept = [

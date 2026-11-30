@@ -27,7 +27,7 @@ SENDER_BLOCKS = [
 def button_attachment(post: dict[str, Any]) -> dict[str, Any]:
     """The incident-button attachment the route appended: the last attachment of ``post``."""
     attachment: dict[str, Any] = post["attachments"][-1]
-    assert attachment["callback_id"] == "handle_incident_action_buttons"
+    assert attachment["callback_id"] == "incident.response.alert_buttons"
     return attachment
 
 
@@ -104,10 +104,11 @@ def test_webhook_route_alert_hook_types_append_the_incident_buttons(
 def test_webhook_route_alert_buttons_carry_the_incident_action_contract(webhook_surface: WebhookSurface) -> None:
     """The posted alert's buttons keep the ids and values the Slack interaction handler reads back.
 
-    The attachment's ``callback_id`` is an id on a message already posted, so buttons
-    in old alerts keep working across the rebuild: ``handle_incident_action_buttons``
-    (a legacy alias of the transport contract in decisions/transport-slack.md; a rename
-    is a named change of kind (b), decisions/migration.md step 4). ``call-incident`` carries
+    The attachment's ``callback_id`` is the incident response plugin's id,
+    ``incident.response.alert_buttons``: new messages carry the new id, while the
+    previous one stays a legacy alias for alerts already posted (legacy ids,
+    decisions/transport-slack.md; a named change of kind (b), decisions/migration.md
+    step 4). ``call-incident`` carries
     the alert text and ``ignore-incident`` the webhook id. Button labels and colour are
     wording and are not asserted.
     """
