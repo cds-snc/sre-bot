@@ -104,7 +104,7 @@ class FakeSlackReply:
 
 
 class FakeSlackRegistrar:
-    """Records each registered command, block action and view submission, and exposes a fake reply interface."""
+    """Records each registered command, action, view submission and event, and exposes a fake reply interface."""
 
     def __init__(self, reply: FakeSlackReply | None = None, service_scopes: ServiceScopeOpener | None = None) -> None:
         self._reply = reply or FakeSlackReply()
@@ -113,6 +113,7 @@ class FakeSlackRegistrar:
         self.block_actions: dict[str, Callable[..., object]] = {}
         self.view_submissions: dict[str, Callable[..., object]] = {}
         self.attachment_actions: dict[str, Callable[..., object]] = {}
+        self.events: dict[str, Callable[..., object]] = {}
         self.legacy_ids: dict[str, str] = {}
         self.legacy_callback_values: dict[tuple[str, str], str] = {}
 
@@ -182,6 +183,9 @@ class FakeSlackRegistrar:
 
     def register_view_submission(self, callback_id: str, listener: Callable[..., object]) -> None:
         self.view_submissions[callback_id] = listener
+
+    def register_event(self, event_type: str, listener: Callable[..., object]) -> None:
+        self.events[event_type] = listener
 
     def command(self, name: str, parent: str | None = None) -> dict[str, Any]:
         """Return the one registration matching ``name`` and ``parent``."""

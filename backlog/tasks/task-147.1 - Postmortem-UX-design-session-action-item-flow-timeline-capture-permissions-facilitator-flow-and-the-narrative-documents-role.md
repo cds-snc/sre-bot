@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-10-13 14:00
-updated_date: '2026-11-20T22:05:00Z'
+updated_date: '2026-11-30T15:03:00Z'
 labels:
   - incident
   - features
@@ -45,6 +45,14 @@ created: 2026-11-20T22:05:00Z
 ---
 
 2026-11-20 (human, TASK-145.10 program-scope rulings): decided in TASK-145.10 (Stack M): one upcoming meeting per incident, reschedule/cancel/follow-up restricted to the incident commander, operations lead or postmortem owner, meeting state derived from the calendar event. Still for this session: the prompt posted after the meeting ends ('mark review complete / schedule a follow-up'), who marks the review complete (postmortem owner; SRE leadership approval for SEV0-2 per the handbook?), and opting out of a postmortem with a reason.
+
+---
+
+created: 2026-11-30T15:03:00Z
+
+---
+
+2026-11-30 (human): TASK-200 designs capture's delivery, convergence, feedback and surfaces; its outcome is an input here. Permissions and whether the reaction stays the trigger remain this session's.
 
 ---
 <!-- COMMENTS:END -->

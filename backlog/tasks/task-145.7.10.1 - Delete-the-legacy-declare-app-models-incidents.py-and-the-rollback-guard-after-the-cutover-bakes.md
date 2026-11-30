@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-11-26T19:33:00Z'
-updated_date: '2026-11-27T19:13:00Z'
+updated_date: '2026-11-30T14:58:00Z'
 labels:
   - incident
   - features
@@ -53,3 +53,23 @@ Approved 2026-11-26 with TASK-145.7.10's plan (OQ1, OQ2): steps S11-S15 there, d
 - Gates: ruff check . clean; format clean; check-import-contracts 15 kept 0 broken; settings-key-ownership OK; package-shape OK (2 baselined); test-seams OK (47 strict / 7 legacy); mypy . Found 32 errors in 10 files (the session baseline less the deleted modules/incident/incident.py error; none in touched files); pytest tests --ignore=tests/smoke 8116 passed (the legacy tests removed here account for the drop from 8369).
 - Exit criterion (AC #5) open: 18.L9b deployed 7 days, the post-deploy check recorded on TASK-145.7.10, no revert, one declare on the new path. The PR stays open until then.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-11-30T14:44:00Z
+
+---
+
+2026-11-30: exit criterion clock starts: 18.L9b (#1900) deployed 2026-11-30 14:34 UTC (run 46439515805). Earliest merge 2026-12-07, with the post-deploy check recorded on TASK-145.7.10, no revert and one declare on the new path; never as the top layer while 18.L10b is planned.
+
+---
+
+created: 2026-11-30T14:58:00Z
+
+---
+
+2026-11-30 (human): #1900 deployed successfully; TASK-145.7.10 closed. The human ruled that checks need not be run every time, so this confirmation stands for the post-deploy check of the exit criterion. Still open: 7 days (2026-12-07), no revert, one declare on the new path.
+
+---
+<!-- COMMENTS:END -->

@@ -3,8 +3,8 @@ id: TASK-99
 title: Make the three Tier-2 scheduled job bodies safe to run twice
 status: To Do
 assignee: []
-created_date: '2026-09-17 20:39'
-updated_date: '2026-10-15 17:48'
+created_date: 2026-09-17 20:39
+updated_date: '2026-11-30T15:03:00Z'
 labels:
   - infrastructure
   - reliability
@@ -15,7 +15,7 @@ references:
   - decisions/reliability.md
   - app/jobs/scheduled_tasks.py
   - app/modules/incident/notify_stale_incident_channels.py
-  - 'https://github.com/cds-snc/sre-bot/issues/1649'
+  - https://github.com/cds-snc/sre-bot/issues/1649
 priority: high
 ordinal: 227000
 ---
@@ -51,7 +51,9 @@ Approach is for the planner to settle. Options that exist in this codebase alrea
 
 <!-- COMMENTS:BEGIN -->
 created: 2026-09-17 20:47
+
 ---
+
 SEQUENCING NOTES 2026-09-17 (checked while auditing the dependency wiring; none of these is a blocker, and none is wired as a dependency on purpose).
 
 - TASK-100 DEPENDS ON THIS TASK. It flips the contended-claim re-read to fail-open, which is only safe once these bodies are duplicate-safe. This task is the gate on that flip - do not close it with bodies still unsafe just to unblock it.
@@ -60,5 +62,14 @@ SEQUENCING NOTES 2026-09-17 (checked while auditing the dependency wiring; none 
 - TASK-87 (non-replay-safe Google Workspace writes) is the finer-grained sibling: one SDK call resent by the client library, versus this task's whole-body concurrent duplicate. A body can be fixed under TASK-87 and still unsafe here, and vice versa. No dependency; cross-check the write call sites so the two fixes do not collide.
 
 Evidence that made this task high priority (verified 2026-09-17): app/modules/incident/notify_stale_incident_channels.py:14-35 posts a nag with interactive Archive / Schedule-Retro buttons into every stale incident channel, with no idempotency key and no marker. Two concurrent runs double-post into live incident channels and the duplicate buttons are independently clickable.
+
+---
+
+created: 2026-11-30T15:03:00Z
+
+---
+
+2026-11-30 (human, TASK-145.9.2 OQ8): AC #2 is delivered by TASK-145.9.2.4 (one claimed post per incident per UTC day); the other bodies stay here.
+
 ---
 <!-- COMMENTS:END -->

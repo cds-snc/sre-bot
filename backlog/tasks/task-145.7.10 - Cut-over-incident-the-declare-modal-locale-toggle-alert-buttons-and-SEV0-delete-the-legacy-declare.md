@@ -3,10 +3,10 @@ id: TASK-145.7.10
 title: >-
   Cut over /incident, the declare modal, locale toggle, alert buttons and SEV0;
   delete the legacy declare
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-09T19:06:00Z'
-updated_date: '2026-11-27T18:32:00Z'
+updated_date: '2026-11-30T14:58:00Z'
 labels:
   - incident
   - features
@@ -256,4 +256,18 @@ created: 2026-11-26T19:33:00Z
 2026-11-26 (human): plan APPROVED as recommended, OQ1-OQ7 and the program-scope assessment (comment of the same date). Applied: TASK-145.7.13 created (terraform-only SSM expand PR, merges before layer A; deployment.md rule rides with it); TASK-145.7.10.1 created (deletion layer B above A, exit criterion; old AC #2 deletions, dev add-incident/load-incidents retired as kind (d)); ACs reworded (#1 rewired pins, #2 A-scope seams, #3 cites webhooks.md section 8 checked after #1889, #6 via 145.7.13) and #7 added (migration.md deletion-layer rule, rides with layer A); depends on 145.7.13; TASK-145.12.2 scope narrowed; question recorded on TASK-145.10.5. Order: 145.7.13 (side PR from main), then layer A on a new stack (branch stack-l2/task-145.7.10-declare-cutover), then 145.7.10.1 above it.
 
 ---
+
+created: 2026-11-30T14:44:00Z
+
+---
+
+2026-11-30: #1900 merged 14:29 UTC (abeff06e) and deployed: run 46439515805, Deploy to ECS finished 14:34 UTC, deployed revision verified. Post-deploy check (plan section 8 step 4) NOT yet reported; task stays In Progress.
+
+---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Declare, the alert buttons and SEV0 run on incident.response (#1900, abeff06e, merged 2026-11-30). The human confirmed on 2026-11-30 that it deployed successfully; no separate manual check was run.
+<!-- SECTION:FINAL_SUMMARY:END -->
