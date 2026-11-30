@@ -3,8 +3,8 @@ id: TASK-20
 title: 'Enforce test gates: strict markers, coverage ratchet, single test tree'
 status: To Do
 assignee: []
-created_date: '2026-07-07 19:56'
-updated_date: '2026-07-29 17:44'
+created_date: 2026-07-07 19:56
+updated_date: '2026-11-30T21:05:00Z'
 labels:
   - toolchain
   - phase-2
@@ -14,7 +14,7 @@ dependencies:
   - TASK-18
 references:
   - decisions/testing.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1274'
+  - https://github.com/cds-snc/sre-bot/issues/1274
 priority: medium
 ordinal: 20000
 ---
@@ -36,6 +36,7 @@ Steps:
 - [ ] #1 pytest fails on an unregistered marker (strict-markers active)
 - [ ] #2 Coverage fail_under set at the measured value and blocking in CI
 - [ ] #3 No root-level tests/ tree exists outside app/tests/
+- [ ] #4 The test job is a required check on main and reports on every pull request: no path filter at the workflow level (GitHub leaves a path-skipped required workflow Pending), path decisions move to the job level
 <!-- AC:END -->
 
 ## Definition of Done
@@ -43,3 +44,15 @@ Steps:
 - [ ] #1 CI green with the gates active
 - [ ] #2 PR references decisions/testing.md
 <!-- DOD:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-11-30T21:05:00Z
+
+---
+
+2026-11-30 (human, TASK-201 assessment): main has no required status checks, so a red run does not block a merge, against toolchain.md (every quality command is blocking) and doc-2. The required-check setting on GitHub is a human step. TASK-201 widens the workflow's path filter meanwhile.
+
+---
+<!-- COMMENTS:END -->

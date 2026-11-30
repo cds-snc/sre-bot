@@ -25,7 +25,7 @@ Current state: Python 3.11 in CI, 3.12 in the venv, **3.14 in the Docker image**
 
 **Import contracts:** import-linter (`lint-imports`) in CI with the contracts from [plugin-architecture.md](plugin-architecture.md) and [feature-packages.md](feature-packages.md), written against the flat names via `root_packages`: a `layers` contract over the six layers, `forbidden` contracts (features and capabilities never import `infrastructure` or `server`; `contracts` imports nothing from the app; only `server` imports provider modules), and `independence` across the packages in `features/`. They land before any package moves; layers that don't exist yet are marked optional. The ratchet mechanism: existing violations are enumerated in per-contract `ignore_imports` with `unmatched_ignore_imports_alerting = error`, so the list only shrinks and stale entries are flagged. A deprecated-import guardrail (a freeze baseline that only ratchets down) plus a client-usage-matrix report guard the client-layer migration, and are retired once their baselines empty.
 
-**CI gates:** every quality command is blocking — `|| true` is banned as a pattern. pre-commit (or `prek`, its config-compatible Rust successor) runs the same hooks locally; CI runs the hooks over all files + the test job.
+**CI gates:** every quality command is blocking — `|| true` is banned as a pattern. pre-commit (or `prek`, its config-compatible Rust successor) runs the same hooks locally; CI runs the hooks over all files + the test job. The test workflow runs on every path its tests read, inside `app/` or not, so the PR that breaks a check is the one that shows it.
 
 **Project metadata:** `[project]` carries name, static version, description, readme, `license`/`license-files` (SPDX), requires-python, dependencies, `[project.urls]`. Runtime revision identity is `GIT_SHA` env, not version bumps.
 
@@ -38,6 +38,7 @@ Current state: Python 3.11 in CI, 3.12 in the venv, **3.14 in the Docker image**
 ## Checks
 
 - CI: `uv lock --check`, `uv sync --locked`, `pre-commit run --all-files`, import-linter, mypy (blocking), pytest.
+- Review: a test that reads a repository path outside `app/` has that path in `ci_code.yml`'s `paths`.
 - grep: no `|| true` in Makefile/workflows; no `black` in dependencies; single Python version string across `.python-version`/CI/Dockerfile.
 - Dockerfile: multi-stage, `--locked --no-dev`, non-editable install.
 - Review: `exclude-newer` and the PyPI `minimumReleaseAge` are equal; every `exclude-newer-package` entry is dated, carries an advisory and is not past its removal date.
@@ -49,3 +50,4 @@ Tickets: toolchain convergence (Phase 2); import-linter contracts (TASK-18); pin
 **Changes:**
 - 2026-09-24: import-linter contracts follow the six layers of plugin-architecture.md and land before any move.
 - 2026-11-30: a 7-day dependency cooldown with dated security exemptions, a uv version floor, and uv itself pinned (TASK-196, TASK-202).
+- 2026-11-30: the test workflow triggers on every path its tests read; 11 of 22 terraform commits since September matched no trigger and ran no test (TASK-201, human).

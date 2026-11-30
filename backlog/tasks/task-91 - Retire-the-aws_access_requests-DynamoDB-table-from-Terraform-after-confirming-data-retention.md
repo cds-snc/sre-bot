@@ -5,8 +5,8 @@ title: >-
   data retention
 status: To Do
 assignee: []
-created_date: '2026-09-14 14:08'
-updated_date: '2026-10-15 17:47'
+created_date: 2026-09-14 14:08
+updated_date: '2026-11-30T21:05:00Z'
 labels:
   - infrastructure
   - cleanup
@@ -16,7 +16,7 @@ dependencies:
 references:
   - terraform/dynamodb.tf
   - terraform/iam.tf
-  - 'https://github.com/cds-snc/sre-bot/issues/1643'
+  - https://github.com/cds-snc/sre-bot/issues/1643
 priority: medium
 ordinal: 198000
 ---
@@ -37,6 +37,20 @@ Before removal, confirm with the owners (do not assume):
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 The retention decision for the aws_access_requests records and their AWS Backup recovery points is recorded in notes, and any required export or final backup is taken before the resource is removed
-- [ ] #2 terraform/dynamodb.tf no longer defines aws_access_requests_table or lists it in the backup selection, and terraform/iam.tf no longer grants the app role access to it; terraform plan output, recorded in notes, shows only the expected table destroy and the policy/backup-selection updates
-- [ ] #3 A grep of terraform/ shows zero references to aws_access_requests
+- [ ] #2 A grep of terraform/ shows zero references to aws_access_requests
+- [ ] #3 terraform/dynamodb.tf no longer defines aws_access_requests_table or lists it in dynamodb_table_arns, and carries a removed block with destroy = false for it (decisions/deployment.md Tables, Removal); the terraform plan recorded in notes forgets the table, destroys nothing and changes only the policy and the backup selection
+- [ ] #4 A human deletes the table once nothing reads it and the retention decision is recorded; the deletion is confirmed in notes
+- [ ] #5 The aws_access_requests exclusion and its TODO(TASK-91) are removed from the local-table comparison test
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-11-30T21:05:00Z
+
+---
+
+2026-11-30 (human, TASK-201 assessment): the table is retired. This settles the 2026-10-14 TASK-145.5.1 comment that it may serve the access feature: packages/access uses sre_bot_access_requests and no app code names this table. The AC that expected a terraform destroy is replaced because deployment.md Removal (2026-11-27) forbids it.
+
+---
+<!-- COMMENTS:END -->
