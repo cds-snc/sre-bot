@@ -20,7 +20,7 @@ import random
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
@@ -30,7 +30,7 @@ from typing import Any
 import structlog
 
 from capabilities.webhooks.domain.events import EventType, InboundEvent, JsonDocument
-from capabilities.webhooks.domain.extensions import EventAction, EventConsumer, EventContext, EventHandler
+from capabilities.webhooks.domain.extensions import EventAction, EventConsumer, EventContext, EventHandler, StepLog
 from capabilities.webhooks.domain.inbox import (
     InboxItem,
     ItemKind,
@@ -39,16 +39,19 @@ from capabilities.webhooks.domain.inbox import (
     claimable,
     claimed,
     consume_target,
+    emptied,
     finished,
     handler_target,
     new_item,
     next_retry_at,
     post_target,
+    recorded_steps,
     retry_scheduled,
+    step_target,
     with_target_done,
 )
 from capabilities.webhooks.domain.interpret import Delivery, Matched, RenderFailed, Suppressed, Unmatched, interpret
-from capabilities.webhooks.domain.kinds import Destination, InstanceState, SenderKind, WebhookInstance, resolve_kinds
+from capabilities.webhooks.domain.kinds import Destination, InstanceState, SenderKind, WebhookInstance, first_match, resolve_kinds
 from capabilities.webhooks.domain.messages import (
     FallbackMessage,
     OutboundMessage,
@@ -232,11 +235,41 @@ class _Run:
     permanent: list[str] = field(default_factory=list)
     render_problem: str | None = None
     kind_id: str | None = None
+    sensitive: bool = False
 
     def wait_at_least(self, retry_after: float | None) -> None:
         self.transient = True
         if retry_after is not None:
             self.retry_after = max(self.retry_after or 0.0, retry_after)
+
+
+class _ItemSteps(StepLog):
+    """The steps of one target, recorded on the item under the attempt's owner token."""
+
+    def __init__(self, inbox: InboxStore, run: _Run, target: str) -> None:
+        self._inbox = inbox
+        self._run = run
+        self._target = target
+
+    @property
+    def steps(self) -> frozenset[str]:
+        """The steps on the item as this attempt holds it."""
+        return recorded_steps(self._run.item, self._target)
+
+    async def record(self, name: str) -> bool:
+        """Write the step with a guarded update; a lost guard stops the attempt."""
+        if self._run.lost:
+            return False
+        progressed = with_target_done(self._run.item, step_target(self._target, name))
+        written = await self._inbox.replace(self._run.item, progressed)
+        if written.is_success and written.data is None:
+            self._run.lost = True
+            return False
+        if not written.is_success:
+            logger.warning("webhook_progress_not_recorded", instance_ref=self._run.item.instance_ref)
+            return False
+        self._run.item = progressed
+        return True
 
 
 class WebhookProcessor:
@@ -402,7 +435,8 @@ class WebhookProcessor:
         )
         match interpretation:
             case Matched(kind=kind, event=event):
-                actions = self._extensions.actions_for(event, languages) if destination.triage else ()
+                offers = destination.triage and not kind.sensitive
+                actions = self._extensions.actions_for(event, languages) if offers else ()
                 return event.type, channel_message(event, actions=actions, mentions=kind.mentions)
             case Suppressed():
                 return None
@@ -424,7 +458,7 @@ class WebhookProcessor:
         fallback = fallback_message(
             self._translator, languages, source=instance.name, decoded=run.item.envelope, limit=self._settings.max_render_chars
         )
-        return None, fallback
+        return None, replace(fallback, body="") if run.sensitive else fallback
 
     @staticmethod
     def _delivery(item: InboxItem, instance: WebhookInstance) -> Delivery:
@@ -434,6 +468,8 @@ class WebhookProcessor:
 
     async def _deliver(self, run: _Run, instance: WebhookInstance) -> None:
         kinds = self._kinds(instance)
+        matched = first_match(kinds, run.item.envelope)
+        run.sensitive = matched is not None and matched.sensitive
         sessions: dict[WorkplaceSystem, DeliveryPoster] = {}
         for destination in instance.destinations:
             target = post_target(destination)
@@ -489,7 +525,10 @@ class WebhookProcessor:
         return True
 
     async def _features(self, run: _Run, instance: WebhookInstance, kinds: Sequence[SenderKind]) -> None:
-        """Hand the event to the consumers of its type and to the kind's handler, each once."""
+        """Hand the event to the consumers of its type and to the kind's handler, each once.
+
+        A sensitive kind's event reaches its handler only.
+        """
         languages = self._languages.reply_languages(None)
         interpretation = interpret(
             kinds, run.item.envelope, self._delivery(run.item, instance), languages=languages, limits=self._settings.limits()
@@ -497,24 +536,30 @@ class WebhookProcessor:
         if not isinstance(interpretation, Matched):
             return
         event, kind = interpretation.event, interpretation.kind
-        context = EventContext(item_id=run.item.key, service_scopes=self._extensions.service_scopes)
-        calls: list[tuple[str, Callable[[], Awaitable[None]]]] = [
-            (consume_target(registered.plugin), partial(registered.consumer.consume, event, context))
-            for registered in self._extensions.consumers_for(event.type)
-        ]
+        calls: list[tuple[str, Callable[[EventContext], Awaitable[OperationResult[None]]]]] = []
+        if not kind.sensitive:
+            calls += [
+                (consume_target(registered.plugin), partial(registered.consumer.consume, event))
+                for registered in self._extensions.consumers_for(event.type)
+            ]
         handler = self._extensions.handler(kind.handler) if kind.handler else None
         if handler is not None and kind.handler is not None:
-            calls.append((handler_target(kind.handler), partial(handler.handle, event, context)))
+            calls.append((handler_target(kind.handler), partial(handler.handle, event)))
         for target, call in calls:
             if target in run.item.done_targets:
                 continue
+            context = EventContext(
+                item_id=run.item.key,
+                service_scopes=self._extensions.service_scopes,
+                step_log=_ItemSteps(self._inbox, run, target),
+            )
             try:
-                await call()
+                result = await call(context)
             except Exception:
                 logger.exception("webhook_feature_failed", instance_ref=instance.instance_ref, target=target)
                 run.wait_at_least(None)
                 continue
-            if not await self._record(run, target, OperationResult.success()):
+            if run.lost or not await self._record(run, target, result):
                 return
 
     async def _settle(self, run: _Run) -> None:
@@ -539,11 +584,12 @@ class WebhookProcessor:
         elif run.render_problem is not None:
             await self._inbox.replace(item, finished(item, ItemState.RENDER_FAILED, error=run.render_problem))
         else:
-            await self._inbox.replace(item, finished(item, ItemState.DONE))
+            done = finished(item, ItemState.DONE)
+            await self._inbox.replace(item, emptied(done) if run.sensitive else done)
 
     async def _dead(self, item: InboxItem, *, reason: str, kind_id: str | None = None) -> None:
         result = await self._inbox.replace(item, finished(item, ItemState.DEAD, error=reason))
         if result.data is not None:
-            logger.warning(
+            logger.error(
                 "webhook_dead_lettered", instance_ref=item.instance_ref, kind_id=kind_id, attempts=item.attempts, reason=reason
             )

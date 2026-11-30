@@ -201,6 +201,11 @@ class SenderKindFile(ContentDocument):
     )
     suppress: bool = Field(default=False, description="Match and post nothing.")
     mentions: bool = Field(default=False, description="Turn email addresses in the text into mentions.")
+    sensitive: bool = Field(
+        default=False,
+        description="The payload holds a secret: only the handler receives it, no wording may name a field, "
+        "a fallback shows no body, and the stored payload is dropped once handled.",
+    )
 
     @model_validator(mode="after")
     def _within_limits(self) -> Self:
@@ -225,6 +230,8 @@ class SenderKindFile(ContentDocument):
         for link in self.links:
             if link.field is None:
                 continue
+            if self.sensitive:
+                raise ValueError("a sensitive kind links to no payload field")
             spec = self.fields.get(link.field)
             if spec is None or spec.type is not FieldType.URL:
                 raise ValueError(f"link field {link.field!r} is not an extracted url field")
@@ -236,7 +243,7 @@ class SenderKindFile(ContentDocument):
         names = frozenset(self.fields)
         for location, source, allow_fields in self._template_sources():
             try:
-                parse_template(source, limits, field_names=names, allow_fields=allow_fields)
+                parse_template(source, limits, field_names=names, allow_fields=allow_fields and not self.sensitive)
             except ValueError as error:
                 raise ValueError(f"{location}: {error}") from None
         return self
@@ -315,6 +322,7 @@ def build_sender_kind(document: SenderKindFile) -> SenderKind:
         handler=document.handler,
         suppress=document.suppress,
         mentions=document.mentions,
+        sensitive=document.sensitive,
     )
 
 

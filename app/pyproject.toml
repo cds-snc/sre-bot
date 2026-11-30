@@ -52,6 +52,7 @@ rant = "packages.rant"
 oncall = "capabilities.oncall.plugin"
 ai_writing = "capabilities.ai_writing.plugin"
 webhooks = "capabilities.webhooks.plugin"
+notify_key_leak = "features.notify_key_leak.plugin"
 
 # Dependency cooldown (decisions/toolchain.md). A security fix inside the window:
 # docs/runbooks/lock-a-security-fix-inside-the-cooldown.md.
@@ -466,6 +467,7 @@ protected_modules = [
     "capabilities.oncall.plugin",
     "capabilities.ai_writing.plugin",
     "capabilities.webhooks.plugin",
+    "features.notify_key_leak.plugin",
 ]
 allowed_importers = []
 unmatched_ignore_imports_alerting = "error"

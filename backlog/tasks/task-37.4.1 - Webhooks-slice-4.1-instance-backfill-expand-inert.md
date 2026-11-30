@@ -4,7 +4,7 @@ title: 'Webhooks slice 4.1: instance backfill (expand, inert)'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:48:00Z'
-updated_date: '2026-11-30T17:16:00Z'
+updated_date: '2026-11-30T18:55:00Z'
 labels:
   - migration
   - webhooks
@@ -52,4 +52,6 @@ Change notice: none (inert data, packet section 7.4).
 2026-11-26 (TASK-37.2.3, human-approved S1): a destination is a workplace reference, Destination(system, tenant, conversation_id, triage): the backfill writes system=slack and the configured [slack.tenant] id beside each channel id (workplace-systems.md rule 4).
 
 2026-11-30 hand-off from TASK-37.3 (plan v2, human-approved): Upptime instances stay on legacy_slack_json and list the upptime kind, which that protocol now tries first (AC #2 unchanged). This task records the AccessRequest evidence (packet section 6, item 3) and decides whether that kind is ported or deleted.
+
+2026-11-30 hand-off from TASK-37.3.1 (plan v2 R1-R5, human-approved): every SNS instance lists api-key-detected first (AC #2's ten SNS kinds); the engine tries sensitive kinds first anyway.
 <!-- SECTION:NOTES:END -->

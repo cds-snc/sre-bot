@@ -1,0 +1,13 @@
+notify_key_leak:
+  unknown: "unknown"
+  facts: "GC Notify API key {key_name} of service {service_id} was found at {location}."
+  revoked.title: "🙀 A Notify API key was exposed and revoked 😌"
+  revoked.result: "The key is revoked."
+  not_found.title: "🙀 A Notify API key was exposed but not found 🤔"
+  not_found.result: "GC Notify did not find the key, so it was not revoked. Check it in GC Notify."
+  retrying.title: "🙀 A Notify API key was exposed and is not revoked yet 😱"
+  retrying.result: "GC Notify could not be reached. The bot keeps trying; if no confirmation follows, revoke the key in GC Notify."
+  refused.title: "🙀 A Notify API key was exposed but could not be revoked 😱"
+  refused.result: "GC Notify refused the request or is not configured. Revoke the key in GC Notify."
+  unreadable.title: "🙀 A Notify API key leak was reported but could not be read 😱"
+  unreadable.result: "No key was revoked. Check the source of the report and revoke the key in GC Notify."

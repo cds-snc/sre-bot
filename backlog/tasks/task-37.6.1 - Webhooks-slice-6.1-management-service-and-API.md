@@ -4,7 +4,7 @@ title: 'Webhooks slice 6.1: management service and API'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-11-27T17:31:00Z'
+updated_date: '2026-11-30T18:56:00Z'
 labels:
   - migration
   - webhooks
@@ -53,6 +53,7 @@ Change notice: developer notice, no action: a new authenticated /api/v1/webhooks
 - [ ] #6 The router has exactly one OpenAPI tag, a summary and description per route, described schema fields and explicit non-2xx response mappings (test + review)
 - [ ] #7 Ingest is unaffected and the legacy /sre webhooks surface still works (TASK-36 smoke)
 - [ ] #8 The PR body carries the developer change notice (review)
+- [ ] #9 Replaying a dead or render_failed item resets its attempts and keeps its recorded steps and finished targets, so it is processed again and repeats nothing already done (test)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -61,4 +62,6 @@ Change notice: developer notice, no action: a new authenticated /api/v1/webhooks
 2026-11-26 (TASK-37.2.3, human-approved S1): destinations are workplace references (system, tenant, conversation_id, triage); create and update validate a destination's system and tenant against ConfiguredSystems.
 
 2026-11-27 (TASK-37.2.2 implementation): instances are read by instance_ref through RecordWebhookStore.by_ref (the by_instance_ref index, TASK-37.2.4); the delivery list reads the inbox's by_instance index (instance_ref, received_at in ms). Replay of a dead or render_failed item is a guarded replace from its terminal state (owner None) to retry with a due_at, through InboxStore.replace.
+
+2026-11-30 hand-off from TASK-37.3.1 (plan v2 R1-R5, human-approved): without the reset, the sweeper dead-letters a replayed item at the attempt cap again without processing it.
 <!-- SECTION:NOTES:END -->

@@ -84,6 +84,7 @@ class Translator:
 class Consumer:
     consumed: list[tuple[InboundEvent, EventContext]] = field(default_factory=list)
     failures: int = 0
+    results: list[OperationResult[None]] = field(default_factory=list)
 
     @property
     def event_types(self) -> frozenset[EventType]:
@@ -92,11 +93,12 @@ class Consumer:
     def actions(self, event: InboundEvent, languages: Any) -> tuple[EventAction, ...]:
         return (EventAction("incident.call", "v", MultilingualText.of(languages, lambda language: "Call")),)
 
-    async def consume(self, event: InboundEvent, context: EventContext) -> None:
+    async def consume(self, event: InboundEvent, context: EventContext) -> OperationResult[None]:
         if self.failures:
             self.failures -= 1
             raise RuntimeError("consumer down")
         self.consumed.append((event, context))
+        return self.results.pop(0) if self.results else OperationResult.success()
 
 
 @dataclass

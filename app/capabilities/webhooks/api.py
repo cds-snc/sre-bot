@@ -16,7 +16,7 @@ from capabilities.webhooks.domain.events import (
     Severity,
     SlackPassthrough,
 )
-from capabilities.webhooks.domain.extensions import EventAction, EventConsumer, EventContext, EventHandler
+from capabilities.webhooks.domain.extensions import EventAction, EventConsumer, EventContext, EventHandler, StepLog
 from capabilities.webhooks.domain.kinds import AuthTier, Destination, Owner, SenderKind, WebhookInstance
 
 __all__ = [
@@ -37,5 +37,6 @@ __all__ = [
     "SenderKind",
     "Severity",
     "SlackPassthrough",
+    "StepLog",
     "WebhookInstance",
 ]

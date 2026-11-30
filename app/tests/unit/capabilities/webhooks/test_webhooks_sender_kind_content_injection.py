@@ -36,7 +36,10 @@ async def test_control_sequences_in_payload_fields_render_inert(kind: str) -> No
 
     assert isinstance(result, Matched)
     text = await posted(channel_message(result.event))
-    assert "&lt;!channel&gt;" in text
+    if result.kind.sensitive:
+        assert "channel" not in text and "gcntfy-" not in text
+    else:
+        assert "&lt;!channel&gt;" in text
     for raw in ("<!channel>", "<@U123>", "<https://x|"):
         assert raw not in text
 

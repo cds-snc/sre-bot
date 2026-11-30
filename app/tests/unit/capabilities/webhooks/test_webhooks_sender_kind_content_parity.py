@@ -83,7 +83,8 @@ def test_the_declared_order_decides_between_kinds_that_both_match() -> None:
 
 
 async def test_the_console_link_points_at_the_console_for_the_alarm() -> None:
-    result = interpret(kinds("cloudwatch-alarm"), CASES[0].document, delivery(), languages=("en-US",), limits=limits())
+    case = next(case for case in CASES if case.kind == "cloudwatch-alarm")
+    result = interpret(kinds("cloudwatch-alarm"), case.document, delivery(), languages=("en-US",), limits=limits())
 
     assert isinstance(result, Matched)
     (link,) = result.event.data.links

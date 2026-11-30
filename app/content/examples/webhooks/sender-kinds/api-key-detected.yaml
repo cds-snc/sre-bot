@@ -1,0 +1,19 @@
+kind: webhooks/sender-kinds
+version: 1
+id: api-key-detected
+event: notification
+sensitive: true
+handler: notify_key_leak.revoke
+match:
+  any:
+    - {path: "$.Message", op: contains, value: "API Key with value token="}
+    - {path: "$.Message", op: contains, value: "gcntfy-"}
+fields:
+  message: {path: "$.Message"}
+templates:
+  title:
+    en-US: "🙀 A GC Notify API key was reported leaked"
+    fr-FR: "🙀 La fuite d'une clé d'API Notification GC a été signalée"
+  summary:
+    en-US: "The bot is handling the report and announces the outcome to the Notify on-call team."
+    fr-FR: "Le bot traite le signalement et annonce le résultat à l'équipe de garde de Notification."

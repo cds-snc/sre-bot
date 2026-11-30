@@ -4,7 +4,7 @@ title: 'Webhooks slice 4.3: cutover per instance to the pipeline'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:48:00Z'
-updated_date: '2026-11-30T17:16:00Z'
+updated_date: '2026-11-30T18:55:00Z'
 labels:
   - migration
   - webhooks
@@ -58,6 +58,7 @@ Change notice: developer notice, no action needed: redelivered SNS messages post
 - [ ] #10 The inbox sweeper job (built dark in TASK-37.2.2) registers through register_background_jobs with a lease_ttl from [webhooks], so retry, takeover of an expired lease and dead-lettering run once the first instance is on the pipeline (test)
 - [ ] #11 The incident feature listens for incident.response.alert_call and incident.response.alert_ignore, whose value names instance_ref and delivery id (contributed by TASK-37.3's alert consumer) (test)
 - [ ] #12 The leak pin test_webhook_route_sns_api_key_leak_is_revoked_and_announced_in_both_channels is edited as a named change of kind (b): the instance channel gets a neutral notice and only the leak channel the outcome (test)
+- [ ] #13 Dead-lettered items alarm (the ERROR webhook_dead_lettered event, or TASK-94's field filter) before the first instance moves, and the ops note says what to do with a dead API-key-leak report: check the key in GC Notify, fix the cause, replay (check)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -66,4 +67,6 @@ Change notice: developer notice, no action needed: redelivered SNS messages post
 2026-11-27 (TASK-37.2.2 planning, human-approved): AC added. TASK-37.2.2 builds the sweeper but registers no job, since the webhooks plugin is enabled in base.toml and a registered job would run against a table that does not exist; AC #2 here already assumes the sweeper runs.
 
 2026-11-27 (TASK-37.2.2 implementation): call capabilities.webhooks.entrypoints.jobs.register_sweeper(registry) from a register_background_jobs hookimpl in plugin.py; its interval and lease come from [webhooks] sweeper_interval_seconds and sweeper_lease_ttl_seconds.
+
+2026-11-30 hand-off from TASK-37.3.1 (plan v2 R1-R5, human-approved): dead-letter alarm and runbook line added as an AC.
 <!-- SECTION:NOTES:END -->

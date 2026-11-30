@@ -4,7 +4,7 @@ title: Action-item status sync from GitHub through the webhooks capability
 status: To Do
 assignee: []
 created_date: 2026-10-13 14:00
-updated_date: '2026-11-26T19:07:00Z'
+updated_date: '2026-11-30T18:56:00Z'
 labels:
   - incident
   - features
@@ -33,6 +33,12 @@ Webhook path (2026-11-25, TASK-168 re-cut; decisions/webhooks.md): GitHub delive
 - [ ] #1 Closing or reopening the linked issue updates the action item's status
 - [ ] #2 The sync updates response and follow_up items alike and holds no kind-specific logic
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-11-30 hand-off from TASK-37.3.1 (plan v2 R1-R5, human-approved): webhook handlers and consumers return OperationResult: TRANSIENT_ERROR retries with its retry_after, any other failure dead-letters; EventContext.steps and record_step keep a multi-step handler from repeating a finished step.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

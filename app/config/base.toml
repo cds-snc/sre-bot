@@ -209,6 +209,13 @@ lease_hold_margin_seconds = 5
 [notify_api_key_leak]
 channel_id = ""
 oncall_group_id = ""
+# The revocation and the announcement run inside [webhooks] inline_processing_deadline_seconds: together they
+# stay below it. The inbox retries what fails.
+revoke_timeout_seconds = 2.0
+connect_retries = 0
+post_timeout_seconds = 2
+# The longest value from a report an announcement shows.
+max_value_chars = 200
 
 [atip]
 # The channel a new ATIP request is announced in; empty means none.
@@ -309,6 +316,7 @@ oncall_sync = true
 oncall = true
 ai_writing = true
 webhooks = true
+notify_key_leak = true
 
 [plugins.cloud_operations]
 # No plugin yet: the AWS surfaces are still legacy modules (TASK-88).

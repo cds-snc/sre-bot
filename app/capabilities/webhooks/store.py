@@ -201,6 +201,10 @@ class RecordWebhookStore(WebhookStore):
         return OperationResult.success(data=instance)
 
 
+def _envelope_text(item: InboxItem) -> str:
+    return json.dumps(item.envelope, ensure_ascii=False, separators=(",", ":"))
+
+
 def _mutable_attributes(item: InboxItem) -> dict[str, Any]:
     attributes: dict[str, Any] = {
         "state": item.state.value,
@@ -222,7 +226,7 @@ def inbox_record(item: InboxItem) -> dict[str, Any]:
         "delivery_id": item.delivery_id,
         "protocol": item.protocol,
         "kind": item.kind.value,
-        "envelope": json.dumps(item.envelope, ensure_ascii=False, separators=(",", ":")),
+        "envelope": _envelope_text(item),
         RECEIVED_AT: int(item.received_at.timestamp() * 1000),
         "expires_at": item.expires_at,
         "fingerprint": list(item.fingerprint),
@@ -308,7 +312,12 @@ class RecordInboxStore(InboxStore):
         if new.key != current.key:
             raise ValueError("an item's key never changes")
         wanted = _mutable_attributes(new)
-        changes = [SetAttribute(name, wanted[name]) if wanted[name] is not None else RemoveAttribute(name) for name in _MUTABLE]
+        changes: list[SetAttribute | RemoveAttribute] = [
+            SetAttribute(name, wanted[name]) if wanted[name] is not None else RemoveAttribute(name) for name in _MUTABLE
+        ]
+        envelope_changed = new.envelope != current.envelope
+        if envelope_changed:
+            changes.append(SetAttribute("envelope", _envelope_text(new)))
         result = self._records.update(
             self._table,
             {_INBOX_KEY: current.key},
@@ -321,7 +330,12 @@ class RecordInboxStore(InboxStore):
             return _failed(result, "inbox_replace")
         # The guard was unmet: either another worker owns the item, or the SDK retried our own write.
         stored = self._get(current.key)
-        if stored.is_success and stored.data is not None and _mutable_attributes(stored.data) == wanted:
+        if (
+            stored.is_success
+            and stored.data is not None
+            and _mutable_attributes(stored.data) == wanted
+            and (not envelope_changed or stored.data.envelope == new.envelope)
+        ):
             return OperationResult.success(data=new)
         return OperationResult.success(data=None, message="guard lost")
 

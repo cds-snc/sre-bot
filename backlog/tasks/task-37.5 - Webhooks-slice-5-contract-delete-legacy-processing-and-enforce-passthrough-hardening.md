@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-28 18:40
-updated_date: '2026-11-25T20:51:00Z'
+updated_date: '2026-11-30T18:55:00Z'
 labels:
   - migration
   - webhooks
@@ -53,6 +53,12 @@ Change notice: developer notice, action needed by a date: the dropped passthroug
 - [ ] #6 TASK-36 smoke tests pass; deprecated-import and import-linter baselines shrank or held (test + check)
 - [ ] #7 The developer change notice (action needed by a date) went out at least two weeks before merge, and the PR body carries it and the user announcement (review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-11-30 hand-off from TASK-37.3.1 (plan v2 R1-R5, human-approved): the legacy api_key_detected.py deleted here leaves the [notify_api_key_leak] slice (features/notify_key_leak/settings.py) read by the feature and the configuration phase only.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 
