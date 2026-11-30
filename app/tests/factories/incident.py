@@ -20,7 +20,7 @@ from features.incident.common.vocabulary import IncidentStatus
 from features.incident.core.adapters.in_memory import InMemoryIncidentStore
 from features.incident.core.api import StatusUpdateStore, build_status_update_store
 from features.incident.core.domain import BindingKind, ConversationReference, Incident, IncidentBinding
-from features.incident.core.store import RecordIncidentStore, RecordTimelineStore, bindings_table, incidents_table, timeline_table
+from features.incident.core.store import RecordIncidentStore, bindings_table, incidents_table, timeline_table
 from infrastructure.coordination.in_memory import InMemoryConditionalWriteStore
 from infrastructure.records.in_memory import InMemoryRecordStore
 from server.languages.policy import ConfiguredLanguagePolicy
@@ -110,7 +110,7 @@ def record_incident_store(
         incidents_table(settings.incidents_table) if table is None else table,
         {WorkplaceSystem.SLACK: SLACK_TENANT} if tenants is None else dict(tenants),
         bindings=bindings_table(settings.bindings_table) if bindings is None else bindings,
-        timeline=RecordTimelineStore(records, timeline_table(settings.timeline_table)),
+        timeline=timeline_table(settings.timeline_table),
     )
 
 

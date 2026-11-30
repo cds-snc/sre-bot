@@ -3,8 +3,9 @@
 ``SlackIncidentTranscriptReader`` owns everything Slack-shaped about a
 transcript: the history and thread-replies calls, their cursor paging and
 timestamp format, display-name resolution, chronological ordering, and the
-optional filtering of this bot's own posts and Slack system events. It reads on
-the async read client, awaiting each page in turn.
+optional filtering of this bot's own posts and Slack system events. It also reads
+one message for capture, a message's permalink, and whether a person posted. It
+reads on the async read client, awaiting each page in turn.
 
 ``SlackIncidentConversation`` writes to an incident's conversation on the async
 write handle, which retries only rate-limited requests, and checks writability
@@ -16,7 +17,7 @@ classified through the Slack vendor table (``classify_slack_error``): the codes
 for a conversation the bot cannot write to become ``CONVERSATION_NOT_WRITABLE``,
 and a code the table does not name propagates. A failure after a transcript's
 first page (a later page, a thread, a name or identity lookup) is logged and the
-read keeps what it has.
+read keeps what it has; the message and activity reads fail whole instead.
 """
 
 import re
@@ -34,8 +35,10 @@ from slack_sdk.web.async_slack_response import AsyncSlackResponse
 from contracts.languages import MultilingualText
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
+from contracts.operations.status import OperationStatus
 from contracts.workplace import WorkplaceSystem
 from features.incident.core.domain import (
+    CapturedMessage,
     ConversationName,
     ConversationReference,
     Incident,
@@ -69,8 +72,11 @@ _SYSTEM_SUBTYPES = frozenset(
 )
 
 
+_MENTION = re.compile(r"<@(\w+)>")
+
+
 class SlackIncidentTranscriptReader:
-    """Read an incident conversation's start time and transcript from Slack."""
+    """Read an incident conversation's start time, transcript, single messages and activity from Slack."""
 
     def __init__(self, client: AsyncWebClient) -> None:
         self._client = client
@@ -156,6 +162,87 @@ class SlackIncidentTranscriptReader:
             skipped_own_and_system_messages=skipped,
         )
         return OperationResult.success(messages)
+
+    async def read_message(self, conversation: ConversationReference, message_id: str) -> OperationResult[CapturedMessage]:
+        """Read the exact message through ``reactions.get``, its permalink, and the profiles its text names.
+
+        ``reactions.get`` answers a thread reply itself, which the history does not hold.
+        """
+        if conversation.system is not WorkplaceSystem.SLACK:
+            return _transcript_unsupported(conversation)
+        log = logger.bind(conversation_id=conversation.vendor_id, message_id=message_id)
+        try:
+            response = await self._client.reactions_get(channel=conversation.vendor_id, timestamp=message_id)
+            raw: Mapping[str, Any] = response.get("message") or {}
+            posted_at = slack_message_posted_at(message_id)
+            if response.get("type") != "message" or raw.get("ts") != message_id or posted_at is None:
+                log.warning("incident_message_not_found")
+                return OperationResult.error(OperationStatus.NOT_FOUND, "Slack did not return the message", ErrorCode.NOT_FOUND)
+            link = await self._permalink(conversation.vendor_id, message_id)
+            profiles: dict[str, Mapping[str, Any]] = {}
+            user_id = raw.get("user")
+            author = (await self._profile(user_id, profiles)).get("real_name") or user_id if user_id else _bot_name(raw)
+            text = await self._with_display_names(_message_text(raw), profiles)
+        except SlackApiError as exc:
+            return _transcript_failure(exc, "incident_message_read_failed", log)
+        if not link:
+            return _no_permalink(log)
+        reference = MessageReference(
+            system=WorkplaceSystem.SLACK,
+            tenant=conversation.tenant,
+            conversation_id=conversation.vendor_id,
+            message_id=message_id,
+            url=link,
+        )
+        return OperationResult.success(CapturedMessage(author=str(author), text=text, posted_at=posted_at, reference=reference))
+
+    async def read_permalink(self, conversation: ConversationReference, message_id: str) -> OperationResult[str]:
+        """Return the message's ``chat.getPermalink`` link."""
+        if conversation.system is not WorkplaceSystem.SLACK:
+            return _transcript_unsupported(conversation)
+        log = logger.bind(conversation_id=conversation.vendor_id, message_id=message_id)
+        try:
+            link = await self._permalink(conversation.vendor_id, message_id)
+        except SlackApiError as exc:
+            return _transcript_failure(exc, "incident_message_permalink_failed", log)
+        return OperationResult.success(link) if link else _no_permalink(log)
+
+    async def people_posted_since(self, conversation: ConversationReference, since: datetime) -> OperationResult[bool]:
+        """Page through the channel's history until a person's message; threads and names are not read."""
+        if conversation.system is not WorkplaceSystem.SLACK:
+            return _transcript_unsupported(conversation)
+        log = logger.bind(conversation_id=conversation.vendor_id)
+        arguments: dict[str, Any] = {"channel": conversation.vendor_id, "oldest": f"{since.timestamp():.6f}"}
+        while True:
+            try:
+                response = await self._client.conversations_history(**arguments)
+            except SlackApiError as exc:
+                return _transcript_failure(exc, "incident_conversation_activity_read_failed", log)
+            if any(_is_from_a_person(raw) for raw in response.get("messages") or []):
+                return OperationResult.success(True)
+            cursor = _next_cursor(response)
+            if not cursor:
+                return OperationResult.success(False)
+            arguments["cursor"] = cursor
+
+    async def _permalink(self, conversation_id: str, message_id: str) -> str:
+        """Return the message's link, ``""`` when the answer holds none."""
+        response = await self._client.chat_getPermalink(channel=conversation_id, message_ts=message_id)
+        return str(response.get("permalink") or "")
+
+    async def _profile(self, user_id: str, profiles: dict[str, Mapping[str, Any]]) -> Mapping[str, Any]:
+        """Return the user's profile, read once per ``profiles``."""
+        if user_id not in profiles:
+            profiles[user_id] = (await self._client.users_profile_get(user=user_id)).get("profile") or {}
+        return profiles[user_id]
+
+    async def _with_display_names(self, text: str, profiles: dict[str, Mapping[str, Any]]) -> str:
+        """Return ``text`` with each mention written as the user's ``@`` display name."""
+        names = {
+            user_id: f"@{(await self._profile(user_id, profiles)).get('display_name') or ''}"
+            for user_id in dict.fromkeys(_MENTION.findall(text))
+        }
+        return _MENTION.sub(lambda match: names[match[1]], text)
 
     async def _read_history(
         self,
@@ -274,6 +361,11 @@ class SlackIncidentTranscriptReader:
 
         cache[user_id] = name
         return name
+
+
+def slack_message_posted_at(message_id: str) -> datetime | None:
+    """Return when the Slack message of this id (its ``ts``) was posted, to the microsecond; ``None`` when malformed."""
+    return _posted_at(message_id)
 
 
 def build_incident_transcript_reader() -> SlackIncidentTranscriptReader:
@@ -657,6 +749,11 @@ def _transcript_failure[T](exc: SlackApiError, event: str, log: structlog.stdlib
     )
 
 
+def _no_permalink[T](log: structlog.stdlib.BoundLogger) -> OperationResult[T]:
+    log.warning("incident_message_permalink_missing")
+    return OperationResult.permanent_error("Slack returned no permalink for the message", ErrorCode.INVALID_RESPONSE)
+
+
 def _is_own_message(raw: Mapping[str, Any], author: str, identity: dict[str, str]) -> bool:
     """Whether a message was posted by this bot, matched on any known signal."""
     if not identity:
@@ -680,6 +777,24 @@ def _is_channel_event(raw: Mapping[str, Any]) -> bool:
 def _is_bot_post(raw: Mapping[str, Any]) -> bool:
     """Whether a bot or an integration posted the message rather than a person."""
     return bool(raw.get("bot_id")) or raw.get("subtype") == "bot_message"
+
+
+def _is_from_a_person(raw: Mapping[str, Any]) -> bool:
+    """Whether a user, neither a bot nor Slack itself, posted the message."""
+    return bool(raw.get("user")) and not _is_bot_post(raw) and not _is_channel_event(raw)
+
+
+def _message_text(raw: Mapping[str, Any]) -> str:
+    """Return a message's text followed by its forwarded messages, then by its first file's link."""
+    text = str(raw.get("text") or "")
+    for attachment in raw.get("attachments") or []:
+        fallback = attachment.get("fallback")
+        if fallback:
+            text += "\nForwarded Message: " + fallback.replace("```", "")
+    image = next((file.get("url_private") for file in (raw.get("files") or [])[:1]), None)
+    if image:
+        text += ("\n" if text else "") + f"Image: {image}"
+    return text
 
 
 def _bot_name(raw: Mapping[str, Any]) -> str:

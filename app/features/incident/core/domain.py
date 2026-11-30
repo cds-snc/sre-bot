@@ -246,6 +246,27 @@ class MessageReference:
 
 
 @dataclass(frozen=True)
+class CapturedMessage:
+    """One message read for capture; a read result, never stored as such.
+
+    Attributes:
+        author: Display name of who posted it.
+        text: The message as the timeline shows it: forwarded messages, the first
+            file's link and mentions written out; empty when it holds none of them.
+        posted_at: When it was posted, timezone-aware.
+        reference: The message, with its link.
+    """
+
+    author: str
+    text: str
+    posted_at: datetime
+    reference: MessageReference
+
+    def __post_init__(self) -> None:
+        _require_aware(self, "posted_at")
+
+
+@dataclass(frozen=True)
 class Incident:
     """The incident record: what was declared, its timings, roles and resources.
 

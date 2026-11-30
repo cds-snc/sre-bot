@@ -21,6 +21,7 @@ from contracts.operations import OperationResult, OperationStatus
 from contracts.workplace import WorkplaceSystem
 from features.incident.core.adapters.in_memory import InMemoryIncidentReport, InMemoryIncidentStore
 from features.incident.core.api import (
+    CapturedMessage,
     ConversationReference,
     DocumentSection,
     IncidentTranscriptReader,
@@ -101,6 +102,15 @@ class FakeTranscriptReader:
         if self._read_fails:
             return OperationResult.transient_error("Slack transcript read failed: ratelimited", "ratelimited")
         return OperationResult.success(self._messages)
+
+    async def read_message(self, conversation: ConversationReference, message_id: str) -> OperationResult[CapturedMessage]:
+        raise NotImplementedError
+
+    async def read_permalink(self, conversation: ConversationReference, message_id: str) -> OperationResult[str]:
+        raise NotImplementedError
+
+    async def people_posted_since(self, conversation: ConversationReference, since: datetime) -> OperationResult[bool]:
+        raise NotImplementedError
 
 
 class RecordingIncidentStore(InMemoryIncidentStore):

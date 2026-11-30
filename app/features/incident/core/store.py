@@ -17,12 +17,12 @@ timeline table, in the layout of ``adapters/timeline_items.py``.
 ``RecordStatusUpdateStore`` keeps each public status update as its own item in
 the status-updates table, in the layout of ``adapters/status_updates.py``.
 
-Both stores are async: each Record adapter runs a call's blocking ``RecordStore`` work in one
-``asyncio.to_thread``; the timeline store stays sync, since only the incident store's thread calls it.
+The stores are async: each Record adapter runs a call's blocking ``RecordStore`` work in one
+``asyncio.to_thread``. The incident store appends its severity entries inside its own call's thread.
 
-Entry points build the incident and status-update stores per service scope with ``build_incident_store`` and
-``build_status_update_store`` in ``core/api.py``, from the resolved
-``RecordStore`` and the incident core settings.
+Entry points build the stores per service scope with ``build_incident_store``,
+``build_status_update_store`` and ``build_timeline_store`` in ``core/api.py``, from
+the resolved ``RecordStore`` and the incident core settings.
 """
 
 import asyncio
@@ -99,7 +99,7 @@ from features.incident.core.adapters.timeline_items import (
 from features.incident.core.adapters.timeline_items import (
     SORT_ATTRIBUTE as TIMELINE_SORT_ATTRIBUTE,
 )
-from features.incident.core.adapters.timeline_items import severity_entry_id, timeline_entry_item
+from features.incident.core.adapters.timeline_items import entry_key, severity_entry_id, timeline_entry_item
 from features.incident.core.domain import (
     BindingKind,
     ConversationReference,
@@ -163,16 +163,25 @@ def timeline_table(name: str) -> RecordTable:
 class TimelineStore(Protocol):
     """Interface keeping an incident's timeline entries, each its own record under the incident.
 
-    A store failure is a classified error result, never an exception.
+    A store failure is a classified error result, never an exception. The
+    methods are awaited; an adapter over a blocking store offloads inside.
     """
 
-    def append(self, entry: TimelineEntry) -> OperationResult[TimelineEntry]:
+    async def append(self, entry: TimelineEntry) -> OperationResult[TimelineEntry]:
         """Store ``entry`` at its key; an entry already stored at that key is a replay that writes nothing and succeeds."""
         ...
 
+    async def remove(self, incident_id: str, *, posted_at: datetime, entry_id: str) -> OperationResult[None]:
+        """Remove the incident's entry at this key, with no read; an entry that is not stored is a success.
 
-class RecordTimelineStore(TimelineStore):
-    """Keep timeline entries in the timeline table through the records contract."""
+        Raises:
+            ValueError: ``posted_at`` is naive.
+        """
+        ...
+
+
+class _RecordTimelineStoreCalls:
+    """The timeline store's blocking work over the records contract, run in a thread by the stores that use it."""
 
     def __init__(self, records: RecordStore, table: RecordTable) -> None:
         self._records = records
@@ -192,6 +201,39 @@ class RecordTimelineStore(TimelineStore):
         if result.data is not True:
             logger.info("incident_timeline_entry_replayed", incident_id=entry.incident_id, entry_id=entry.entry_id)
         return OperationResult.success(data=entry)
+
+    def remove(self, incident_id: str, *, posted_at: datetime, entry_id: str) -> OperationResult[None]:
+        """Delete the entry's item; deleting an absent item succeeds."""
+        key = {TIMELINE_PARTITION_ATTRIBUTE: incident_id, TIMELINE_SORT_ATTRIBUTE: entry_key(posted_at, entry_id)}
+        result = self._records.delete(self._table, key)
+        if not result.is_success:
+            return _store_failure(
+                result,
+                operation="remove",
+                table=self._table,
+                message=_TIMELINE_STORE_FAILED_MESSAGE,
+                incident_id=incident_id,
+            )
+        return OperationResult.success()
+
+
+class RecordTimelineStore(TimelineStore):
+    """Keep timeline entries in the timeline table through the records contract, each call off the event loop.
+
+    Every method runs the whole call in one ``asyncio.to_thread``, as
+    ``RecordIncidentStore`` does.
+    """
+
+    def __init__(self, records: RecordStore, table: RecordTable) -> None:
+        self._calls = _RecordTimelineStoreCalls(records, table)
+
+    async def append(self, entry: TimelineEntry) -> OperationResult[TimelineEntry]:
+        """Create the entry's item only where none exists."""
+        return await asyncio.to_thread(self._calls.append, entry)
+
+    async def remove(self, incident_id: str, *, posted_at: datetime, entry_id: str) -> OperationResult[None]:
+        """Delete the entry's item; deleting an absent item succeeds."""
+        return await asyncio.to_thread(self._calls.remove, incident_id, posted_at=posted_at, entry_id=entry_id)
 
 
 def status_updates_table(name: str) -> RecordTable:
@@ -342,7 +384,7 @@ class _RecordIncidentStoreCalls:
     ``tenants`` is the configured tenant per workplace system, which the legacy
     item bridge gives the references of items without ``record_version``.
     ``bindings`` is the bindings table ``find_by_conversation`` reads first and
-    upgrade on write puts into; ``timeline`` takes the severity entries. Neither
+    upgrade on write puts into; ``timeline`` is the table of the severity entries. Neither
     has a default, so no construction can skip them.
     """
 
@@ -353,13 +395,13 @@ class _RecordIncidentStoreCalls:
         tenants: Mapping[WorkplaceSystem, str],
         *,
         bindings: RecordTable,
-        timeline: TimelineStore,
+        timeline: RecordTable,
     ) -> None:
         self._records = records
         self._table = table
         self._tenants = tenants
         self._bindings = bindings
-        self._timeline = timeline
+        self._timeline = _RecordTimelineStoreCalls(records, timeline)
 
     def get(self, incident_id: str) -> OperationResult[Incident]:
         """Return the incident with this id."""
@@ -759,7 +801,7 @@ class RecordIncidentStore(IncidentStore):
     ``tenants`` is the configured tenant per workplace system, which the legacy
     item bridge gives the references of items without ``record_version``.
     ``bindings`` is the bindings table ``find_by_conversation`` reads first and
-    upgrade on write puts into; ``timeline`` takes the severity entries. Neither
+    upgrade on write puts into; ``timeline`` is the table of the severity entries. Neither
     has a default, so no construction can skip them.
     """
 
@@ -770,7 +812,7 @@ class RecordIncidentStore(IncidentStore):
         tenants: Mapping[WorkplaceSystem, str],
         *,
         bindings: RecordTable,
-        timeline: TimelineStore,
+        timeline: RecordTable,
     ) -> None:
         self._calls = _RecordIncidentStoreCalls(records, table, tenants, bindings=bindings, timeline=timeline)
 

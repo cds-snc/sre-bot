@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from contracts.operations import OperationResult, OperationStatus
-from features.incident.core.api import ConversationReference, IncidentTranscriptReader, TranscriptMessage
+from features.incident.core.api import CapturedMessage, ConversationReference, IncidentTranscriptReader, TranscriptMessage
 from features.incident.scribe import service
 from features.incident.scribe.service import EMPTY_HISTORY_CODE, summarize_incident_conversation
 from features.incident.scribe.settings import IncidentSummarySettings
@@ -79,6 +79,15 @@ class FakeTranscriptReader:
         if self._read_fails:
             return OperationResult.transient_error("Slack transcript read failed: ratelimited", "ratelimited")
         return OperationResult.success(self._messages)
+
+    async def read_message(self, conversation: ConversationReference, message_id: str) -> OperationResult[CapturedMessage]:
+        raise NotImplementedError
+
+    async def read_permalink(self, conversation: ConversationReference, message_id: str) -> OperationResult[str]:
+        raise NotImplementedError
+
+    async def people_posted_since(self, conversation: ConversationReference, since: datetime) -> OperationResult[bool]:
+        raise NotImplementedError
 
 
 @pytest.fixture(autouse=True)
