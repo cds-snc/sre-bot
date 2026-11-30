@@ -41,7 +41,7 @@ from features.incident.response.service.capture import CapturePorts
 from features.incident.response.service.declare import ChatSurface, DeclarePolicy, DeclarePorts
 from features.incident.response.service.nudge import NudgePorts
 from features.incident.response.service.summary import SummaryPolicy
-from features.incident.response.settings import get_incident_response_settings, get_incident_summary_settings
+from features.incident.response.settings import get_incident_response_settings
 
 
 def incident_report() -> IncidentReport:
@@ -101,13 +101,13 @@ def ai_writer() -> AIWriter:
 
 def summary_policy() -> SummaryPolicy:
     """Return the summary's history bounds, zone and completion budget, read now."""
-    settings = get_incident_summary_settings()
+    settings = get_incident_response_settings()
     return SummaryPolicy(
-        history_limit=settings.DEFAULT_HISTORY_LIMIT,
-        max_history_limit=settings.MAX_HISTORY_LIMIT,
-        default_since=timedelta(hours=settings.DEFAULT_SINCE_HOURS),
-        time_zone=settings.TIMEZONE,
-        max_output_tokens=settings.MAX_OUTPUT_TOKENS,
+        history_limit=settings.summary_history_limit,
+        max_history_limit=settings.summary_max_history_limit,
+        default_since=timedelta(hours=settings.summary_default_since_hours),
+        time_zone=get_incident_core_settings().time_zone,
+        max_output_tokens=settings.summary_max_output_tokens,
     )
 
 

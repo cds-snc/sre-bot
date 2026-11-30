@@ -1,7 +1,7 @@
 """Incident core settings: the [incident_core] table of the configuration files.
 
 The record tables, the cap on a whole-table read of the incidents table, the
-severities offered for a new choice, the new-incident system policy, and the incident
+severities offered for a new choice, the time zone, the new-incident system policy, and the incident
 Google document ids every subdomain shares. Vendor tenant ids stay in the vendor slices and reach the
 incident feature through the configured-systems read. The document ids are non-public
 values (decisions/configuration.md): declared empty in base.toml, set only from the
@@ -11,6 +11,7 @@ fails at first use, and each rebuilt subdomain states the ids it needs when it r
 
 from functools import lru_cache
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BeforeValidator, Field, field_validator
 from pydantic_settings import SettingsConfigDict
@@ -33,7 +34,7 @@ class IncidentCoreSettings(ConfigurationSlice):
     Keys of [incident_core]:
         incidents_table, timeline_table, status_updates_table, bindings_table, full_read_max_items,
         timeline_update_attempts, conversation_name_attempts, dev_conversation_names,
-        offered_severities, new_incident_system (absent: unset).
+        offered_severities, time_zone, new_incident_system (absent: unset).
 
     Environment only (non-public values):
         INCIDENT_CORE__FOLDER_ID, INCIDENT_CORE__REPORT_TEMPLATE_ID, INCIDENT_CORE__LIST_SHEET_ID.
@@ -90,6 +91,10 @@ class IncidentCoreSettings(ConfigurationSlice):
             "Unset is always offered, and a stored level outside the list stays valid."
         ),
     )
+    time_zone: str = Field(
+        default="America/Toronto",
+        description="IANA time zone incident times are rendered in, where the reader's own zone is not used.",
+    )
     new_incident_system: WorkplaceSystem | None = Field(
         default=None,
         description=(
@@ -106,6 +111,15 @@ class IncidentCoreSettings(ConfigurationSlice):
     def _require_table_name(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("a table name must not be blank")
+        return value
+
+    @field_validator("time_zone")
+    @classmethod
+    def _known_zone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError, OSError) as exc:  # OSError: a directory of zones, such as America.
+            raise ValueError(f"{value!r} is not an IANA time zone") from exc
         return value
 
     @field_validator("offered_severities")

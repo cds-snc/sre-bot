@@ -246,6 +246,8 @@ dev_conversation_names = false
 # severity changed, in display order; unset is always offered. A stored level outside the list
 # stays valid and is shown.
 offered_severities = [0, 1, 2, 3, 4]
+# The IANA time zone incident times are rendered in (a summary's transcript and current time).
+time_zone = "America/Toronto"
 folder_id = ""
 report_template_id = ""
 list_sheet_id = ""
@@ -270,6 +272,12 @@ notify_management_placement_id = ""
 stale_nudge_schedule = "16:00"
 stale_after_days = 14
 stale_nudge_lease_ttl_seconds = 1800
+# /sre incident summarize: messages read by default and at most, hours read back when the
+# conversation's start is unknown, and the completion budget of one summary.
+summary_history_limit = 750
+summary_max_history_limit = 1000
+summary_default_since_hours = 24
+summary_max_output_tokens = 3000
 # The incident legacy upgrade job (features/incident/README.md, run procedure): off registers
 # nothing; an environment sets dry_run, then apply, in its own file. The lease is sized to the
 # longest run (one whole-table read, one guarded write per item) and stays under the interval.

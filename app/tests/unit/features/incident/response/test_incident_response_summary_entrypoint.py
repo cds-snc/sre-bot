@@ -14,10 +14,12 @@ import pytest
 from capabilities.ai_writing.adapters.in_memory import InMemoryAIWriter
 from contracts.operations import OperationResult
 from contracts.slack.models import CommandPayload, CommandResponse
+from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.api import ConversationReference, TranscriptMessage
 from features.incident.response import providers
 from features.incident.response.entrypoints.slack_summary import register_summary
 from features.incident.response.entrypoints.slack_summary_views import to_slack_mrkdwn
+from features.incident.response.settings import get_incident_response_settings
 from tests.factories.incident import incident_scopes, slack_conversation
 from tests.factories.slack import FakeSlackRegistrar
 
@@ -130,6 +132,41 @@ def test_a_writer_error_is_the_generic_error_without_the_disclaimer(surface: _Su
 
     assert response.message == "❌ Couldn't generate a summary right now. Please try again shortly."
     assert response.blocks is None
+
+
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en-US", "Summaries aren't available: AI writing isn't set up for this bot."),
+        ("fr-FR", "Les résumés ne sont pas disponibles : la rédaction par IA n'est pas configurée pour ce robot."),
+    ],
+)
+def test_without_ai_writing_the_reply_says_summaries_are_unavailable(surface: _Surface, locale: str, expected: str) -> None:
+    surface.writer = InMemoryAIWriter(available=False)
+
+    response = surface.summarize(locale=locale)
+
+    assert (response.message, response.blocks) == (expected, None)
+    assert surface.reader.reads == []
+
+
+def test_the_bounds_and_the_zone_come_from_the_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INCIDENT_RESPONSE__SUMMARY_HISTORY_LIMIT", "40")
+    monkeypatch.setenv("INCIDENT_RESPONSE__SUMMARY_MAX_OUTPUT_TOKENS", "900")
+    monkeypatch.setenv("INCIDENT_CORE__TIME_ZONE", "Asia/Tokyo")
+    get_incident_response_settings.cache_clear()
+    get_incident_core_settings.cache_clear()
+    surface = _Surface(monkeypatch)
+    try:
+        surface.summarize()
+    finally:
+        get_incident_response_settings.cache_clear()
+        get_incident_core_settings.cache_clear()
+
+    assert surface.reader.reads[0]["limit"] == 40
+    (call,) = surface.writer.calls
+    assert call.max_output_tokens == 900
+    assert call.source.splitlines()[0].endswith(" JST")
 
 
 def test_a_missing_channel_is_an_error_and_reads_nothing(surface: _Surface) -> None:

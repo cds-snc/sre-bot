@@ -8,8 +8,8 @@ incident core ``IncidentTranscriptReader`` and has the AI writing capability's
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import structlog
 
@@ -65,9 +65,14 @@ async def summarize_incident_conversation(
             means the policy's default; larger values are capped.
 
     Returns:
-        The summary text, a permanent error with ``EMPTY_HISTORY`` when nothing
-        was read or the read failed, or the writer's classified error.
+        The summary text, a permanent error with ``AI_WRITING_UNAVAILABLE`` (nothing
+        is read) or with ``EMPTY_HISTORY`` when nothing was read or the read failed,
+        or the writer's classified error.
     """
+    if not ai_writer.is_available():
+        return OperationResult.permanent_error(
+            message="AI writing is not configured", error_code=ErrorCode.AI_WRITING_UNAVAILABLE
+        )
     read = await reader.read_transcript(
         conversation,
         since=await _window_start(reader, conversation, since, policy, at),
@@ -116,12 +121,7 @@ def _format_time(moment: datetime | None, time_zone: str) -> str:
     """Format a time as ``YYYY-MM-DD HH:MM ZZZ`` in ``time_zone``; empty for a message without a time."""
     if moment is None:
         return ""
-    local = moment.astimezone(UTC)
-    try:
-        local = local.astimezone(ZoneInfo(time_zone))
-    except ZoneInfoNotFoundError, ValueError:
-        logger.warning("incident_draft_unknown_timezone", timezone=time_zone)
-    return local.strftime("%Y-%m-%d %H:%M %Z")
+    return moment.astimezone(ZoneInfo(time_zone)).strftime("%Y-%m-%d %H:%M %Z")
 
 
 def _bounded_limit(limit: int | None, policy: SummaryPolicy) -> int:

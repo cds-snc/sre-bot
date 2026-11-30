@@ -236,6 +236,15 @@ async def test_the_written_text_is_the_summary() -> None:
     assert result.data == "A tidy summary"
 
 
+async def test_without_ai_writing_nothing_is_read_and_no_model_is_called() -> None:
+    reader, writer = FakeTranscriptReader(), InMemoryAIWriter(available=False)
+
+    result = await _summarize(reader, writer)
+
+    assert (result.status, result.error_code) == (OperationStatus.PERMANENT_ERROR, ErrorCode.AI_WRITING_UNAVAILABLE)
+    assert (reader.start_lookups, reader.reads, writer.calls) == ([], [], [])
+
+
 @pytest.mark.parametrize("reader", [FakeTranscriptReader(messages=()), FakeTranscriptReader(read_fails=True)])
 async def test_nothing_read_or_a_failed_read_is_an_empty_history_and_calls_no_model(reader: FakeTranscriptReader) -> None:
     writer = InMemoryAIWriter()

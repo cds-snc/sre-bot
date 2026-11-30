@@ -205,7 +205,7 @@ So the model is given:
 
 - a `Current time: YYYY-MM-DD HH:MM ZZZ` line above the transcript;
 - every transcript line prefixed with its time, `[YYYY-MM-DD HH:MM ZZZ]`, in
-  `INCIDENT_SUMMARY__TIMEZONE` — the same format the draft uses (a message
+  `[incident_core] time_zone` — the same format the draft uses (a message
   without a time has no prefix);
 - instructions that later messages supersede earlier ones, that current status
   comes from the latest messages and says when it was last confirmed, that
@@ -224,23 +224,20 @@ So the model is given:
 
 - `--since` — how far back to summarize: `30m`, `2h`, `1d` (a bare number is
   treated as hours). Omitted → the incident channel's creation time (falling
-  back to `INCIDENT_SUMMARY__DEFAULT_SINCE_HOURS`, 24h, if the channel start
+  back to `summary_default_since_hours`, 24h, if the channel start
   cannot be determined).
 - `--limit` — maximum messages to include. Omitted/invalid → default (750);
-  capped at `INCIDENT_SUMMARY__MAX_HISTORY_LIMIT` (1000).
+  capped at `summary_max_history_limit` (1000).
 
 ### Settings
 
-Feature-domain settings live in `settings.py` (`IncidentSummarySettings`); all
-have safe defaults:
+`[incident_response]`: `summary_history_limit` (750), `summary_max_history_limit` (1000, the cap on
+`--limit`), `summary_default_since_hours` (24, when the channel's start is unknown) and
+`summary_max_output_tokens` (3000). The zone of the transcript and current-time lines is
+`[incident_core] time_zone` (`America/Toronto`); an unknown zone fails boot.
 
-| Env var | Default | Meaning |
-| --- | --- | --- |
-| `INCIDENT_SUMMARY__DEFAULT_HISTORY_LIMIT` | `750` | Messages fetched when `--limit` is omitted |
-| `INCIDENT_SUMMARY__MAX_HISTORY_LIMIT` | `1000` | Hard cap on `--limit` |
-| `INCIDENT_SUMMARY__DEFAULT_SINCE_HOURS` | `24` | Fallback look-back window when `--since` is omitted and the channel start cannot be determined |
-| `INCIDENT_SUMMARY__TIMEZONE` | `America/Toronto` | Zone for the transcript line times and the current-time line; an unknown zone falls back to UTC |
-| `INCIDENT_SUMMARY__MAX_OUTPUT_TOKENS` | `3000` | Completion budget for one catch-up summary |
+AI writing is optional here: when it is not configured the reply says so, nothing is read and no
+model is called. The plugin declares no AI writing requirement.
 
 OpenAI credentials and the model are **not** configured here: the key and
 endpoint belong to the vendor client (`OPENAI__API_KEY`, `[openai.tenant]

@@ -4,7 +4,7 @@ title: Move the report draft into incident/postmortem and delete scribe
 status: To Do
 assignee: []
 created_date: 2026-10-09 16:43
-updated_date: '2026-11-20T22:06:00Z'
+updated_date: '2026-11-30T22:08:00Z'
 labels:
   - incident
   - features
@@ -107,6 +107,8 @@ A missed import breaks the draft command at boot; the lifespan test catches it. 
 2026-11-09 (human): ruled. The moved text-generation use is optional: it asks is_available() (TASK-25.10.2) and answers with an unavailable message otherwise. The plugin it moves into declares no text-generation requirement. TASK-172's 'scribe requires it' holds only while scribe exists. Record it in plugin-architecture.md and plugins.md with this task's PR.
 
 2026-11-19 (human, #1877 review of TASK-25.10.2): the text-generation capability is named ai_writing: capabilities/ai_writing, Protocol AIWriter with is_available() and write(source, *, instructions, max_output_tokens=None), get_ai_writer(), error code AI_WRITING_UNAVAILABLE, log events openai_write_*. Its purpose is AI-written text only; any other AI use is a separate capability named for its purpose (plugin-architecture.md). Read 'text generation', TextGenerator and generate in this task as AI writing, AIWriter and write.
+
+2026-11-30 (human, TASK-145.9.3 approval): the draft settings (INCIDENT_DRAFT__*) become [incident_postmortem] keys, and the draft's zone is [incident_core] time_zone (configuration.md), checked at boot, so the UTC fallback goes.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

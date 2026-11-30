@@ -6,3 +6,4 @@ incident_summary:
   result.disclaimer: "Ce résumé est généré par l'IA, et l'IA peut faire des erreurs. Veuillez en vérifier l'exactitude."
   result.empty_history: "Il n'y a rien à résumer pour le moment dans ce canal."
   result.error: "\u274C Impossible de générer un résumé pour le moment. Veuillez réessayer sous peu."
+  result.unavailable: "Les résumés ne sont pas disponibles : la rédaction par IA n'est pas configurée pour ce robot."

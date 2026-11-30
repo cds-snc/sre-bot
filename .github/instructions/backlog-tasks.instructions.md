@@ -10,9 +10,9 @@ applyTo: backlog/**
   corruption is not obvious until a later CLI call fails.
 - Mutate tasks only via `backlog task edit` / `backlog task create`; read them with
   `backlog task view <id> --plain`. See the `backlog-task-workflow` skill.
-- **Close a task only once its PR is merged.** It stays `In Progress` while the PR
-  is open; set `Done` (with a closing note) once the PR is merged, every AC is
-  checked and no human post-deploy step is still open.
+- **A task's status moves with its work.** When every AC is checked and no human
+  check is open, its PR carries `Done`, so a task marked `Done` in an open PR is
+  expected; one waiting on a human check stays `In Progress` until it is confirmed.
 - Check off acceptance criteria one at a time as each is verified
   (`--check-ac <index>`), never as a batch at the end.
 - Every task headed for implementation needs a human-approved implementation plan

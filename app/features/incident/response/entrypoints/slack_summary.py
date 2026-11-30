@@ -22,6 +22,7 @@ from features.incident.response.entrypoints.slack_summary_views import (
     summary_empty_response,
     summary_error_response,
     summary_success_response,
+    summary_unavailable_response,
     to_slack_mrkdwn,
 )
 from features.incident.response.service.summary import summarize_incident_conversation
@@ -83,7 +84,7 @@ def handle_summarize_command(
             to name the command's channel by its conversation reference.
 
     Returns:
-        The summary, an empty-history notice, or a generic error message.
+        The summary, an empty-history or unavailable notice, or a generic error message.
     """
     locale = payload.user_locale or "en-US"
     log = logger.bind(command="incident_summarize", user_id=payload.user_id, channel_id=payload.channel_id)
@@ -109,6 +110,9 @@ def handle_summarize_command(
         return summary_success_response(to_slack_mrkdwn(result.data or ""), locale)
     if result.error_code == ErrorCode.EMPTY_HISTORY:
         return summary_empty_response(locale)
+    if result.error_code == ErrorCode.AI_WRITING_UNAVAILABLE:
+        log.info("incident_summary_unavailable")
+        return summary_unavailable_response(locale)
     log.warning("incident_summary_service_error", status=result.status, error=result.message)
     return summary_error_response(locale)
 

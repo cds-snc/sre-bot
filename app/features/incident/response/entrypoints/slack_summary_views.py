@@ -32,6 +32,11 @@ def summary_empty_response(locale: str) -> CommandResponse:
     return CommandResponse(message=_t("result.empty_history", locale), ephemeral=True)
 
 
+def summary_unavailable_response(locale: str) -> CommandResponse:
+    """Say summaries are not available on this instance."""
+    return CommandResponse(message=_t("result.unavailable", locale), ephemeral=True)
+
+
 def summary_error_response(locale: str) -> CommandResponse:
     """Build the generic error reply."""
     return CommandResponse(message=_t("result.error", locale), ephemeral=True)
