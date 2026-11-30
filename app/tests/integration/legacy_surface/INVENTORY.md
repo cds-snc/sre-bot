@@ -57,22 +57,12 @@ All of these are registered inside a module's `register(bot)`, which
 | action `confirm_click` | `modules/incident/incident_helper.py:157` | hard-coded `register(bot)` | `app/features/incident/postmortem/` | TASK-145.10 | `test_incident_retro_schedule_surface.py` `-k confirm_click` |
 | action `user_select_action` | `modules/incident/incident_helper.py:158` | hard-coded `register(bot)` | `app/features/incident/postmortem/` | TASK-145.10 | `test_incident_retro_schedule_surface.py` `-k "selecting or clearing"` |
 | action `archive_channel`: the `ignore` and `schedule_retro` buttons (the `archive` value is `incident.response.archive`'s, below) | `modules/incident/incident_helper.py:145` | hard-coded `register(bot)` | `app/features/incident/response/` (`ignore`, TASK-145.9.2); `incident/postmortem/` (`schedule_retro`, TASK-145.10) | TASK-145.9.2, TASK-145.10 | `test_incident_channel_archive_surface.py` |
-| event `reaction_added` (floppy-disk matcher) | `modules/incident/incident_helper.py:160` | hard-coded `register(bot)` | `app/features/incident/response/` (timeline capture) | TASK-145.9 | `test_incident_conversation_reaction_surface.py` `-k "floppy_disk_reaction or floppy_disk_reactions"` |
-| event `reaction_removed` (floppy-disk matcher) | `modules/incident/incident_helper.py:161` | hard-coded `register(bot)` | `app/features/incident/response/` (timeline capture) | TASK-145.9 | `test_incident_conversation_reaction_surface.py` `-k "floppy_disk_removal or outside_an_incident"` |
-| event `reaction_added` (ack-only fallback) | `modules/incident/incident_helper.py:162` | hard-coded `register(bot)` | `app/features/incident/response/` (timeline capture) | TASK-145.9 | `test_incident_conversation_reaction_surface.py` `-k other_reaction` |
-| event `reaction_removed` (ack-only fallback) | `modules/incident/incident_helper.py:163` | hard-coded `register(bot)` | `app/features/incident/response/` (timeline capture) | TASK-145.9 | `test_incident_conversation_reaction_surface.py` `-k other_reaction` |
 | view `create_webhooks_view` | `modules/sre/webhook_helper.py:26` | hard-coded `register(bot)` | `app/capabilities/webhooks/` (admin surface) | TASK-37.6.2 | `test_webhook_admin_surface.py` `-k webhook_admin_create`; behaviour the rebuild ends: `-k legacy_only_webhook_admin` |
 | action `toggle_webhook` | `modules/sre/webhook_helper.py:27` | hard-coded `register(bot)` | `app/capabilities/webhooks/` (admin surface) | TASK-37.6.2 | `test_webhook_admin_surface.py` `-k webhook_admin_toggle` |
 | action `reveal_webhook` | `modules/sre/webhook_helper.py:28` | hard-coded `register(bot)` | `app/capabilities/webhooks/` (admin surface) | TASK-37.6.2 | `test_webhook_admin_surface.py` `-k webhook_admin_reveal` |
 | action `next_page` | `modules/sre/webhook_helper.py:29` | hard-coded `register(bot)` | `app/capabilities/webhooks/` (admin surface) | TASK-37.6.2 | `test_webhook_admin_surface.py` `-k webhook_admin_paging` |
 | action `channel` (ack only) | `modules/sre/webhook_helper.py:30` | hard-coded `register(bot)` | `app/capabilities/webhooks/` (admin surface) | TASK-37.6.2 | `test_webhook_admin_surface.py` `-k webhook_admin_form_channel` |
 | action `hook_type` (ack only) | `modules/sre/webhook_helper.py:31` | hard-coded `register(bot)` | `app/capabilities/webhooks/` (admin surface) | TASK-37.6.2 | `test_webhook_admin_surface.py` `-k legacy_only_webhook_admin_form_type` |
-| view `create_webhooks_view` | `modules/sre/webhook_helper.py:26` | hard-coded `register(bot)` | `app/capabilities/webhooks/` (admin surface) | TASK-37 (cutover TASK-37.4) | not yet — TASK-36.1.4 |
-| action `toggle_webhook` | `modules/sre/webhook_helper.py:27` | hard-coded `register(bot)` | `app/capabilities/webhooks/` (admin surface) | TASK-37 (cutover TASK-37.4) | not yet — TASK-36.1.4 |
-| action `reveal_webhook` | `modules/sre/webhook_helper.py:28` | hard-coded `register(bot)` | `app/capabilities/webhooks/` (admin surface) | TASK-37 (cutover TASK-37.4) | not yet — TASK-36.1.4 |
-| action `next_page` | `modules/sre/webhook_helper.py:29` | hard-coded `register(bot)` | `app/capabilities/webhooks/` (admin surface) | TASK-37 (cutover TASK-37.4) | not yet — TASK-36.1.4 |
-| action `channel` (ack only) | `modules/sre/webhook_helper.py:30` | hard-coded `register(bot)` | `app/capabilities/webhooks/` (admin surface) | TASK-37 (cutover TASK-37.4) | not yet — TASK-36.1.4 |
-| action `hook_type` (ack only) | `modules/sre/webhook_helper.py:31` | hard-coded `register(bot)` | `app/capabilities/webhooks/` (admin surface) | TASK-37 (cutover TASK-37.4) | not yet — TASK-36.1.4 |
 | view `aws_health_view` | `modules/aws/aws.py:56` | hard-coded `register(bot)` | `app/features/` account-health feature (boundary set by TASK-88) | TASK-88 | not yet — TASK-36.1.3 |
 | view `role_view` | `modules/role/role.py:38` | hard-coded `register(bot)` | `app/features/talent/` | TASK-39 | not yet — TASK-36.1.3 |
 | action `role_change_locale` | `modules/role/role.py:39` | hard-coded `register(bot)` | `app/features/talent/` | TASK-39 | not yet — TASK-36.1.3 |
@@ -82,7 +72,7 @@ All of these are registered inside a module's `register(bot)`, which
 | view `atip_view` | `modules/atip/atip.py:42` | hard-coded `register(bot)` | `app/features/atip/` | TASK-39 | not yet — TASK-36.1.3 |
 | action `atip_change_locale` | `modules/atip/atip.py:43` | hard-coded `register(bot)` | `app/features/atip/` | TASK-39 | not yet — TASK-36.1.3 |
 
-Totals: 18 actions, 11 views and no event, 29 interactions in all.
+Totals: 15 actions, 8 views and no event, 23 interactions in all.
 
 ## Webhook route
 
