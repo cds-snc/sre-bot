@@ -2,7 +2,10 @@
 #
 # DynamoDB Local Table Creation Script
 # This script creates all tables defined in terraform/dynamodb.tf for local development
-# Table schemas MUST match production Terraform definitions exactly
+# Table names, keys and indexes MUST match the Terraform definitions; a test compares them
+# (app/tests/integration/bin/test_bin_dynamodb_create_matches_terraform.py). Capacity, expiry,
+# recovery and deletion protection are not set locally. Safe to run again: an existing table keeps
+# its items and gets any index it lacks.
 #
 
 ENDPOINT="http://dynamodb-local:8000"
@@ -64,19 +67,52 @@ add_gsi_if_missing() {
   echo "✓ $table index $index added"
 }
 
-# webhooks table - Simple hash key
+# webhooks table - Simple hash key with the sparse by_instance_ref GSI
+WEBHOOKS_BY_INSTANCE_REF_GSI="{\"IndexName\":\"by_instance_ref\",\"KeySchema\":[{\"AttributeName\":\"instance_ref\",\"KeyType\":\"HASH\"}],\"Projection\":{\"ProjectionType\":\"ALL\"},\"ProvisionedThroughput\":{\"ReadCapacityUnits\":1,\"WriteCapacityUnits\":1}}"
 if table_exists "webhooks"; then
   echo "✓ webhooks table already exists"
+  add_gsi_if_missing webhooks by_instance_ref \
+    "AttributeName=instance_ref,AttributeType=S" "$WEBHOOKS_BY_INSTANCE_REF_GSI"
 else
   echo "Creating webhooks table..."
   aws dynamodb create-table \
     --table-name webhooks \
-    --attribute-definitions AttributeName=id,AttributeType=S \
+    --attribute-definitions \
+      AttributeName=id,AttributeType=S \
+      AttributeName=instance_ref,AttributeType=S \
     --key-schema AttributeName=id,KeyType=HASH \
     --provisioned-throughput ReadCapacityUnits=1,WriteCapacityUnits=1 \
+    --global-secondary-indexes "[$WEBHOOKS_BY_INSTANCE_REF_GSI]" \
     --endpoint-url "$ENDPOINT" \
     --no-cli-pager >/dev/null
   echo "✓ webhooks table created"
+fi
+
+# sre_bot_webhook_inbox table - One item per accepted webhook delivery, with the sparse by_due GSI and by_instance
+WEBHOOK_INBOX_BY_DUE_GSI="{\"IndexName\":\"by_due\",\"KeySchema\":[{\"AttributeName\":\"due\",\"KeyType\":\"HASH\"},{\"AttributeName\":\"due_at\",\"KeyType\":\"RANGE\"}],\"Projection\":{\"ProjectionType\":\"ALL\"}}"
+WEBHOOK_INBOX_BY_INSTANCE_GSI="{\"IndexName\":\"by_instance\",\"KeySchema\":[{\"AttributeName\":\"instance_ref\",\"KeyType\":\"HASH\"},{\"AttributeName\":\"received_at\",\"KeyType\":\"RANGE\"}],\"Projection\":{\"ProjectionType\":\"ALL\"}}"
+if table_exists "sre_bot_webhook_inbox"; then
+  echo "✓ sre_bot_webhook_inbox table already exists"
+  add_gsi_if_missing sre_bot_webhook_inbox by_due \
+    "AttributeName=due,AttributeType=S AttributeName=due_at,AttributeType=N" "$WEBHOOK_INBOX_BY_DUE_GSI"
+  add_gsi_if_missing sre_bot_webhook_inbox by_instance \
+    "AttributeName=instance_ref,AttributeType=S AttributeName=received_at,AttributeType=N" "$WEBHOOK_INBOX_BY_INSTANCE_GSI"
+else
+  echo "Creating sre_bot_webhook_inbox table with GSIs..."
+  aws dynamodb create-table \
+    --table-name sre_bot_webhook_inbox \
+    --attribute-definitions \
+      AttributeName=item_key,AttributeType=S \
+      AttributeName=due,AttributeType=S \
+      AttributeName=due_at,AttributeType=N \
+      AttributeName=instance_ref,AttributeType=S \
+      AttributeName=received_at,AttributeType=N \
+    --key-schema AttributeName=item_key,KeyType=HASH \
+    --billing-mode PAY_PER_REQUEST \
+    --global-secondary-indexes "[$WEBHOOK_INBOX_BY_DUE_GSI,$WEBHOOK_INBOX_BY_INSTANCE_GSI]" \
+    --endpoint-url "$ENDPOINT" \
+    --no-cli-pager >/dev/null
+  echo "✓ sre_bot_webhook_inbox table created"
 fi
 
 # sre_bot_access table - Generic PK/SK pattern
@@ -182,6 +218,30 @@ else
   echo "✓ sre_bot_incident_timeline table created"
 fi
 
+# sre_bot_incident_bindings table - One item per place responders work an incident, with the sparse by_conversation GSI
+INCIDENT_BINDINGS_BY_CONVERSATION_GSI="{\"IndexName\":\"by_conversation\",\"KeySchema\":[{\"AttributeName\":\"conversation_id\",\"KeyType\":\"HASH\"}],\"Projection\":{\"ProjectionType\":\"ALL\"},\"ProvisionedThroughput\":{\"ReadCapacityUnits\":1,\"WriteCapacityUnits\":2}}"
+if table_exists "sre_bot_incident_bindings"; then
+  echo "✓ sre_bot_incident_bindings table already exists"
+  add_gsi_if_missing sre_bot_incident_bindings by_conversation \
+    "AttributeName=conversation_id,AttributeType=S" "$INCIDENT_BINDINGS_BY_CONVERSATION_GSI"
+else
+  echo "Creating sre_bot_incident_bindings table with its GSI..."
+  aws dynamodb create-table \
+    --table-name sre_bot_incident_bindings \
+    --attribute-definitions \
+      AttributeName=incident_id,AttributeType=S \
+      AttributeName=binding_key,AttributeType=S \
+      AttributeName=conversation_id,AttributeType=S \
+    --key-schema \
+      AttributeName=incident_id,KeyType=HASH \
+      AttributeName=binding_key,KeyType=RANGE \
+    --provisioned-throughput ReadCapacityUnits=2,WriteCapacityUnits=2 \
+    --global-secondary-indexes "[$INCIDENT_BINDINGS_BY_CONVERSATION_GSI]" \
+    --endpoint-url "$ENDPOINT" \
+    --no-cli-pager >/dev/null
+  echo "✓ sre_bot_incident_bindings table created"
+fi
+
 # sre_bot_idempotency table - Idempotency cache with TTL
 if table_exists "sre_bot_idempotency"; then
   echo "✓ sre_bot_idempotency table already exists"
@@ -198,8 +258,14 @@ else
 fi
 
 # sre_bot_audit_trail table - Complex with GSIs
+AUDIT_TRAIL_BY_USER_GSI="{\"IndexName\":\"user_email-timestamp-index\",\"KeySchema\":[{\"AttributeName\":\"user_email\",\"KeyType\":\"HASH\"},{\"AttributeName\":\"timestamp\",\"KeyType\":\"RANGE\"}],\"Projection\":{\"ProjectionType\":\"ALL\"},\"ProvisionedThroughput\":{\"ReadCapacityUnits\":1,\"WriteCapacityUnits\":1}}"
+AUDIT_TRAIL_BY_CORRELATION_GSI="{\"IndexName\":\"correlation_id-index\",\"KeySchema\":[{\"AttributeName\":\"correlation_id\",\"KeyType\":\"HASH\"}],\"Projection\":{\"ProjectionType\":\"ALL\"},\"ProvisionedThroughput\":{\"ReadCapacityUnits\":1,\"WriteCapacityUnits\":1}}"
 if table_exists "sre_bot_audit_trail"; then
   echo "✓ sre_bot_audit_trail table already exists"
+  add_gsi_if_missing sre_bot_audit_trail user_email-timestamp-index \
+    "AttributeName=user_email,AttributeType=S AttributeName=timestamp,AttributeType=S" "$AUDIT_TRAIL_BY_USER_GSI"
+  add_gsi_if_missing sre_bot_audit_trail correlation_id-index \
+    "AttributeName=correlation_id,AttributeType=S" "$AUDIT_TRAIL_BY_CORRELATION_GSI"
 else
   echo "Creating sre_bot_audit_trail table with GSIs..."
   aws dynamodb create-table \
@@ -214,8 +280,7 @@ else
       AttributeName=resource_id,KeyType=HASH \
       AttributeName=timestamp_correlation_id,KeyType=RANGE \
     --provisioned-throughput ReadCapacityUnits=2,WriteCapacityUnits=2 \
-    --global-secondary-indexes \
-      "[{\"IndexName\":\"user_email-timestamp-index\",\"KeySchema\":[{\"AttributeName\":\"user_email\",\"KeyType\":\"HASH\"},{\"AttributeName\":\"timestamp\",\"KeyType\":\"RANGE\"}],\"Projection\":{\"ProjectionType\":\"ALL\"},\"ProvisionedThroughput\":{\"ReadCapacityUnits\":1,\"WriteCapacityUnits\":1}},{\"IndexName\":\"correlation_id-index\",\"KeySchema\":[{\"AttributeName\":\"correlation_id\",\"KeyType\":\"HASH\"}],\"Projection\":{\"ProjectionType\":\"ALL\"},\"ProvisionedThroughput\":{\"ReadCapacityUnits\":1,\"WriteCapacityUnits\":1}}]" \
+    --global-secondary-indexes "[$AUDIT_TRAIL_BY_USER_GSI,$AUDIT_TRAIL_BY_CORRELATION_GSI]" \
     --endpoint-url "$ENDPOINT" \
     --no-cli-pager >/dev/null
   echo "✓ sre_bot_audit_trail table created"

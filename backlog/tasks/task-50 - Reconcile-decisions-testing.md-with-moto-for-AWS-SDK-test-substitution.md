@@ -1,10 +1,10 @@
 ---
 id: TASK-50
 title: Reconcile decisions/testing.md with moto for AWS SDK test substitution
-status: To Do
+status: Done
 assignee: []
-created_date: '2026-07-24 18:30'
-updated_date: '2026-07-28 14:54'
+created_date: 2026-07-24 18:30
+updated_date: '2026-11-30T21:11:00Z'
 labels: []
 milestone: m-1
 dependencies:
@@ -13,7 +13,7 @@ references:
   - decisions/testing.md
   - docs/adr/testing-standards.md
   - ADR-REVIEW-AND-MIGRATION-PLAN.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1352'
+  - https://github.com/cds-snc/sre-bot/issues/1352
 priority: medium
 ordinal: 78000
 ---
@@ -36,9 +36,9 @@ This task was discovered while planning TASK-5.1 (idempotency claim/complete/rel
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 decisions/testing.md explicitly names the sanctioned tool(s) for tests requiring real boto3/DynamoDB server-side semantics (ConditionExpression, GSI, TTL), reconciling the moto guidance currently only present in the legacy docs/adr/testing-standards.md
-- [ ] #2 If moto is chosen, moto[dynamodb] (or the narrower scope actually needed) is added to app/pyproject.toml [project.optional-dependencies].dev with an exact pinned version resolved via uv add --dev, and uv.lock is refreshed
-- [ ] #3 TASK-5.1's DynamoDB-backed conformance suite can cite this task's decision instead of carrying its own open moto-vs-DynamoDB-Local conflict comment
+- [x] #1 decisions/testing.md explicitly names the sanctioned tool(s) for tests requiring real boto3/DynamoDB server-side semantics (ConditionExpression, GSI, TTL), reconciling the moto guidance currently only present in the legacy docs/adr/testing-standards.md
+- [x] #2 If moto is chosen, moto[dynamodb] (or the narrower scope actually needed) is added to app/pyproject.toml [project.optional-dependencies].dev with an exact pinned version resolved via uv add --dev, and uv.lock is refreshed
+- [x] #3 TASK-5.1's DynamoDB-backed conformance suite can cite this task's decision instead of carrying its own open moto-vs-DynamoDB-Local conflict comment
 <!-- AC:END -->
 
 ## Comments
@@ -49,3 +49,9 @@ created: 2026-07-24 18:32
 decisions/testing.md updated directly at user request to reconcile the moto/respx guidance (AC#1 wording now present in the Decision section's Integration bullet and Doubles line, plus a Migration-section tolerated-gap note). AC#1 not checked off here per task-planner discipline (checking ACs happens at verified-implementation time); human should confirm the wording and check it.
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Closed 2026-11-30 (human, TASK-201 assessment). AC 1: decisions/testing.md names moto for boto3 server-side semantics and DynamoDB Local as the heavier alternative. AC 2: moto[dynamodb]>=5.2.4 is in the dev dependency group and locked at 5.2.4 in uv.lock; the exact pin lives in the lock file and the group is PEP 735, as decisions/toolchain.md decides, instead of optional-dependencies. AC 3: the coordination and records conformance suites run on moto. testing.md's note that moto is missing is corrected in TASK-201's PR; respx and pytest-httpx stay unadded until an adapter test needs one.
+<!-- SECTION:FINAL_SUMMARY:END -->

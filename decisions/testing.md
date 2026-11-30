@@ -45,7 +45,7 @@ The suite lives at `app/tests/` (~320 files) with `unit/`, `integration/`, `smok
 
 ## Migration
 
-Ticket: toolchain convergence (gates land with [toolchain.md](toolchain.md)'s CI work). Tolerated until closed: the root-level `tests/architecture/` tree, unregistered `slow` marker, no `--strict-markers`, no `fail_under`, cache clearing for providers not yet on [dependency-injection.md](dependency-injection.md)'s registry, static AWS credentials (`static_aws_credentials`) for tests that boot the real lifespan until TASK-149, `moto`/`respx` named above but not yet added as dependencies (tracked by TASK-50).
+Ticket: toolchain convergence (gates land with [toolchain.md](toolchain.md)'s CI work). Tolerated until closed: the root-level `tests/architecture/` tree, unregistered `slow` marker, no `--strict-markers`, no `fail_under`, cache clearing for providers not yet on [dependency-injection.md](dependency-injection.md)'s registry, static AWS credentials (`static_aws_credentials`) for tests that boot the real lifespan until TASK-149, `respx`/`pytest-httpx` named above but not yet added as dependencies (the first adapter test that needs one adds it).
 
 **Changes:**
 - 2026-09-24: tests substitute core services by registering fakes against `contracts/` Protocols in the service registry.
