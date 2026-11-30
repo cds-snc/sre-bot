@@ -1,0 +1,311 @@
+name: Copilot reviews to Sentinel
+
+on:
+  pull_request_review:
+    types: [submitted, edited]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Pull request number in this repository'
+        required: true
+        type: string
+      review_id:
+        description: 'Numeric Copilot review ID (not an inline comment ID)'
+        required: true
+        type: string
+
+permissions: {}
+
+# 175728472 is the GitHub user ID for Copilot, so we scope this workflow to reviews submitted by Copilot
+
+jobs:
+  export:
+    name: Export Copilot review
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.review.user.id == 175728472 &&
+       github.event.pull_request.head.repo.id == github.event.repository.id)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Validate Sentinel configuration
+        env:
+          LOG_ANALYTICS_WORKSPACE_ID: ${{ secrets.LOG_ANALYTICS_WORKSPACE_ID }}
+          LOG_ANALYTICS_WORKSPACE_KEY: ${{ secrets.LOG_ANALYTICS_WORKSPACE_KEY }}
+        shell: bash
+        run: |
+          for name in LOG_ANALYTICS_WORKSPACE_ID LOG_ANALYTICS_WORKSPACE_KEY; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing Sentinel configuration: $name"
+              exit 1
+            fi
+          done
+
+      - name: Collect and normalize review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+          import re
+          import subprocess
+          from datetime import datetime, timezone
+          from html.parser import HTMLParser
+          from pathlib import Path
+          
+          
+          COPILOT_ID = 175728472
+          SEVERITIES = {"critical", "high", "medium", "low", "info", "informational"}
+          
+          
+          class OverviewText(HTMLParser):
+              """Preserve image severity labels while stripping presentation HTML."""
+          
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.parts = []
+          
+              def handle_data(self, data):
+                  self.parts.append(data)
+          
+              def handle_starttag(self, tag, attrs):
+                  if tag == "img":
+                      alt = dict(attrs).get("alt", "")
+                      match = re.fullmatch(r"(\w+) severity", alt, re.I)
+                      if match and match[1].lower() in SEVERITIES:
+                          self.parts.append(" [[severity=" + match[1].lower() + "]] ")
+                  elif tag in {"br", "li"}:
+                      self.parts.append("\n")
+          
+              def handle_endtag(self, tag):
+                  if tag in {"summary", "p", "li", "details"}:
+                      self.parts.append("\n")
+          
+          
+          def plain(value):
+              parser = OverviewText()
+              parser.feed(value)
+              parser.close()
+              return "".join(parser.parts)
+          
+          
+          def open_group_count(group):
+              match = re.fullmatch(r"(?:Open\s*\((\d+)\)|(\d+)\s+open\s+issues?)", group.strip(), re.I)
+              return int(match[1] or match[2]) if match else None
+          
+          
+          def parse_overview(body, pr_url):
+              text = plain(body)
+              metadata = text.replace("**", "")
+              effort = re.search(r"^\s*Review effort:[ \t]*([^\n]+)", metadata, re.M | re.I)
+              count = re.search(r"^\s*Findings:[ \t]*(\d+)\b", metadata, re.M | re.I)
+              assessment = re.search(r"^###\s+(.+)$", text, re.M)
+              # Only accept links to this PR, or fragment-only links.
+              link = re.compile(
+                  r"\[((?:\\.|[^\]\\])*)\]\((?:" + re.escape(pr_url)
+                  + r")?#discussion_r(\d+)\)"
+              )
+              findings = {}
+              open_counts = []
+              for details in re.findall(r"<details\b[^>]*>(.*?)</details>", body, re.S | re.I):
+                  summary = re.search(r"<summary\b[^>]*>(.*?)</summary>", details, re.S | re.I)
+                  group = plain(summary[1]).strip() if summary else ""
+                  group_count = open_group_count(group)
+                  if group_count is not None:
+                      open_counts.append(group_count)
+                  for line in plain(details).splitlines():
+                      match = link.search(line)
+                      if not match:
+                          continue
+                      severity = re.search(r"\[\[severity=(\w+)\]\]", line)
+                      findings[int(match[2])] = {
+                          "finding_title": re.sub(r"\\([\\\[\]])", r"\1", match[1]),
+                          "severity": severity[1] if severity else "unknown",
+                          "overview_group": group,
+                      }
+              return {
+                  "format_supported": "<!-- ccr-overview-v2 -->" in body,
+                  "review_effort": effort[1].strip().lower() if effort else "unknown",
+                  "assessment": assessment[1].strip() if assessment else "",
+                  "reported_finding_count": int(count[1]) if count else (sum(open_counts) if open_counts else None),
+                  "findings": findings,
+              }
+          
+          
+          def api(path, paginate=False):
+              command = ["gh", "api", "-H", "Accept: application/vnd.github+json", path]
+              if paginate:
+                  command += ["--paginate", "--slurp"]
+              result = subprocess.run(command, check=True, capture_output=True, text=True, timeout=120)
+              data = json.loads(result.stdout)
+              return [item for page in data for item in page] if paginate else data
+          
+          
+          def is_copilot(comment):
+              return comment.get("user", {}).get("id") == COPILOT_ID
+          
+          
+          def prepare_event(event, event_name, fetch=api):
+              if event_name == "pull_request_review":
+                  return event
+              if event_name != "workflow_dispatch":
+                  raise ValueError("Unsupported workflow event")
+              inputs = event.get("inputs") or {}
+              values = {}
+              for name in ("pr_number", "review_id"):
+                  value = str(inputs.get(name, ""))
+                  if not re.fullmatch(r"[1-9][0-9]*", value):
+                      raise ValueError(f"{name} must be a positive integer")
+                  values[name] = int(value)
+              repo = event["repository"]
+              pr_path = f"repos/{repo['full_name']}/pulls/{values['pr_number']}"
+              pr = fetch(pr_path)
+              if pr["number"] != values["pr_number"] or (pr["head"].get("repo") or {}).get("id") != repo["id"]:
+                  raise ValueError("This workflow only exports same-repository PRs")
+              # This PR-scoped endpoint also verifies that the review belongs to this PR.
+              review = fetch(f"{pr_path}/reviews/{values['review_id']}")
+              if review["id"] != values["review_id"] or not is_copilot(review):
+                  raise ValueError("Selected review is not the expected Copilot review")
+              return {"action": "submitted", "repository": repo, "pull_request": pr, "review": review}
+          
+          
+          def collect(event, fetch=api):
+              repo = event["repository"]
+              pr = event["pull_request"]
+              trigger_review = event["review"]
+              if event["action"] not in {"submitted", "edited"} or not is_copilot(trigger_review):
+                  raise ValueError("Expected a submitted or edited Copilot review")
+              if (pr["head"].get("repo") or {}).get("id") != repo["id"]:
+                  raise ValueError("This workflow only exports same-repository PRs")
+              prefix = "repos/" + repo["full_name"]
+              review_id = int(trigger_review["id"])
+              review_path = f"{prefix}/pulls/{int(pr['number'])}/reviews/{review_id}"
+              review = fetch(review_path)
+              if not is_copilot(review) or review["id"] != review_id:
+                  raise ValueError("Fetched review does not match the expected Copilot review")
+              if not review.get("submitted_at") or review.get("state") == "PENDING":
+                  raise ValueError("Selected review has not been submitted")
+              body = review.get("body") or ""
+              overview = parse_overview(body, pr["html_url"])
+              comments = fetch(review_path + "/comments?per_page=100", paginate=True)
+              # Replies are discussion, not new findings.
+              comments = {c["id"]: c for c in comments if is_copilot(c) and not c.get("in_reply_to_id")}
+              # An overview can refer to findings originally submitted in an earlier review.
+              expected_pr_api_url = repo["url"] + f"/pulls/{int(pr['number'])}"
+              for comment_id in overview["findings"]:
+                  if comment_id not in comments:
+                      comment = fetch(f"{prefix}/pulls/comments/{comment_id}")
+                      if (not is_copilot(comment)
+                              or comment.get("pull_request_url") != expected_pr_api_url
+                              or comment.get("in_reply_to_id")):
+                          raise ValueError("Overview references an unexpected comment")
+                      comments[comment_id] = comment
+          
+              warnings = []
+              if not overview["format_supported"]:
+                  warnings.append("unsupported_overview_format")
+              if overview["reported_finding_count"] is None:
+                  warnings.append("missing_reported_finding_count")
+              if overview["review_effort"] == "unknown":
+                  warnings.append("missing_review_effort")
+              if not overview["assessment"]:
+                  warnings.append("missing_assessment")
+              # Check the displayed count against the open group (not historical resolved groups).
+              open_ids = {
+                  cid for cid, finding in overview["findings"].items()
+                  if open_group_count(finding["overview_group"]) is not None
+              }
+              if overview["reported_finding_count"] is not None and overview["reported_finding_count"] != len(open_ids):
+                  warnings.append("overview_count_mismatch")
+              if set(comments) - set(overview["findings"]):
+                  warnings.append("comments_missing_from_overview")
+              if any(f["severity"] == "unknown" for f in overview["findings"].values()):
+                  warnings.append("missing_severity")
+          
+              now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+              base = {
+                  "TimeGenerated": now,
+                  "metadata_owner": repo["owner"]["login"],
+                  "metadata_repo": repo["name"],
+                  "metadata_query": "copilot_code_review",
+                  "schema_version": "1.1",
+                  "repository_id": str(repo["id"]),
+                  "pull_request_number": pr["number"],
+                  "review_id": str(review_id),
+                  "review_url": review["html_url"],
+                  "review_submitted_at": review["submitted_at"],
+                  "review_state": review["state"],
+                  "reviewed_commit_sha": review["commit_id"],
+                  "review_effort": overview["review_effort"],
+                  "assessment": overview["assessment"],
+                  "reported_finding_count": overview["reported_finding_count"],
+                  "exported_finding_count": len(comments),
+                  "parse_status": "partial" if warnings else "ok",
+                  "parse_warnings": warnings,
+                  "collector_run_id": os.environ.get("GITHUB_RUN_ID", "local"),
+                  "collector_run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+                  "comment_id": "",
+                  "finding_title": "",
+                  "severity": "unknown",
+                  "overview_group": "",
+                  "finding_body": "",
+                  "file_path": "",
+                  "line": None,
+                  "original_line": None,
+                  "start_line": None,
+                  "original_start_line": None,
+                  "side": "",
+                  "comment_commit_sha": "",
+                  "finding_url": "",
+                  "raw_overview": "",
+              }
+              event_prefix = f"{repo['id']}:{review_id}"
+              records = [{
+                  **base, "record_type": "review", "event_id": event_prefix + ":review",
+                  "severity": "not_applicable", "raw_overview": body,
+              }]
+              for cid, comment in sorted(comments.items()):
+                  records.append({
+                      **base,
+                      **overview["findings"].get(cid, {}),
+                      "record_type": "finding",
+                      "event_id": event_prefix + ":" + str(cid),
+                      "comment_id": str(cid),
+                      "finding_body": comment.get("body") or "",
+                      "file_path": comment["path"],
+                      "line": comment.get("line"),
+                      "original_line": comment.get("original_line"),
+                      "start_line": comment.get("start_line"),
+                      "original_start_line": comment.get("original_start_line"),
+                      "side": comment.get("side") or "",
+                      "comment_commit_sha": comment.get("commit_id") or "",
+                      "finding_url": comment["html_url"],
+                  })
+              return records
+          
+          
+          if __name__ == "__main__":
+              event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+              event = prepare_event(event, os.environ["GITHUB_EVENT_NAME"])
+              records = collect(event)
+              Path("copilot-findings.jsonl").write_text(
+                  "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records),
+                  encoding="utf-8"
+              )
+              if records[0]["parse_status"] != "ok":
+                  print("::warning::Copilot overview was only partially parsed; inspect parse_warnings in Sentinel.")
+          PYTHON
+
+      - name: Forward results to Sentinel
+        # v1 Data Collector API, using the supplied immutable action version.
+        # This version can log upload errors without a nonzero exit code.
+        uses: cds-snc/sentinel-forward-data-action@e358bf24b818e68a22c9736715a3b544851aaba8 # main
+        with:
+          file_name: copilot-findings.jsonl
+          log_type: CDS_CopilotReview_Results
+          log_analytics_workspace_id: ${{ secrets.LOG_ANALYTICS_WORKSPACE_ID }}
+          log_analytics_workspace_key: ${{ secrets.LOG_ANALYTICS_WORKSPACE_KEY }}
