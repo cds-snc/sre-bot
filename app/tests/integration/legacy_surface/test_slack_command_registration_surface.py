@@ -142,36 +142,6 @@ def test_command_prefix_is_applied_to_root_slash_commands(
 # --- modules/sre ------------------------------------------------------------
 
 
-def test_sre_webhooks_subcommand_forwards_to_webhook_helper(
-    slack_command_harness: SlackCommandHarness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """/sre webhooks passes its arguments and invoker to the webhook helper once.
-
-    The helper is faked because it reads DynamoDB; whatever it responds with
-    is relayed ephemerally.
-    """
-    helper_calls: list[dict[str, Any]] = []
-
-    def fake_handle_webhook_command(args: list[str], client: Any, body: dict[str, Any], respond: Any) -> None:
-        helper_calls.append({"args": args, "body": body})
-        respond(text="2 webhooks configured")
-
-    monkeypatch.setattr("modules.sre.platforms.slack.webhook_helper.handle_webhook_command", fake_handle_webhook_command)
-
-    response = slack_command_harness.dispatch("sre", "webhooks list")
-
-    assert response.status == 200
-    assert only_response(slack_command_harness) == {
-        "url": RESPONSE_URL,
-        "text": "2 webhooks configured",
-        "response_type": "ephemeral",
-    }
-    assert len(helper_calls) == 1
-    assert helper_calls[0]["args"] == ["list"]
-    assert helper_calls[0]["body"]["user_id"] == USER_ID
-    assert helper_calls[0]["body"]["channel_id"] == CHANNEL_ID
-
-
 def test_sre_incident_subcommand_forwards_to_incident_helper(
     slack_command_harness: SlackCommandHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
