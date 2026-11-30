@@ -9,6 +9,7 @@ from modules.webhooks.slack import (
     link_ip_addresses_to_geolocate,
     map_emails_to_slack_users,
 )
+from server.configuration import ServerSettings
 
 
 @patch("modules.webhooks.slack.replace_users_emails_with_mention")
@@ -132,7 +133,7 @@ def test_hydrate_ip_addresses_links_text_and_block_strings():
     ]
 
 
-_BODY_CAP_BYTES = 262_144
+_BODY_CAP_BYTES = ServerSettings.model_fields["max_body_bytes"].default
 _LINEAR_TIME_BUDGET_SECONDS = 0.5
 
 

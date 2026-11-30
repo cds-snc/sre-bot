@@ -23,7 +23,7 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
         "SERVER__PUBLIC_BASE_URL",
         "SERVER__SRE_TEST_CHANNEL_ID",
-        "SERVER__WEBHOOK_MAX_BODY_BYTES",
+        "SERVER__MAX_BODY_BYTES",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -34,7 +34,7 @@ def test_base_defaults_under_the_ci_files() -> None:
 
     assert settings.public_base_url == "http://127.0.0.1:8000"
     assert settings.sre_test_channel_id == ""
-    assert settings.webhook_max_body_bytes == 262_144
+    assert settings.max_body_bytes == 524_288
 
 
 def test_production_file_values() -> None:
@@ -52,6 +52,15 @@ def test_prefixed_environment_variable_beats_the_file(monkeypatch: pytest.Monkey
     monkeypatch.setenv("SERVER__PUBLIC_BASE_URL", "https://override.example")
 
     assert ServerSettings().public_base_url == "https://override.example"
+
+
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_a_body_cap_below_one_byte_fails_naming_the_key(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    """A cap that would refuse every body is a configuration defect, reported by key."""
+    monkeypatch.setenv("SERVER__MAX_BODY_BYTES", value)
+
+    with pytest.raises(Exception, match="max_body_bytes"):
+        ServerSettings()
 
 
 def test_unknown_key_in_the_table_fails_naming_it(tmp_path: Path) -> None:
@@ -79,7 +88,7 @@ def test_fields_have_no_alias() -> None:
     for field in ServerSettings.model_fields.values():
         assert field.alias is None
         assert field.validation_alias is None
-    assert set(ServerSettings.model_fields) == {"public_base_url", "sre_test_channel_id", "webhook_max_body_bytes"}
+    assert set(ServerSettings.model_fields) == {"public_base_url", "sre_test_channel_id", "max_body_bytes"}
 
 
 def test_build_host_info_maps_identity_and_server() -> None:

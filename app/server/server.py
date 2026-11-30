@@ -2,10 +2,10 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sns_message_validator import SNSMessageValidator  # type: ignore
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
 from api.router import api_router
 from infrastructure.security import setup_rate_limiter
-from server.body_size_middleware import MaxBodySizeMiddleware
 from server.configuration import load_host_configuration
 from server.lifespan import build_lifespan
 
@@ -47,8 +47,8 @@ def _build_app() -> FastAPI:
         allow_headers=security_settings.cors_allowed_headers,
     )
     app.add_middleware(
-        MaxBodySizeMiddleware,
-        max_bytes=configuration.server.webhook_max_body_bytes,
+        RequestBodyLimitMiddleware,
+        max_body_size=configuration.server.max_body_bytes,
     )
     app.include_router(api_router)
     return app

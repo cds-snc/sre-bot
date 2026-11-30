@@ -69,7 +69,6 @@ Tickets: TASK-26 (Slack runtime to `app/server/slack/`, handler contract to `app
 Tolerated until then:
 - the Slack runtime in `integrations/slack/`;
 - handlers importing `integrations.slack` models and parser;
-- `server/bot_middleware.py` attaching the bot to request state;
 - packages unable to register block actions and view submissions until the registrar grows them (TASK-140).
 
 **Changes:**
@@ -79,3 +78,4 @@ Tolerated until then:
 - 2026-10-06: business code stays platform-neutral and a platform entry point handles interactions with its native SDK; the registrar covers block actions and view submissions (TASK-140.1).
 - 2026-10-23: current state: the Slack transport settings moved to `server/slack/settings.py` (TASK-112.1).
 - 2026-11-06: contract (j) allows `slack_bolt` in `features.**.entrypoints.slack`, as the Checks already state; a generated capability's bootstrap adds `capabilities.**.entrypoints.slack` (TASK-114.2).
+- 2026-11-30: `server/bot_middleware.py`, which nothing installed, is deleted (TASK-198); its tolerated item is closed.

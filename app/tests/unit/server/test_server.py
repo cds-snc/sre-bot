@@ -4,6 +4,7 @@ import pytest
 import structlog
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
 from contracts.configuration import ConfigurationError, host_info, uninstall_configuration_files, uninstall_host_info
 from infrastructure.security.settings import SecuritySettings, get_security_settings
@@ -112,28 +113,26 @@ def test_cors_preflight_from_allowed_origin_grants_no_credentials(monkeypatch):
 
 
 @pytest.mark.unit
-def test_max_body_size_middleware_uses_server_slice_limit(app):
-    """Webhook ingress is capped at the [server] slice's webhook_max_body_bytes."""
-    max_body_middleware = next(
-        (m for m in app.user_middleware if m.cls.__name__ == "MaxBodySizeMiddleware"),
-        None,
-    )
-    assert max_body_middleware is not None
-    assert max_body_middleware.kwargs["max_bytes"] == 262_144
+def test_body_limit_uses_the_server_slice(app):
+    """Every request body is capped at the [server] slice's max_body_bytes."""
+    body_limit = next((m for m in app.user_middleware if m.cls is RequestBodyLimitMiddleware), None)
+
+    assert body_limit is not None
+    assert body_limit.kwargs["max_body_size"] == 524_288
 
 
 @pytest.mark.unit
-def test_max_body_size_limit_can_be_overridden_from_environment(monkeypatch):
-    """SERVER__WEBHOOK_MAX_BODY_BYTES overrides the file value for the middleware."""
-    monkeypatch.setenv("SERVER__WEBHOOK_MAX_BODY_BYTES", "1024")
+def test_body_limit_can_be_overridden_from_environment(monkeypatch):
+    """SERVER__MAX_BODY_BYTES overrides the file value for the middleware."""
+    monkeypatch.setenv("SERVER__MAX_BODY_BYTES", "1024")
     get_server_settings.cache_clear()
     try:
         built = server.create_app()
     finally:
         get_server_settings.cache_clear()
 
-    max_body_middleware = next(m for m in built.user_middleware if m.cls.__name__ == "MaxBodySizeMiddleware")
-    assert max_body_middleware.kwargs["max_bytes"] == 1024
+    body_limit = next(m for m in built.user_middleware if m.cls is RequestBodyLimitMiddleware)
+    assert body_limit.kwargs["max_body_size"] == 1024
 
 
 @pytest.mark.unit

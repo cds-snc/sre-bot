@@ -167,7 +167,7 @@ def test_invalid_slice_logs_one_critical_event_and_fails_without_the_value(
     monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     """A bad [server] value logs configuration_invalid once at critical, naming the key; the value appears nowhere."""
-    monkeypatch.setenv("SERVER__WEBHOOK_MAX_BODY_BYTES", SECRET)
+    monkeypatch.setenv("SERVER__MAX_BODY_BYTES", SECRET)
 
     with pytest.raises(ConfigurationError) as raised:
         load_host_configuration()
@@ -177,7 +177,7 @@ def test_invalid_slice_logs_one_critical_event_and_fails_without_the_value(
     invalid = [event for event in events if event["event"] == "configuration_invalid"]
     assert len(invalid) == 1
     assert invalid[0]["level"] == "critical"
-    assert "webhook_max_body_bytes" in invalid[0]["error"]
+    assert "max_body_bytes" in invalid[0]["error"]
     assert invalid[0]["error"] == str(raised.value)
     assert SECRET not in "\n".join(lines)
     assert SECRET not in "".join(traceback.format_exception(raised.value))
@@ -304,7 +304,7 @@ def test_an_invalid_slice_logs_only_configuration_invalid_and_no_summary(
     monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     """A boot that fails validation reports the failure and never a summary of a half-validated set."""
-    monkeypatch.setenv("SERVER__WEBHOOK_MAX_BODY_BYTES", SECRET)
+    monkeypatch.setenv("SERVER__MAX_BODY_BYTES", SECRET)
 
     with pytest.raises(ConfigurationError):
         load_host_configuration()
