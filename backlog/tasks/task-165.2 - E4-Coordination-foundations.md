@@ -4,7 +4,7 @@ title: E4 Coordination foundations
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-11-18T16:36:00Z'
+updated_date: '2026-11-30T19:01:00Z'
 labels:
   - incident
 milestone: m-7
@@ -38,6 +38,7 @@ The coordination ADR records the work model proposed in large-scale-incident-ana
 - [ ] #9 The incident API distinguishes explicitly extensible classification/display values from closed lifecycle and authorization values. Contract tests preserve existing records/responses, reject unsupported commands and transitions, and never grant access for unknown values. Unknown read classifications must remain visibly unknown, not become success states; surface tasks inherit that compatibility requirement.
 - [ ] #10 If app/bin/baselines/package_shape.txt still holds the people capability's readme-consumers entry, it is deleted and the capability README names this consumer
 - [ ] #11 POST /api/v1/incidents declares an incident through incident.response's declare service (moved from TASK-145.7.9 on 2026-11-18, superseding the route placement of TASK-145.7.7 R6): Idempotency-Key required, scoped per caller and mapped to the incident id, request fingerprint kept with the claim, 400 missing / 409 in progress / 422 reused with a different body as RFC 9457 problem details, a replay returns the stored incident; the rule is written into decisions/reliability.md in this change (IETF draft-ietf-httpapi-idempotency-key-header); declared permission incident.declare (TASK-131); the declarer is a person reference (TASK-83.4/83.8); one router tag, success and error-mapping tests
+- [ ] #12 POST /api/v1/incidents refuses a severity outside [incident_core] offered_severities with a 422 problem detail, checked when the request arrives; a replay of a stored declare is not re-checked (decisions/incident-management.md, TASK-199); success, refusal and replay tests
 <!-- AC:END -->
 
 ## Implementation Notes

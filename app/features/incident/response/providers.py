@@ -11,6 +11,7 @@ from contracts.languages import LanguagePolicy
 from contracts.records import RecordStore
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
+from features.incident.common.vocabulary import Severity
 from features.incident.core.api import (
     IncidentConversation,
     IncidentListProjection,
@@ -67,6 +68,11 @@ def archive_event_sink() -> ArchiveEventSink:
 def placement_schedule_lookup() -> PlacementScheduleLookup:
     """Return the placement schedule lookup (TODO(TASK-165.1): the product catalogue answers it)."""
     return get_placement_schedule_lookup()
+
+
+def offered_severities() -> tuple[Severity, ...]:
+    """Return the severity levels offered for a new choice, in display order, read now."""
+    return get_incident_core_settings().offered_severities
 
 
 def oncall_lookup() -> OnCallLookup:

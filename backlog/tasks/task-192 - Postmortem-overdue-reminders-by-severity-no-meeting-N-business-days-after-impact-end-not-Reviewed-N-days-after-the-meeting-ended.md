@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T22:05:00Z'
-updated_date: '2026-11-25T19:10:00Z'
+updated_date: '2026-11-30T19:01:00Z'
 labels:
   - incident
   - postmortem
@@ -43,6 +43,14 @@ created: 2026-11-25T19:10:00Z
 ---
 
 2026-11-25 (human, TASK-193 approved): the bilingual reminder is MultilingualText from LanguagePolicy.shared_languages (instance languages and order), not a hard-coded pair.
+
+---
+
+created: 2026-11-30T19:01:00Z
+
+---
+
+2026-11-30 (human, TASK-199): the per-severity settings cover the closed set 0-4, not [incident_core] offered_severities, since a stored level can lie outside the offered list.
 
 ---
 <!-- COMMENTS:END -->

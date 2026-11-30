@@ -17,6 +17,7 @@ import pytest
 from contracts.configuration import ConfigurationError, install_configuration_files, uninstall_configuration_files
 from contracts.workplace import WorkplaceSystem
 from features.incident.common.settings import IncidentCoreSettings, get_incident_core_settings
+from features.incident.common.vocabulary import Severity
 from server.configuration.loader import CONFIG_DIR
 
 pytestmark = pytest.mark.unit
@@ -132,6 +133,52 @@ def test_a_conversation_name_bound_below_one_is_rejected_naming_the_key(monkeypa
         IncidentCoreSettings()
 
 
+def test_every_severity_is_offered_in_order_by_default() -> None:
+    """The code default and base.toml agree: the whole closed set, most severe first."""
+    base = tomllib.loads((CONFIG_DIR / "base.toml").read_text(encoding="utf-8"))
+
+    assert IncidentCoreSettings().offered_severities == tuple(Severity)
+    assert IncidentCoreSettings.model_fields["offered_severities"].default == tuple(Severity)
+    assert base["incident_core"]["offered_severities"] == [level.value for level in Severity]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("[1, 2, 3]", (Severity.SEV1, Severity.SEV2, Severity.SEV3)),
+        ("[3, 1]", (Severity.SEV3, Severity.SEV1)),
+        ("[0]", (Severity.SEV0,)),
+    ],
+)
+def test_offered_severities_are_a_subset_in_the_configured_order(
+    monkeypatch: pytest.MonkeyPatch, value: str, expected: tuple[Severity, ...]
+) -> None:
+    """An organisation offers the levels it uses; a list replaces the default and never adds to it."""
+    monkeypatch.setenv("INCIDENT_CORE__OFFERED_SEVERITIES", value)
+
+    assert IncidentCoreSettings().offered_severities == expected
+
+
+@pytest.mark.parametrize("value", ["[]", "[1, 1]", "[5]", "[-1]", "[true]", '["1"]', "[1.0]", "[1.5]", "3"])
+def test_offered_severities_outside_the_rules_fail_naming_the_key(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    """Empty, repeated, outside the closed set or not a whole number: the slice fails at boot naming the key."""
+    monkeypatch.setenv("INCIDENT_CORE__OFFERED_SEVERITIES", value)
+
+    with pytest.raises(ConfigurationError, match="offered_severities"):
+        IncidentCoreSettings()
+
+
+def test_an_environment_files_offered_severities_replace_the_base_files(tmp_path: Path) -> None:
+    """The deep merge of the two files replaces a list whole, so an environment can narrow it."""
+    base = tmp_path / "base.toml"
+    environment = tmp_path / "ci.toml"
+    base.write_text("[incident_core]\noffered_severities = [0, 1, 2, 3, 4]\n")
+    environment.write_text("[incident_core]\noffered_severities = [2, 1]\n")
+    install_configuration_files(_Files("ci", (base, environment)))
+
+    assert IncidentCoreSettings().offered_severities == (Severity.SEV2, Severity.SEV1)
+
+
 def test_the_new_incident_policy_is_unset_by_default() -> None:
     """Unset resolves later to the only configured system, so most instances never set it."""
     assert IncidentCoreSettings().new_incident_system is None
@@ -166,6 +213,7 @@ def test_base_declares_the_tables_and_empty_document_ids() -> None:
         "timeline_update_attempts": 3,
         "conversation_name_attempts": 5,
         "dev_conversation_names": False,
+        "offered_severities": [0, 1, 2, 3, 4],
         "folder_id": "",
         "report_template_id": "",
         "list_sheet_id": "",
