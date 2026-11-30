@@ -64,5 +64,5 @@ async def test_oversized_text_is_cut_and_still_rendered(kind: str, filler: str) 
     assert all(len(text) <= bounds.max_title_chars for _, text in event_data.title.parts)
     assert len(event_data.details or "") <= bounds.max_render_chars
     text = await posted(channel_message(result.event))
-    assert filler[:50] in text
+    assert (filler[:50] in text) is not result.kind.sensitive
     assert filler[: bounds.max_render_chars + 1] not in text
