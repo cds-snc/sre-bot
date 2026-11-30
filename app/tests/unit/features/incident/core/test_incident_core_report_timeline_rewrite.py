@@ -5,8 +5,7 @@ text, with nothing patched: reading the section between the markers (lossless, l
 rendered as markdown, refused on content it cannot round-trip), locating the markers'
 indexes, building the batchUpdate that replaces the section (indexes in UTF-16 code
 units), the identity of an entry (channel and full Slack ts from the permalink), the
-chronological sort, and the add and remove rewrites the reaction handlers and the
-report port both run. Assertions are on returned text and request indexes, the values
+chronological sort, and the add and remove rewrites the report port runs. Assertions are on returned text and request indexes, the values
 Docs consumes.
 """
 
@@ -286,6 +285,34 @@ def test_without_entry_removes_every_copy_and_leaves_others() -> None:
 
     assert result is not None
     assert "second" not in result and result.count("first") == 1
+
+
+@pytest.mark.parametrize("name", ["Anne-Marie", "O'Neil", "J. Smith", "Alice (Ops)", "Élodie"])
+def test_a_punctuated_author_name_does_not_hide_its_entry(name: str) -> None:
+    """Names are display content, not delimiters of an entry."""
+    later = _entry("1759435380.000200", "later")
+    earlier = _entry("1759435320.000100", "earlier").replace("Jane Doe", name)
+
+    result = timeline_with_entry(later, PERMALINK.format("1759435320000100"), earlier)
+
+    assert result is not None and name in result
+    assert result.index("earlier") < result.index("later")
+
+
+def test_a_styled_date_split_across_linked_runs_keeps_its_message_identity() -> None:
+    """Bold or other styles can split one linked date; the message is still found in the section."""
+    url = PERMALINK.format("1759435320000100")
+    link = {"textStyle": {"link": {"url": url}}}
+    runs = [
+        {"textRun": {"content": " ➡️ "}},
+        {"textRun": {"content": "2026-10-02 ", **link}},
+        {"textRun": {"content": "16:02:00 ET", **link}},
+        {"textRun": {"content": " Jane Doe: first\n"}},
+    ]
+    section = extract_timeline_section(_paragraphs(f"{START}\n", {"paragraph": {"elements": runs}}, f"{END}\n"))
+
+    assert section is not None
+    assert timeline_with_entry(section, url, _entry("1759435320.000100", "first")) is None
 
 
 def test_without_entry_absent_is_no_change() -> None:

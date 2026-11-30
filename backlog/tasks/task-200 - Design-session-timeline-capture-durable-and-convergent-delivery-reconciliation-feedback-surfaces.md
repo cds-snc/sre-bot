@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-30T15:03:00Z'
+updated_date: '2026-11-30T16:23:00Z'
 labels:
   - incident
   - architecture
@@ -35,4 +36,18 @@ Direction to evaluate, not decided: level-triggered reconciliation (Slack holds 
 - [ ] #4 User feedback, edits and deletions of a captured message, and the report as a projection of the records are decided
 - [ ] #5 The other surfaces are covered: the API with no chat platform, and Teams (DRAFT-6 AC #3)
 - [ ] #6 The decision is recorded in decisions/incident-management.md and implementation tasks are created or re-cut and placed in doc-11
+- [ ] #7 Author and content fidelity are decided: who a captured message nobody posted is attributed to (TASK-145.9.2.3 interim: bot name, then account id), several files on one message, rich blocks, and a message that holds no text (interim: its link)
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: agent
+created: 2026-11-30T16:23:00Z
+
+---
+
+2026-11-30 (TASK-145.9.2.3): the interim rule is incident-management.md's Captured message line; this session may change it. Rootly and incident.io document neither bot posts nor files; Slack's bot_message and file objects are the only vendor facts found.
+
+---
+<!-- COMMENTS:END -->

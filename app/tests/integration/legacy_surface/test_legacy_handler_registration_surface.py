@@ -49,14 +49,6 @@ LEGACY_VIEWS = (
     "view_save_event",
 )
 
-# Each reaction event has a floppy-disk listener (with a matcher) and an ack-only fallback.
-LEGACY_EVENTS = (
-    ("reaction_added", True),
-    ("reaction_removed", True),
-    ("reaction_added", False),
-    ("reaction_removed", False),
-)
-
 
 def test_legacy_handlers_register_exactly_the_five_slash_commands(legacy_handler_harness: LegacyHandlerHarness) -> None:
     """The legacy modules register these five commands, each once, under the transport prefix."""
@@ -83,12 +75,6 @@ def test_legacy_handlers_register_exactly_the_interaction_ids(
     assert Counter(registered) == Counter((name, False) for name in expected)
 
 
-def test_legacy_handlers_register_the_reaction_listeners_and_their_fallbacks(
-    legacy_handler_harness: LegacyHandlerHarness,
-) -> None:
-    """Both reaction events register a matcher-filtered listener first, then an ack-only fallback."""
-    registered = [
-        (name, has_matchers) for kind, name, has_matchers in legacy_handler_harness.app.registered_listeners if kind == "event"
-    ]
-
-    assert registered == list(LEGACY_EVENTS)
+def test_legacy_handlers_register_no_event_listener(legacy_handler_harness: LegacyHandlerHarness) -> None:
+    """Slack events are the plugins' alone."""
+    assert [name for kind, name, _ in legacy_handler_harness.app.registered_listeners if kind == "event"] == []

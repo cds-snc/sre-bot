@@ -4,7 +4,7 @@ title: Cut over floppy-disk timeline capture and the stale-channel nudge
 status: In Progress
 assignee: []
 created_date: '2026-11-09T19:06:00Z'
-updated_date: '2026-11-30T15:10:00Z'
+updated_date: '2026-11-30T16:35:00Z'
 labels:
   - incident
   - features
@@ -224,6 +224,24 @@ created: 2026-11-30T15:03:00Z
 ---
 
 2026-11-30 (human): plan APPROVED as recommended, OQ2-OQ9 and the program-scope assessment. AC #1 reworded as approved. TASK-200 (capture design session) and TASK-201 (local tables) created; migration.md step 5 amendment rides with 18.L10b.1; 18.L10b.3 continues at parity.
+
+---
+
+author: agent
+created: 2026-11-30T16:23:00Z
+
+---
+
+2026-11-30 (human, N10): fix the bugs if possible, expect the behaviour to be adjusted by TASK-200; N10 ships with TASK-145.9.2.3 as kind (a). Agent: N11 (empty text saved as its link) is added in the same layer and named in the PR body.
+
+---
+
+author: agent
+created: 2026-11-30T16:35:00Z
+
+---
+
+2026-11-30 (human): N11 confirmed (a message that holds no text is saved as its link); TASK-200 may change it.
 
 ---
 <!-- COMMENTS:END -->

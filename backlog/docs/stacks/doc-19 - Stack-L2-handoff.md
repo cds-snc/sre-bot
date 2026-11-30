@@ -23,8 +23,8 @@ updated_date: '2026-11-30T15:57:00Z'
 | 18.L9b.1 | TASK-145.7.10.1 delete the legacy declare, models/incidents.py, the L5r guard, dev add-incident/load-incidents (deletion only) | `stack-l2/task-145.7.10.1-delete-legacy-declare` | #1901 | in review | 2026-11-27 prepared (deletion only); rebased onto main after the #1900 squash, base main; gates green (mypy 32/10, pytest 8116 passed); ACs #1-#4 and #6 checked; #5 exit criterion open: earliest merge 2026-12-07 (deploy 2026-11-30 + 7 days), no revert, one declare (post-deploy check: the human's confirmation); never merged as the top layer. |
 | 18.L10b | TASK-145.9.2 coordinator: capture and nudge | - | - | planned | plan approved 2026-11-30 (human), OQ1-OQ9 as recommended |
 | 18.L10b.1 | TASK-145.9.2.1 registrar event listeners (dark) | `stack-l2/task-145.9.2.1-slack-events` | #1908 | in review | dark; gates green (mypy 32/10, pytest 8276 passed); ACs checked; Done ships with the PR |
-| 18.L10b.2 | TASK-145.9.2.2 core ports (dark) | `stack-l2/task-145.9.2.2-capture-ports` | PR pending (human submits) | ready | dark; gates green (mypy 32/10, pytest 8350 passed); ACs checked; Done ships with the PR |
-| 18.L10b.3 | TASK-145.9.2.3 capture cutover | `stack-l2/task-145.9.2.3-capture-cutover` | - | plan approved | production; record first, event_id claim, neutral lookup text |
+| 18.L10b.2 | TASK-145.9.2.2 core ports (dark) | `stack-l2/task-145.9.2.2-capture-ports` | #1909 | in review | dark; gates green (mypy 32/10, pytest 8350 passed); ACs checked; Done ships with the PR |
+| 18.L10b.3 | TASK-145.9.2.3 capture cutover | `stack-l2/task-145.9.2.3-capture-cutover` | PR pending (human submits) | ready | production; record first, event_id claim, neutral lookup text; N10 fixed (kind a), N11 (no text: link) confirmed 2026-11-30; merges on its own day after 18.L9b.1 |
 | 18.L10b.4 | TASK-145.9.2.4 nudge and ignore cutover | `stack-l2/task-145.9.2.4-nudge-cutover` | - | plan approved | production; one claimed post per incident per UTC day; bridge for the schedule button; Sentinel query check before merge |
 | 18.L10c | TASK-145.9.3 summarize moved into response (pure move, size exception) | `stack-l2/task-145.9.3-summarize-move` | - | planned (outline) | waits 145.9.2, 25.10.3 |
 | 18.L10d | TASK-145.9.4 core security guard, transcript rendering, summarize command check | `stack-l2/task-145.9.4-guard-rendering` | - | planned (outline) | waits 145.9.3 |
@@ -33,8 +33,8 @@ updated_date: '2026-11-30T15:57:00Z'
 
 ## Position
 
-- Once 18.L10b.2 is submitted: /workspace on `stack-l2/task-145.9.2.3-capture-cutover` (no commit of its own), above 18.L10b.2, 18.L10b.1 (#1908) and 18.L9b.1 (#1901, base main). Uncommitted: doc-17's citation edit (rides with Stack M). At the next rebase after #1907 (Lane B) merges: #1901 conflicts in tests/integration/legacy_surface/INVENTORY.md, keep both sides.
-- For 18.L10b.3 (TASK-145.9.2.2 notes): list as named changes that a bot post without a user is captured under its bot name, an author without a real name under the user id, and a file without a link adds nothing (legacy raised an unhandled error on each); TimelineEntry refuses an empty text; a connection error or timeout on the Slack client raises and needs the notice. Keys: captured_entry_id and slack_message_posted_at from core/api.py. Its task description still says it waits on OQ2, OQ3 and OQ9: settled and approved 2026-11-30.
+- 18.L10b.3 is committed and submitted by the 2026-11-30 commands, after `gh stack rebase` onto main: #1907 (Lane B) merged 2026-11-30 and #1901 conflicts in tests/integration/legacy_surface/INVENTORY.md, keep both sides (18.L10b.3 also edits that file: its Totals line and the event rows). Then /workspace on `stack-l2/task-145.9.2.4-nudge-cutover` (empty). Uncommitted: doc-17's citation edit (rides with Stack M).
+- For 18.L10b.4: `archive_channel_action`'s ignore branch and its docstring name TASK-145.9.2; `is_incident_channel` and `get_incident_document_id` stay for schedule_retro and dev. The pin harness gives each event its own id.
 - Baselines: after 18.L9b.1, 18.L10b.1 and 18.L10b.2 mypy 32/10. Import contracts 16 kept. Test seams 47 strict / 7 legacy after 18.L9b.1.
 - Order coupling seen only in a targeted run: tests/modules/webhooks/ before test_webhook_route_payload_surface.py fails 4 payload pins; untouched by this stack, passes in the full suite's order (Lane B's area).
 - Carried from doc-16: 18.L8 apply 2026-11-26 (upgraded 331, roles_mapped 17, pending 0; throttled at 2 WCU, raised to 100 for the last two runs, restored); the upgrade job is off (#1895). 18.L12 reruns it once TASK-145.12.2 is deployed (dry_run, apply, off; reports on TASK-145.13), with write capacity raised first or the on-demand billing task. With 18.L9b.1 merged no legacy writer is left.
@@ -43,11 +43,10 @@ updated_date: '2026-11-30T15:57:00Z'
 
 ## Next actions
 
-1. **human**: commit and submit 18.L10b.2, then `gh stack add stack-l2/task-145.9.2.3-capture-cutover` (the session's commands).
-2. **human**: after #1907 merges, `gh stack rebase` (INVENTORY.md, keep both sides) while nothing of 18.L10b.3 is uncommitted, then push only the branches that have PRs.
-3. **agent**: implement 18.L10b.3 (TASK-145.9.2.3, plan approved), production.
-4. **human** (2026-12-07 or later, no revert, one declare): merge 18.L9b.1, then 18.L10b.1; 18.L10b.2 stays open while 18.L10b.3 is not submitted above it.
-5. **agent**: 18.L10b.4 after 18.L10b.3; each cutover merges on its own day in a quiet window.
+1. **human**: commit 18.L10b.3, `gh stack rebase` (INVENTORY.md, keep both sides), `gh stack submit`, then `gh stack add stack-l2/task-145.9.2.4-nudge-cutover` (the session's commands).
+2. **agent**: implement 18.L10b.4 (TASK-145.9.2.4, plan approved), production; re-check TASK-189 first.
+3. **human** (2026-12-07 or later, no revert, one declare): merge 18.L9b.1, then 18.L10b.1 and 18.L10b.2 once their upper layer is submitted.
+4. **human**: merge 18.L10b.3 on its own day in a quiet window, once 18.L10b.4 is submitted above it; 18.L10b.4 on another day.
 
 ## Open decisions
 

@@ -11,8 +11,8 @@ Sections, in order:
   SDK-shaped passthroughs;
 - report timeline: the section between the template's timeline markers, rewritten
   from one revision-guarded read with a bounded optimistic-concurrency recompute
-  (``update_timeline_section``) and the pure entry rewrites the 💾 reaction
-  handlers and the report's timeline methods share;
+  (``update_timeline_section``) and the pure entry rewrites the report's timeline
+  methods use;
 - Drive: file and folder operations and metadata (Drive appProperties) through
   the gateway's Drive service, shared drives included and list results paged
   to the end; the Drive healthcheck;
@@ -173,11 +173,19 @@ def _replace_all_text(document_id: str, replacements: Mapping[str, str], *, matc
     )
 
 
-def fetch_document_snapshot(document_id: str) -> DocumentSnapshot | None:
-    """Return the document body's structural elements and revision, or None on failure/not-found."""
+def fetch_document_snapshot(document_id: str) -> OperationResult[DocumentSnapshot]:
+    """Return the document body's structural elements and revision.
+
+    A refused read is its classification (a missing document NOT_FOUND, a refused one
+    UNAUTHORIZED), a timeout ``TIMEOUT``, and an answer without a body or a revision
+    ``DOCUMENT_UNREADABLE``.
+    """
     service = get_docs_service(scopes=_DOCS_SCOPES)
     try:
         document = service.documents().get(documentId=document_id).execute()
+    except TimeoutError:
+        logger.warning("incident_document_fetch_timed_out", document_id=document_id)
+        return OperationResult.transient_error("Document read timed out", error_code=ErrorCode.TIMEOUT)
     except HttpError as exc:
         status, error_code, retry_after = classify_google_error(exc)
         logger.warning(
@@ -187,14 +195,16 @@ def fetch_document_snapshot(document_id: str) -> DocumentSnapshot | None:
             error_code=error_code,
             retry_after=retry_after,
         )
-        return None
-    if not isinstance(document, dict):
-        return None
-    content = document.get("body", {}).get("content")
-    revision_id = document.get("revisionId")
+        return OperationResult.error(
+            status=status, message="Document read failed", error_code=error_code, retry_after=retry_after
+        )
+    document_data: dict[str, Any] = cast("dict[str, Any]", document) if isinstance(document, dict) else {}
+    content = document_data.get("body", {}).get("content")
+    revision_id = document_data.get("revisionId")
     if content is None or not revision_id:
-        return None
-    return DocumentSnapshot(content=cast("list[dict[str, Any]]", content), revision_id=revision_id)
+        logger.warning("incident_document_fetch_failed", document_id=document_id, error_code=ErrorCode.DOCUMENT_UNREADABLE)
+        return OperationResult.transient_error("Document could not be read", error_code=ErrorCode.DOCUMENT_UNREADABLE)
+    return OperationResult.success(data=DocumentSnapshot(content=content, revision_id=revision_id))
 
 
 def apply_document_edits(document_id: str, requests: list[dict[str, Any]], required_revision_id: str) -> OperationResult[None]:
@@ -239,8 +249,7 @@ def apply_document_edits(document_id: str, requests: list[dict[str, Any]], requi
 # --- Report timeline ---
 
 # The report template's timeline markers: every existing report holds these exact lines,
-# so they never change. The reaction handlers in ``modules.incident`` and the timeline
-# methods below find the timeline between them; the section writer drops the start line
+# so they never change. The timeline methods below find the timeline between them; the section writer drops the start line
 # from a draft copy.
 TIMELINE_START_HEADING = "DO NOT REMOVE this line as the SRE bot needs it as a placeholder."
 TIMELINE_END_HEADING = "Trigger"
@@ -334,17 +343,28 @@ def update_timeline_section(document_id: str, rewrite: Callable[[str], str | Non
     recompute, not a retry of the same request: transport retries belong to the SDK
     (decisions/outbound-clients.md). A final read reconciles the last unconfirmed write, so
     an edit that landed is a success. Any other failure, or a refused edit on a document
-    that did not move, stops at once.
+    that did not move, stops at once. A read that fails before any write was sent is
+    returned as ``fetch_document_snapshot`` classified it; after one, the write's own
+    result is, since the write may have landed.
     """
     attempts = get_incident_core_settings().timeline_update_attempts
-    result: OperationResult[None] = OperationResult.transient_error(
-        "Document could not be read", error_code=ErrorCode.DOCUMENT_UNREADABLE
-    )
+    result: OperationResult[None] = OperationResult.success()
     sent_revision: str | None = None
     for attempt in range(1, attempts + 2):
-        snapshot = fetch_document_snapshot(document_id)
-        if snapshot is None:
-            logger.error("incident_timeline_update_failed", document_id=document_id, error="Document unreadable", attempt=attempt)
+        read = fetch_document_snapshot(document_id)
+        snapshot = read.data
+        if not read.is_success or snapshot is None:
+            if sent_revision is None:
+                result = OperationResult.error(
+                    status=read.status, message=read.message or "", error_code=read.error_code, retry_after=read.retry_after
+                )
+            logger.error(
+                "incident_timeline_update_failed",
+                document_id=document_id,
+                error="Document unreadable",
+                attempt=attempt,
+                error_code=read.error_code,
+            )
             return result
         if result.status is OperationStatus.PERMANENT_ERROR and snapshot.revision_id == sent_revision:
             logger.error(
@@ -1056,8 +1076,8 @@ class GoogleDocsIncidentReport:
     async def append_timeline_entry(self, report: ReportReference, entry: TimelineEntry) -> OperationResult[None]:
         """Add a captured message to the report's timeline in one bounded rewrite run off the event loop.
 
-        Returns ``update_timeline_section``'s result unchanged (``DOCUMENT_UNREADABLE``,
-        ``RANGE_NOT_FOUND``, ``TIMEOUT``, ``HTTP_ERROR`` or the write's classification);
+        Returns ``update_timeline_section``'s result unchanged (the read's or the write's
+        classification, ``DOCUMENT_UNREADABLE``, ``RANGE_NOT_FOUND``, ``TIMEOUT`` or ``HTTP_ERROR``);
         an entry the report cannot hold is ``UNSUPPORTED_OPERATION``.
         """
         if report.system is not WorkplaceSystem.GOOGLE:

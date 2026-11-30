@@ -9,7 +9,7 @@ stub's document through the adapter's own section reader, and from the fake's
 is held once per message (channel and Slack ts), entries read back chronologically,
 removal deletes only that message and an absent one is a success, and an entry the
 report cannot hold (no message link, a system entry) or a report of another system is
-``UNSUPPORTED_OPERATION``; an unknown report is ``DOCUMENT_UNREADABLE``.
+``UNSUPPORTED_OPERATION``; an unknown report is NOT_FOUND.
 """
 
 from collections.abc import Iterator
@@ -205,10 +205,9 @@ async def test_a_report_of_another_system_is_unsupported(report_interface: Incid
     assert appended.error_code == removed.error_code == ErrorCode.UNSUPPORTED_OPERATION
 
 
-async def test_an_unknown_report_is_document_unreadable(report_interface: IncidentReport) -> None:
+async def test_an_unknown_report_is_not_found(report_interface: IncidentReport) -> None:
     appended = await report_interface.append_timeline_entry(UNKNOWN, _entry("1759435320.000100", "first"))
     removed = await report_interface.remove_timeline_entry(UNKNOWN, _message("1759435320.000100"))
 
     for result in (appended, removed):
-        assert result.status is OperationStatus.TRANSIENT_ERROR
-        assert result.error_code == ErrorCode.DOCUMENT_UNREADABLE
+        assert result.status is OperationStatus.NOT_FOUND

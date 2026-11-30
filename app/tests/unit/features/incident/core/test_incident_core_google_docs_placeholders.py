@@ -4,6 +4,7 @@ import pytest
 from googleapiclient.errors import HttpError
 
 from contracts.operations import OperationStatus
+from contracts.operations.codes import ErrorCode
 from features.incident.core.adapters import google_docs
 
 
@@ -43,7 +44,7 @@ def test_fetch_document_snapshot_success(mock_get_docs_service):
 
     result = google_docs.fetch_document_snapshot("document-id")
 
-    assert result == google_docs.DocumentSnapshot(
+    assert result.data == google_docs.DocumentSnapshot(
         content=[{"paragraph": {"elements": [{"textRun": {"content": "hello"}}]}}],
         revision_id="rev-1",
     )
@@ -51,13 +52,16 @@ def test_fetch_document_snapshot_success(mock_get_docs_service):
 
 
 @patch("features.incident.core.adapters.google_docs.get_docs_service")
-def test_fetch_document_snapshot_without_revision_returns_none(mock_get_docs_service):
+def test_fetch_document_snapshot_without_revision_is_unreadable(mock_get_docs_service):
     """A body with no revision cannot guard a later write, so it is not returned as a snapshot."""
     mock_service = MagicMock()
     mock_get_docs_service.return_value = mock_service
     mock_service.documents.return_value.get.return_value.execute.return_value = {"body": {"content": []}}
 
-    assert google_docs.fetch_document_snapshot("document-id") is None
+    result = google_docs.fetch_document_snapshot("document-id")
+
+    assert result.status is OperationStatus.TRANSIENT_ERROR
+    assert result.error_code == ErrorCode.DOCUMENT_UNREADABLE
 
 
 @patch("features.incident.core.adapters.google_docs.get_docs_service")
@@ -118,15 +122,24 @@ def test_replace_placeholders_degrades_on_classified_http_error(mock_get_docs_se
     assert result is False
 
 
+@pytest.mark.parametrize(
+    ("raised", "status", "error_code"),
+    [
+        (_http_error(404), OperationStatus.NOT_FOUND, "404"),
+        (_http_error(403), OperationStatus.UNAUTHORIZED, "403"),
+        (TimeoutError(), OperationStatus.TRANSIENT_ERROR, ErrorCode.TIMEOUT),
+    ],
+)
 @patch("features.incident.core.adapters.google_docs.get_docs_service")
-def test_fetch_document_snapshot_degrades_on_classified_http_error(mock_get_docs_service):
+def test_fetch_document_snapshot_classifies_a_failed_read(mock_get_docs_service, raised, status, error_code):
     mock_service = MagicMock()
     mock_get_docs_service.return_value = mock_service
-    mock_service.documents.return_value.get.return_value.execute.side_effect = _http_error(404)
+    mock_service.documents.return_value.get.return_value.execute.side_effect = raised
 
     result = google_docs.fetch_document_snapshot("document-id")
 
-    assert result is None
+    assert result.status is status
+    assert result.error_code == error_code
 
 
 @patch("features.incident.core.adapters.google_docs.get_docs_service")

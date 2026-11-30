@@ -133,10 +133,6 @@ def register(bot: App):
     bot.action("confirm_click")(schedule_retro.confirm_click)
     bot.action("user_select_action")(schedule_retro.incident_selected_users_updated)
     bot.action("archive_channel")(incident_conversation.archive_channel_action)
-    bot.event("reaction_added", matchers=[incident_conversation.is_floppy_disk])(incident_conversation.handle_reaction_added)
-    bot.event("reaction_removed", matchers=[incident_conversation.is_floppy_disk])(incident_conversation.handle_reaction_removed)
-    bot.event("reaction_added")(incident_conversation.just_ack_the_rest_of_reaction_events)
-    bot.event("reaction_removed")(incident_conversation.just_ack_the_rest_of_reaction_events)
 
 
 def get_incident_actions() -> dict[str, Callable]:
