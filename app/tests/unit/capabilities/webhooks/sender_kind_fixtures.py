@@ -23,6 +23,7 @@ ACCOUNT_ID = "123456789012"
 TOPIC = f"arn:aws:sns:ca-central-1:{ACCOUNT_ID}:alerts"
 # The SNS kinds in the legacy handlers' priority order.
 SNS_ORDER = (
+    "api-key-detected",
     "dynamodb-access",
     "step-functions",
     "cloudwatch-alarm",
@@ -66,7 +67,16 @@ DYNAMODB_TEXT = (
     "Unexpected DynamoDB access\nEvent: Scan\nPrincipal: arn:aws:iam::123456789012:user/mallory\nSource IP: 198.51.100.4"
 )
 
+# A made-up key, put together here so no whole key-shaped string is in the source (push protection).
+LEAK_SERVICE_ID = "11111111-2222-3333-4444-555555555555"
+LEAK_KEY_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+LEAK_TEXT = (
+    f"API Key with value token='gcntfy-pipeline-key-{LEAK_SERVICE_ID}-{LEAK_KEY_ID}', "
+    "type='cds-tokens' and source='github' has been detected in url='https://github.com/example-org/example-repo/blob/main/.env'!"
+)
+
 CASES = (
+    Case("api-key-detected", sns(LEAK_TEXT), ("A GC Notify API key was reported leaked",)),
     Case(
         "cloudwatch-alarm",
         sns(

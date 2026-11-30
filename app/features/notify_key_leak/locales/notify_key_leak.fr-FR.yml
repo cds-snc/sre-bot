@@ -1,0 +1,13 @@
+notify_key_leak:
+  unknown: "inconnu"
+  facts: "La clé d'API Notification GC {key_name} du service {service_id} a été trouvée à l'adresse {location}."
+  revoked.title: "🙀 Une clé d'API Notification a été exposée puis révoquée 😌"
+  revoked.result: "La clé est révoquée."
+  not_found.title: "🙀 Une clé d'API Notification a été exposée, mais est introuvable 🤔"
+  not_found.result: "Notification GC n'a pas trouvé la clé; elle n'a donc pas été révoquée. Vérifiez-la dans Notification GC."
+  retrying.title: "🙀 Une clé d'API Notification a été exposée et n'est pas encore révoquée 😱"
+  retrying.result: "Notification GC n'a pas pu être joint. Le bot continue d'essayer; sans confirmation, révoquez la clé dans Notification GC."
+  refused.title: "🙀 Une clé d'API Notification a été exposée, mais n'a pas pu être révoquée 😱"
+  refused.result: "Notification GC a refusé la demande ou n'est pas configuré. Révoquez la clé dans Notification GC."
+  unreadable.title: "🙀 Une fuite de clé d'API Notification a été signalée, mais le signalement est illisible 😱"
+  unreadable.result: "Aucune clé n'a été révoquée. Vérifiez la source du signalement et révoquez la clé dans Notification GC."

@@ -21,6 +21,7 @@ from features.cloud_operations.spending.settings import get_cloud_operations_spe
 from features.incident.common.settings import get_incident_core_settings
 from features.incident.postmortem.settings import get_incident_postmortem_settings
 from features.incident.response.settings import get_incident_response_settings
+from features.notify_key_leak.settings import get_notify_api_key_leak_settings
 from features.talent.settings import get_talent_settings
 from infrastructure.audit.settings import get_audit_settings
 from infrastructure.configuration.features.aws_ops import get_aws_feature_settings
@@ -47,7 +48,6 @@ from integrations.slack.settings import SlackSettings, get_slack_settings
 from integrations.trello.settings import get_trello_settings
 from jobs.settings import SchedulerSettings, get_scheduler_settings
 from modules.atip.settings import get_atip_settings
-from modules.webhooks.patterns.aws_sns_notification.settings import get_notify_api_key_leak_settings
 from server.configuration.identity import IdentitySettings, build_service_identity, get_identity_settings
 from server.configuration.loader import TomlConfigurationFiles, load_configuration_files
 from server.configuration.server_settings import ServerSettings, get_server_settings

@@ -116,7 +116,9 @@ class SenderKind:
 
     A kind with ``suppress`` set matches and posts nothing; ``handler`` names a code
     handler a plugin registers; ``mentions`` turns email addresses in the text into
-    mentions on platforms that have them.
+    mentions on platforms that have them. A ``sensitive`` kind's payload holds a secret: only
+    its handler receives the event, no post shows payload text, and the stored envelope is
+    emptied once the item is done.
     """
 
     id: str
@@ -131,6 +133,7 @@ class SenderKind:
     handler: str | None = None
     suppress: bool = False
     mentions: bool = False
+    sensitive: bool = False
 
 
 class AuthTier(StrEnum):
@@ -201,21 +204,22 @@ class WebhookInstance:
 def resolve_kinds(
     instance: WebhookInstance, kinds: Mapping[str, SenderKind], *, max_kinds: int
 ) -> tuple[tuple[SenderKind, ...], tuple[str, ...]]:
-    """Return the instance's kinds in its declared order, and the ids it names that are unknown.
+    """Return the instance's kinds in the order they are tried, and the ids it names that are skipped.
 
-    A stored instance is untrusted content: an unknown id, a repeated id or ids past
-    ``max_kinds`` are reported, never raised (decisions/managed-content.md).
+    Sensitive kinds come first, each group in the declared order, so no order an instance
+    declares lets another kind post what a sensitive one would have kept. A stored instance is
+    untrusted content: an unknown id, a repeated id or ids past ``max_kinds`` are reported,
+    never raised (decisions/managed-content.md).
     """
-    resolved: list[SenderKind] = []
+    known = [kinds[kind_id] for kind_id in dict.fromkeys(instance.sender_kinds) if kind_id in kinds]
+    resolved = sorted(known, key=lambda kind: not kind.sensitive)[:max_kinds]
+    unplaced = {kind.id for kind in resolved}
     skipped: list[str] = []
-    seen: set[str] = set()
     for kind_id in instance.sender_kinds:
-        kind = kinds.get(kind_id)
-        if kind is None or kind_id in seen or len(resolved) >= max_kinds:
+        if kind_id in unplaced:
+            unplaced.remove(kind_id)
+        else:
             skipped.append(kind_id)
-            continue
-        seen.add(kind_id)
-        resolved.append(kind)
     return tuple(resolved), tuple(skipped)
 
 

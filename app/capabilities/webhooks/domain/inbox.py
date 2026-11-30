@@ -155,6 +155,11 @@ def with_target_done(item: InboxItem, target: str) -> InboxItem:
     return replace(item, done_targets=item.done_targets | {target})
 
 
+def emptied(item: InboxItem) -> InboxItem:
+    """The item without its envelope: a sensitive delivery that is done keeps no payload."""
+    return replace(item, envelope={})
+
+
 def finished(item: InboxItem, state: ItemState, *, error: str | None = None) -> InboxItem:
     """The item in a terminal state, out of the due index and owned by no one."""
     if state in DUE_STATES:
@@ -201,3 +206,17 @@ def consume_target(plugin: str) -> str:
 def handler_target(handler_id: str) -> str:
     """The progress key of a kind's handler."""
     return f"handler:{handler_id}"
+
+
+STEP_SEPARATOR = "#"
+
+
+def step_target(target: str, step: str) -> str:
+    """The progress key of one step of a consumer or handler."""
+    return f"{target}{STEP_SEPARATOR}{step}"
+
+
+def recorded_steps(item: InboxItem, target: str) -> frozenset[str]:
+    """The steps recorded under ``target``."""
+    prefix = step_target(target, "")
+    return frozenset(done.removeprefix(prefix) for done in item.done_targets if done.startswith(prefix))

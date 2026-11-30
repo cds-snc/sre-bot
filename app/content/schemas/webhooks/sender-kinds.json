@@ -413,6 +413,12 @@
       "title": "Mentions",
       "type": "boolean"
     },
+    "sensitive": {
+      "default": false,
+      "description": "The payload holds a secret: only the handler receives it, no wording may name a field, a fallback shows no body, and the stored payload is dropped once handled.",
+      "title": "Sensitive",
+      "type": "boolean"
+    },
     "suppress": {
       "default": false,
       "description": "Match and post nothing.",

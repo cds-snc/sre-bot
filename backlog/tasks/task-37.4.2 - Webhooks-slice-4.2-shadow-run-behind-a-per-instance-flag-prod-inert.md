@@ -4,7 +4,7 @@ title: 'Webhooks slice 4.2: shadow run behind a per-instance flag (prod, inert)'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:48:00Z'
-updated_date: '2026-11-30T17:16:00Z'
+updated_date: '2026-11-30T18:55:00Z'
 labels:
   - migration
   - webhooks
@@ -56,4 +56,6 @@ Change notice: none (inert); an internal ops note only (packet section 7.4).
 2026-11-27 (TASK-37.2.2 implementation): the router is capabilities/webhooks/entrypoints/http.py (router, get_ingress), built and tested but not included; include it through register_routes here. Each new-path delivery logs webhook_received with the instance_ref and the passthrough-hardening fingerprint (field names only), which AC #4 can aggregate.
 
 2026-11-30 hand-off from TASK-37.3 (plan v2, human-approved): the reviewed differences start from that plan's section 5; a sensitive kind's shadow result holds digests only and runs no handler.
+
+2026-11-30 hand-off from TASK-37.3.1 (plan v2 R1-R5, human-approved): the reviewed differences gain the leak kind's broader match (the gcntfy- prefix) and its not-found wording (Notify answers 200 for any lookup failure, so never 'already revoked').
 <!-- SECTION:NOTES:END -->

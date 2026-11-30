@@ -10,6 +10,7 @@ from collections.abc import Sequence
 
 from capabilities.webhooks.api import EventAction, EventContext, EventType, InboundEvent
 from contracts.languages import MultilingualText
+from contracts.operations import OperationResult
 from features.incident.core.api import translate as t
 
 CALL_ACTION_ID = "incident.response.alert_call"
@@ -42,5 +43,6 @@ class AlertTriageConsumer:
         value = _item_value(event)
         return tuple(EventAction(action_id, value, _label(key, languages)) for action_id, key in _LABEL_KEYS.items())
 
-    async def consume(self, event: InboundEvent, context: EventContext) -> None:
+    async def consume(self, event: InboundEvent, context: EventContext) -> OperationResult[None]:
         """Nothing to do on arrival: an incident starts from a person's click."""
+        return OperationResult.success()

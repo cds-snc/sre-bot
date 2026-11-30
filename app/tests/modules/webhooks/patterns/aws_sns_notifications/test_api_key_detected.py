@@ -3,8 +3,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from contracts.configuration import HostInfo, install_host_info
+from features.notify_key_leak.settings import NotifyApiKeyLeakSettings
 from modules.webhooks.patterns.aws_sns_notification import api_key_detected
-from modules.webhooks.patterns.aws_sns_notification.settings import NotifyApiKeyLeakSettings
 
 
 def _use_settings(monkeypatch, channel_id="C0123456789", oncall_group_id="S0123456789"):

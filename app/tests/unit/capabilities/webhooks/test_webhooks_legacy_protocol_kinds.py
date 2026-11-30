@@ -14,6 +14,7 @@ from capabilities.webhooks.domain.extensions import EventContext
 from capabilities.webhooks.domain.inbox import ItemState
 from capabilities.webhooks.domain.messages import ChannelMessage, PassthroughMessage
 from capabilities.webhooks.service import IngestOutcome
+from contracts.operations import OperationResult
 from tests.unit.capabilities.webhooks.conftest import kind_document, payload
 from tests.unit.capabilities.webhooks.processor_fakes import World, delivery, instance, world
 
@@ -57,8 +58,9 @@ class _Handler:
     def __init__(self) -> None:
         self.events: list[InboundEvent] = []
 
-    async def handle(self, event: InboundEvent, context: EventContext) -> None:
+    async def handle(self, event: InboundEvent, context: EventContext) -> OperationResult[None]:
         self.events.append(event)
+        return OperationResult.success()
 
 
 @pytest.mark.parametrize(("protocol", "calls"), [("legacy_slack_json", 0), ("aws_sns", 1)])

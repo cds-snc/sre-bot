@@ -70,6 +70,7 @@ from contracts.workplace import WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.adapters.slack import SlackIncidentTranscriptReader
 from features.incident.scribe import service as incident_scribe_service
+from features.notify_key_leak.settings import get_notify_api_key_leak_settings
 from infrastructure.configuration.features.sre_ops import get_sre_ops_settings
 from infrastructure.records.in_memory import InMemoryRecordStore
 from infrastructure.security import get_limiter
@@ -82,7 +83,6 @@ from integrations.slack.formatter import SlackBlockKitFormatter
 from integrations.slack.provider import SlackPlatformProvider
 from integrations.slack.settings import SlackSettings
 from modules.sre.platforms import slack as sre_slack
-from modules.webhooks.patterns.aws_sns_notification.settings import get_notify_api_key_leak_settings
 from packages.aws_platform.adapters import dynamodb as dynamodb_adapter
 from packages.rant.adapters.slack import SlackUserIdentityLookup
 from packages.rant.platforms import slack as rant_slack

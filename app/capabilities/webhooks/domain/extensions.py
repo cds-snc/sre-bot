@@ -3,6 +3,10 @@
 Consumers by event type and handlers by id, collected once at startup. The contracts are
 platform-neutral: a consumer offers actions as wording and ids, each platform's poster
 renders them, and a click lands on the consumer's own platform entrypoint.
+
+Both report an ``OperationResult`` (decisions/operation-result.md): a transient error is retried
+with its ``retry_after``, any other failure dead-letters the item, and an exception is a bug,
+retried to the attempt cap.
 """
 
 from collections.abc import Sequence
@@ -11,6 +15,7 @@ from typing import Protocol, runtime_checkable
 
 from capabilities.webhooks.domain.events import EventType, InboundEvent
 from contracts.languages import MultilingualText
+from contracts.operations import OperationResult
 from contracts.services import ServiceScopeOpener
 
 
@@ -32,16 +37,40 @@ class EventAction:
             raise ValueError("an action needs an id and a value")
 
 
+class StepLog(Protocol):
+    """The finished steps of one consumer or handler, kept on the inbox item."""
+
+    @property
+    def steps(self) -> frozenset[str]:
+        """The steps recorded by this and earlier attempts."""
+        ...
+
+    async def record(self, name: str) -> bool:
+        """Record ``name``; False when it was not written, so the attempt starts no effect that depends on it."""
+        ...
+
+
 @dataclass(frozen=True)
 class EventContext:
-    """What a consumer or handler gets beside the event: the inbox item and a scope opener.
+    """What a consumer or handler gets beside the event: the inbox item, a scope opener and its steps.
 
-    The event itself carries the delivery id (``id``) and the instance (``source``);
-    effects are keyed on the delivery id, so a redelivery never acts twice.
+    The event itself carries the delivery id (``id``) and the instance (``source``). Code with
+    several effects records each one as it is confirmed, so a retry, a takeover or a replay
+    of the item repeats none of them (decisions/reliability.md).
     """
 
     item_id: str
     service_scopes: ServiceScopeOpener
+    step_log: StepLog
+
+    @property
+    def steps(self) -> frozenset[str]:
+        """The steps already recorded on the item for this consumer or handler."""
+        return self.step_log.steps
+
+    async def record_step(self, name: str) -> bool:
+        """Record a confirmed step; False when the item was lost or the write failed."""
+        return await self.step_log.record(name)
 
 
 @runtime_checkable
@@ -57,8 +86,8 @@ class EventConsumer(Protocol):
         """Return the actions to offer on ``event``, worded in ``languages``; called only where triage applies."""
         ...
 
-    async def consume(self, event: InboundEvent, context: EventContext) -> None:
-        """Act on ``event``; opens its own scope from ``context.service_scopes``."""
+    async def consume(self, event: InboundEvent, context: EventContext) -> OperationResult[None]:
+        """Act on ``event`` and report it; opens its own scope from ``context.service_scopes``."""
         ...
 
 
@@ -71,6 +100,6 @@ class EventHandler(Protocol):
         """The dotted id sender kinds name."""
         ...
 
-    async def handle(self, event: InboundEvent, context: EventContext) -> None:
-        """Act on ``event``; keyed on its delivery id so a redelivery cannot act twice."""
+    async def handle(self, event: InboundEvent, context: EventContext) -> OperationResult[None]:
+        """Act on ``event`` and report it; runs from the inbox item, so a redelivery cannot act twice."""
         ...

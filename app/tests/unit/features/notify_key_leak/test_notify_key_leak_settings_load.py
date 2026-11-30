@@ -1,9 +1,10 @@
-"""Unit tests for the [notify_api_key_leak] slice beside the API-key-leak handler."""
+"""Unit tests for the [notify_api_key_leak] slice in the Notify key-leak feature."""
 
 import pytest
 
+from capabilities.webhooks.settings import WebhooksSettings
 from contracts.configuration import ConfigurationError, install_configuration_files
-from modules.webhooks.patterns.aws_sns_notification.settings import (
+from features.notify_key_leak.settings import (
     NotifyApiKeyLeakSettings,
     get_notify_api_key_leak_settings,
 )
@@ -42,7 +43,7 @@ def test_environment_variable_overrides_the_file(monkeypatch: pytest.MonkeyPatch
 
 
 def test_unknown_key_is_forbidden() -> None:
-    """The table holds channel_id and oncall_group_id only."""
+    """An unknown key in the table is refused."""
     with pytest.raises(ConfigurationError, match="not_a_key"):
         NotifyApiKeyLeakSettings(not_a_key="x")  # type: ignore[call-arg]
 
@@ -50,3 +51,23 @@ def test_unknown_key_is_forbidden() -> None:
 def test_provider_returns_singleton() -> None:
     """The provider caches the slice for the process."""
     assert get_notify_api_key_leak_settings() is get_notify_api_key_leak_settings()
+
+
+def test_the_bounds_have_defaults() -> None:
+    """The base file and the slice agree on every bound's default."""
+    install_configuration_files(load_configuration_files("local"))
+
+    settings = NotifyApiKeyLeakSettings()
+
+    assert (settings.revoke_timeout_seconds, settings.connect_retries) == (2.0, 0)
+    assert (settings.post_timeout_seconds, settings.max_value_chars) == (2, 200)
+
+
+@pytest.mark.parametrize("environment", ["local", "ci", "production"])
+def test_one_revocation_and_one_post_fit_the_inbox_deadline(environment: str) -> None:
+    """The handler runs inside [webhooks] inline_processing_deadline_seconds: a bound past it is always cancelled."""
+    install_configuration_files(load_configuration_files(environment))
+
+    settings = NotifyApiKeyLeakSettings()
+
+    assert settings.revoke_timeout_seconds + settings.post_timeout_seconds < WebhooksSettings().inline_processing_deadline_seconds

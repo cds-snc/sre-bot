@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-15 19:39
-updated_date: '2026-11-17T22:35:00Z'
+updated_date: '2026-11-30T18:56:00Z'
 labels:
   - infrastructure
   - observability
@@ -56,6 +56,8 @@ Scope (terraform only, after TASK-28.2 makes every line JSON):
 2026-11-03 (from TASK-28.2's approved plan): after 28.2, uvicorn access lines are JSON at INFO whatever the status, so the free-text error filter no longer counts a 5xx response (it did through uvicorn's 'Internal Server Error' text); add a 5xx metric on $.logger = "uvicorn.access" (the status is in the rendered message, not a field: a numeric status field may need a small change in the pipeline). The skip clause HTTP/1.[01]. [1-4][0-9][0-9] in terraform/local.tf becomes dead. Use real post-28.2 lines as test-metric-filter samples. Non-JSON import-time console lines remain until TASK-168.
 
 2026-11-03 (from TASK-28.4's approved plan): no terraform metric filter or saved query keys on a startup event, so 28.4's demotions change no metric. Hazard while the filters stay free-text: the error pattern in terraform/local.tf skips only level warning|info, so a DEBUG line containing error or exception would count when [logging] level is DEBUG; matching on $.level fields removes it.
+
+2026-11-30 hand-off from TASK-37.3.1 (plan v2 R1-R5, human-approved): candidate field filter: { $.event = "webhook_dead_lettered" } (ERROR since TASK-37.3.1).
 <!-- SECTION:NOTES:END -->
 
 ## Comments

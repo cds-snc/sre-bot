@@ -21,6 +21,7 @@ from capabilities.webhooks.api import EventAction, EventConsumer, EventContext, 
 from capabilities.webhooks.schemas import sender_kinds_content_kind
 from capabilities.webhooks.service import WebhookExtensionError, WebhookExtensions
 from contracts.content import ContentCatalogue
+from contracts.operations import OperationResult
 from contracts.plugins.hookspecs import FeatureLifecycleSpecs
 from contracts.plugins.namespace import PLUGIN_NAMESPACE, hookimpl
 from infrastructure.content.in_memory import InMemoryContentCatalogue
@@ -39,16 +40,17 @@ class _Consumer:
     def actions(self, event: InboundEvent, languages: Sequence[str]) -> tuple[EventAction, ...]:
         return ()
 
-    async def consume(self, event: InboundEvent, context: EventContext) -> None:
+    async def consume(self, event: InboundEvent, context: EventContext) -> OperationResult[None]:
         self.events.append(event)
+        return OperationResult.success()
 
 
 class _Handler:
     def __init__(self, handler_id: str) -> None:
         self.handler_id = handler_id
 
-    async def handle(self, event: InboundEvent, context: EventContext) -> None:
-        return None
+    async def handle(self, event: InboundEvent, context: EventContext) -> OperationResult[None]:
+        return OperationResult.success()
 
 
 def _feature(name: str, *, consumers: Sequence[object] = (), handlers: Sequence[object] = ()) -> ModuleType:

@@ -4,7 +4,7 @@ title: 'Webhooks slice 7: inbox on QueueService'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-11-30T17:16:00Z'
+updated_date: '2026-11-30T18:56:00Z'
 labels:
   - migration
   - webhooks
@@ -51,4 +51,6 @@ Change notice: none expected (no caller-visible change); confirm at planning.
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-30 hand-off from TASK-37.3 plan D13 (human-approved): the sensitive-kind rule (no body in the fallback, no consumers, envelope emptied once done) carries onto the queue.
+
+2026-11-30 hand-off from TASK-37.3.1 (plan v2 R1-R5, human-approved): handler and consumer results (OperationResult) and the steps recorded on the item carry onto the queue.
 <!-- SECTION:NOTES:END -->
