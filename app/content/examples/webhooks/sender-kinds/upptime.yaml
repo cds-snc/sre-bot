@@ -18,16 +18,22 @@ match:
         - {path: "$.text", op: contains, value: "DOWN"}
         - {path: "$.text", op: contains, value: "back up"}
         - {path: "$.text", op: contains, value: "Back up"}
+        - {path: "$.text", op: contains, value: "Back Up"}
+        - {path: "$.text", op: contains, value: "BACK UP"}
         - {path: "$.text", op: contains, value: "degraded performance"}
         - {path: "$.text", op: contains, value: "Degraded performance"}
+        - {path: "$.text", op: contains, value: "Degraded Performance"}
+        - {path: "$.text", op: contains, value: "DEGRADED PERFORMANCE"}
         - {path: "$.text", op: contains, value: "performance has improved"}
         - {path: "$.text", op: contains, value: "Performance has improved"}
+        - {path: "$.text", op: contains, value: "Performance Has Improved"}
+        - {path: "$.text", op: contains, value: "PERFORMANCE HAS IMPROVED"}
 fields:
   text: {path: "$.text", required: true}
 templates:
   title:
-    en-US: '{% if fields.text contains "🟥" or fields.text contains ":large_red_square:" or fields.text contains "down" or fields.text contains "Down" or fields.text contains "DOWN" %}🚨 Service Down Alert{% elsif fields.text contains "🟩" or fields.text contains ":large_green_square:" or fields.text contains "ack up" or fields.text contains "erformance has improved" %}✅ Service Recovered{% else %}⚠️ Service Degraded{% endif %}'
-    fr-FR: '{% if fields.text contains "🟥" or fields.text contains ":large_red_square:" or fields.text contains "down" or fields.text contains "Down" or fields.text contains "DOWN" %}🚨 Service en panne{% elsif fields.text contains "🟩" or fields.text contains ":large_green_square:" or fields.text contains "ack up" or fields.text contains "erformance has improved" %}✅ Service rétabli{% else %}⚠️ Service dégradé{% endif %}'
+    en-US: '{% if fields.text contains "🟥" or fields.text contains ":large_red_square:" or fields.text contains "down" or fields.text contains "Down" or fields.text contains "DOWN" %}🚨 Service Down Alert{% elsif fields.text contains "🟩" or fields.text contains ":large_green_square:" or fields.text contains "ack up" or fields.text contains "ack Up" or fields.text contains "ACK UP" or fields.text contains "erformance has improved" or fields.text contains "erformance Has Improved" or fields.text contains "ERFORMANCE HAS IMPROVED" %}✅ Service Recovered{% else %}⚠️ Service Degraded{% endif %}'
+    fr-FR: '{% if fields.text contains "🟥" or fields.text contains ":large_red_square:" or fields.text contains "down" or fields.text contains "Down" or fields.text contains "DOWN" %}🚨 Service en panne{% elsif fields.text contains "🟩" or fields.text contains ":large_green_square:" or fields.text contains "ack up" or fields.text contains "ack Up" or fields.text contains "ACK UP" or fields.text contains "erformance has improved" or fields.text contains "erformance Has Improved" or fields.text contains "ERFORMANCE HAS IMPROVED" %}✅ Service rétabli{% else %}⚠️ Service dégradé{% endif %}'
   summary: {en-US: "", fr-FR: ""}
   details: "{{ fields.text | truncate: 2900 }}"
 alert:

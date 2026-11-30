@@ -1,4 +1,4 @@
-"""Hostile payload text in every shipped kind: Slack control sequences render inert, oversized text still posts.
+"""Hostile payload text in every shipped kind: Slack control sequences render inert, oversized text is cut and still posts.
 
 Every string in the kind's own sample delivery gets the attack text appended, and the post is
 built by the real Slack poster; the raw sequences must not appear in what Slack receives.
@@ -53,7 +53,13 @@ def _inflated(value: Any, filler: str) -> Any:
     "filler", ["a" * 20_000, "é" * 20_000, "🟥" * 20_000, ":" * 20_000], ids=["ascii", "accents", "emoji", "colons"]
 )
 @pytest.mark.parametrize("kind", sorted(SAMPLES))
-def test_oversized_text_is_cut_and_still_rendered(kind: str, filler: str) -> None:
+async def test_oversized_text_is_cut_and_still_rendered(kind: str, filler: str) -> None:
     result = interpret(kinds(kind), _inflated(SAMPLES[kind], filler), delivery(), languages=LANGUAGES, limits=limits())
 
     assert isinstance(result, Matched), result
+    event_data, bounds = result.event.data, limits()
+    assert all(len(text) <= bounds.max_title_chars for _, text in event_data.title.parts)
+    assert len(event_data.details or "") <= bounds.max_render_chars
+    text = await posted(channel_message(result.event))
+    assert filler[:50] in text
+    assert filler[: bounds.max_render_chars + 1] not in text

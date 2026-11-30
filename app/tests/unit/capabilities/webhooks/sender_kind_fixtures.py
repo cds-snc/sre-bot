@@ -1,8 +1,8 @@
 """The deliveries each shipped sender kind is tested with, and loaders for the shipped content.
 
-``CASES`` are SNS deliveries as the aws_sns protocol decodes them, with the facts the
-TASK-36.2 pins list for the same message (decisions/migration.md step 2: layout the bot builds
-is compared by identifying facts). ``UPPTIME`` are legacy_slack_json bodies.
+``CASES`` are SNS deliveries as the aws_sns protocol decodes them, with the identifying facts
+the legacy post shows for the same message: layout the bot builds is compared by those facts,
+not block by block. ``UPPTIME`` are legacy_slack_json bodies and the header each one gets.
 """
 
 import json
@@ -165,6 +165,13 @@ UPPTIME = (
     ("🟥 **shop** is down", "Service Down Alert"),
     (":large_green_square: shop is back up", "Service Recovered"),
     ("🟨 shop has Degraded performance", "Service Degraded"),
+    ("🟩 SHOP IS BACK UP", "Service Recovered"),
+    ("🟨 Shop Is Back Up", "Service Recovered"),
+    ("🟨 SHOP IS BACK UP", "Service Recovered"),
+    ("🟨 Shop Performance Has Improved", "Service Recovered"),
+    ("🟨 SHOP PERFORMANCE HAS IMPROVED", "Service Recovered"),
+    ("🟨 Shop Has Degraded Performance", "Service Degraded"),
+    ("🟨 SHOP EXPERIENCING DEGRADED PERFORMANCE", "Service Degraded"),
 )
 SUPPRESSED = sns({"previousBudgetLimit": "100", "currentBudgetLimit": "120"})
 
