@@ -215,7 +215,7 @@ def test_webhook_route_sns_notification_on_an_alert_webhook_carries_the_incident
     )
 
     [post] = webhook_surface.webhook_posts
-    assert post["attachments"][-1]["callback_id"] == "handle_incident_action_buttons"
+    assert post["attachments"][-1]["callback_id"] == "incident.response.alert_buttons"
     assert [action["name"] for action in post["attachments"][-1]["actions"]] == ["call-incident", "ignore-incident"]
 
 

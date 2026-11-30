@@ -3,10 +3,10 @@ id: TASK-145.7.10.1
 title: >-
   Delete the legacy declare, app/models/incidents.py and the rollback guard
   after the cutover bakes
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-26T19:33:00Z'
-updated_date: '2026-11-30T14:58:00Z'
+updated_date: '2026-11-30T19:25:00Z'
 labels:
   - incident
   - features
@@ -28,7 +28,7 @@ Layer B of the declare cutover (TASK-145.7.10 OQ1/OQ2, approved 2026-11-26): del
 - [x] #2 app/models/incidents.py (Incident and IncidentPayload) and the L5r rollback guard features/incident/core/adapters/legacy_rollback.py are deleted with every TODO(TASK-145.7.10) site and their tests: tests/unit/models/test_models_incident_legacy_attribute_load.py, tests/factories/legacy_rollback.py, tests/unit/features/incident/core/test_incident_core_legacy_rollback_{view,write,round_trip}.py, tests/unit/modules/incident/test_incident_db_operations_update_field_marker.py
 - [x] #3 Dev add-incident and load-incidents (modules/dev/incident.py, their registrations in modules/dev/platforms/slack.py) and incident_folder create_missing_incidents and add_new_incident_to_list are deleted with their tests; the PR body names the kind (d) change
 - [x] #4 The app/pyproject.toml import-linter ignore for modules.incident.on_call, the legacy declare locale keys in app/locales/incident.*.yml (the files if nothing else reads them) and the legacy declare tests in tests/modules/incident are deleted; rg -n 'models\.incidents|legacy_rollback|TODO\(TASK-145\.7\.10\)' app returns nothing, including tests/modules/incident and tests/integration/legacy_surface
-- [ ] #5 The exit criterion is recorded in the notes before merge (deploy date of layer A, the post-deploy check, no revert, a declare on the new path)
+- [x] #5 The exit criterion is recorded in the notes before merge (deploy date of layer A, the post-deploy check, no revert, a declare on the new path)
 - [x] #6 ruff, mypy (no new errors in touched files), lint-imports, make check-package-shape, make check-test-seams and pytest tests --ignore=tests/smoke pass
 <!-- AC:END -->
 
@@ -52,6 +52,8 @@ Approved 2026-11-26 with TASK-145.7.10's plan (OQ1, OQ2): steps S11-S15 there, d
 - Order coupling seen in a targeted run only: tests/modules/webhooks/ run before tests/integration/legacy_surface/test_webhook_route_payload_surface.py fails 4 payload pins (blocks == []); they touch nothing this layer changes and pass alone and in the full suite's order. Reported, not fixed (Lane B's area).
 - Gates: ruff check . clean; format clean; check-import-contracts 15 kept 0 broken; settings-key-ownership OK; package-shape OK (2 baselined); test-seams OK (47 strict / 7 legacy); mypy . Found 32 errors in 10 files (the session baseline less the deleted modules/incident/incident.py error; none in touched files); pytest tests --ignore=tests/smoke 8116 passed (the legacy tests removed here account for the drop from 8369).
 - Exit criterion (AC #5) open: 18.L9b deployed 7 days, the post-deploy check recorded on TASK-145.7.10, no revert, one declare on the new path. The PR stays open until then.
+
+2026-11-30, exit criterion (AC #5), recorded after the merge: 18.L9b (#1900) deployed 2026-11-30 14:34 UTC; its post-deploy check was confirmed by the human on 2026-11-30; no revert; one declare made on the new path, tested by the human on 2026-11-30; the 7 days were waived by the human (#1901 merged 2026-11-30 19:01 UTC, df36c1d7).
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -73,3 +75,9 @@ created: 2026-11-30T14:58:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Legacy declare, app/models/incidents.py and the rollback guard deleted (#1901). Exit criterion met with the 7 days waived by the human and one declare confirmed on the new path.
+<!-- SECTION:FINAL_SUMMARY:END -->

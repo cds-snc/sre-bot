@@ -120,7 +120,7 @@ Slack (`entrypoints/slack_declare.py`, views in `slack_declare_views.py`):
   submission's trigger; a refused record or a missing channel is told to the declarer in a direct
   message; a failed later step posts a warning in the incident channel.
 - The alert buttons (`incident.response.alert_buttons`, legacy alias
-  `handle_incident_action_buttons`, which the webhook producer posts): `call-incident` opens the
+  `handle_incident_action_buttons` for alerts posted before it): `call-incident` opens the
   form named after the alert with its channel and message, which become the source alert;
   `ignore-incident` claims the message (`incident:alert_ignore:<channel>:<ts>`), counts one
   acknowledgement on the first press (`AlertAcknowledgements`, `adapters/alert_acknowledgements.py`

@@ -1,7 +1,8 @@
 """Pinning tests for the incident declare surface.
 
-Covers ``/incident``, the form's locale button, its submission and the
-``handle_incident_action_buttons`` alert buttons. Each test dispatches a Slack
+Covers ``/incident``, the form's locale button, its submission and the alert buttons,
+pressed under both ids posted messages carry (``incident.response.alert_buttons`` and
+its legacy alias ``handle_incident_action_buttons``). Each test dispatches a Slack
 request through ``slack_bolt.App.dispatch``, and the provider routes it to the
 rebuilt ``incident.response`` plugin (the declare cutover). Assertions are on what
 Slack and the external edges observe: the HTTP ack, the Web API calls recorded on
@@ -57,6 +58,9 @@ from tests.factories.incident import GOOGLE_TENANT, SLACK_TENANT, incident_scope
 from .conftest import TRIGGER_ID, USER_ID, IncidentSurface
 
 pytestmark = pytest.mark.integration
+
+LEGACY_ALERT_BUTTONS_ID = "handle_incident_action_buttons"
+POSTED_ALERT_BUTTONS_IDS = ["incident.response.alert_buttons", LEGACY_ALERT_BUTTONS_ID]
 
 ALERT_CHANNEL_ID = "C0ALERTS"
 ALERT_MESSAGE_TS = "1700000000.000100"
@@ -200,10 +204,12 @@ def _declare_submission(name: str, *, private_metadata: str = "", locale: str = 
     }
 
 
-def _alert_button_press(name: str, value: str, original_message: dict[str, Any] | None = None) -> dict[str, Any]:
+def _alert_button_press(
+    name: str, value: str, original_message: dict[str, Any] | None = None, *, callback_id: str = LEGACY_ALERT_BUTTONS_ID
+) -> dict[str, Any]:
     return {
         "type": "interactive_message",
-        "callback_id": "handle_incident_action_buttons",
+        "callback_id": callback_id,
         "actions": [{"name": name, "type": "button", "value": value}],
         "channel": {"id": ALERT_CHANNEL_ID},
         "message_ts": ALERT_MESSAGE_TS,
@@ -480,12 +486,15 @@ def test_declare_submission_rejects_an_invalid_name_without_creating_anything(
     assert declare_surface.incident() is None
 
 
-# handle_incident_action_buttons
+# The alert buttons, under each posted callback id
 
 
-def test_call_incident_button_opens_the_declare_form_prefilled_from_the_alert(declare_surface: DeclareSurface) -> None:
+@pytest.mark.parametrize("callback_id", POSTED_ALERT_BUTTONS_IDS)
+def test_call_incident_button_opens_the_declare_form_prefilled_from_the_alert(
+    declare_surface: DeclareSurface, callback_id: str
+) -> None:
     """The call-incident button opens the declare form named after the alert and carrying the alert's location."""
-    response = declare_surface.interaction(_alert_button_press("call-incident", "Disk full on prod"))
+    response = declare_surface.interaction(_alert_button_press("call-incident", "Disk full on prod", callback_id=callback_id))
 
     assert (response.status, response.body) == (200, "")
     client = declare_surface.client
@@ -501,7 +510,10 @@ def test_call_incident_button_opens_the_declare_form_prefilled_from_the_alert(de
     assert declare_surface.sentinel_event_names() == ["call_incident_button_pressed"]
 
 
-def test_ignore_incident_button_acknowledges_the_webhook_and_replaces_the_buttons(declare_surface: DeclareSurface) -> None:
+@pytest.mark.parametrize("callback_id", POSTED_ALERT_BUTTONS_IDS)
+def test_ignore_incident_button_acknowledges_the_webhook_and_replaces_the_buttons(
+    declare_surface: DeclareSurface, callback_id: str
+) -> None:
     """The ignore button counts an acknowledgement and rewrites the alert without its buttons.
 
     Read-only attachment keys Slack echoes back are dropped, the bilingual
@@ -515,11 +527,13 @@ def test_ignore_incident_button_acknowledges_the_webhook_and_replaces_the_button
         "blocks": [{"type": "rich_text", "elements": []}],
         "attachments": [
             {"id": 1, "from_url": "https://slack.test/x", "color": "danger", "text": "Disk full on prod"},
-            {"id": 2, "callback_id": "handle_incident_action_buttons", "actions": [{"name": "call-incident"}]},
+            {"id": 2, "callback_id": callback_id, "actions": [{"name": "call-incident"}]},
         ],
     }
 
-    response = declare_surface.interaction(_alert_button_press("ignore-incident", "hook-123", original_message))
+    response = declare_surface.interaction(
+        _alert_button_press("ignore-incident", "hook-123", original_message, callback_id=callback_id)
+    )
 
     assert (response.status, response.body) == (200, "")
     assert declare_surface.acknowledged_count("hook-123") == 1
@@ -537,7 +551,7 @@ def test_ignore_incident_button_acknowledges_the_webhook_and_replaces_the_button
 def test_ignore_incident_button_keeps_blocks_that_are_not_rich_text(declare_surface: DeclareSurface) -> None:
     """Only rich_text blocks are cleared; an alert with section blocks keeps them in the update."""
     blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": "Disk full on prod"}}]
-    original_message = {"text": "", "blocks": blocks, "attachments": [{"callback_id": "handle_incident_action_buttons"}]}
+    original_message = {"text": "", "blocks": blocks, "attachments": [{"callback_id": LEGACY_ALERT_BUTTONS_ID}]}
 
     declare_surface.interaction(_alert_button_press("ignore-incident", "hook-123", original_message))
 
