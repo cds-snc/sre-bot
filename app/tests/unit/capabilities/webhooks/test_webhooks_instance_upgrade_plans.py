@@ -111,6 +111,13 @@ def test_a_record_at_the_marker_or_above_is_left_alone(version: object) -> None:
         pytest.param({"instance_ref": "ref-0"}, "instance_ref", id="reference-without-a-marker"),
         pytest.param({"record_version": "one"}, "record_version", id="marker-not-a-number"),
         pytest.param({"record_version": True}, "record_version", id="marker-a-boolean"),
+        pytest.param({"record_version": Decimal("1.5")}, "record_version", id="marker-a-fraction"),
+        pytest.param({"record_version": Decimal("NaN")}, "record_version", id="marker-not-a-value"),
+        pytest.param({"record_version": Decimal("Infinity")}, "record_version", id="marker-infinite"),
+        pytest.param({"record_version": 0}, "record_version", id="marker-below-the-first-version"),
+        pytest.param({"id": None}, "id", id="no-key"),
+        pytest.param({"id": "  "}, "id", id="blank-key"),
+        pytest.param({"id": 7}, "id", id="key-not-text"),
     ],
 )
 def test_a_record_the_upgrade_cannot_map_is_named_by_field_and_creation_time(overrides: dict[str, Any], field: str) -> None:
@@ -118,6 +125,24 @@ def test_a_record_the_upgrade_cannot_map_is_named_by_field_and_creation_time(ove
 
     assert plan == UnreadableInstance(created_at="2026-01-02 03:04:05", field=field)
     assert "url-token-1" not in repr(plan)
+
+
+@pytest.mark.parametrize(
+    ("created_at", "reported"),
+    [
+        pytest.param("2026-01-02 03:04:05.678901", "2026-01-02 03:04:05.678901", id="as-the-legacy-create-writes-it"),
+        pytest.param("C-LEGACY", "unknown", id="a-channel"),
+        pytest.param("url-token-1", "unknown", id="the-url-token"),
+        pytest.param("2026-01-02 url-token-1", "unknown", id="a-date-with-trailing-text"),
+        pytest.param(1760000000, "unknown", id="not-text"),
+        pytest.param(None, "unknown", id="missing"),
+    ],
+)
+def test_only_a_timestamp_names_an_unreadable_record(created_at: object, reported: str) -> None:
+    """The creation time reaches a log, so any other stored text is withheld."""
+    plan = plan_instance_upgrade(legacy(created_at=created_at, channel=None), TENANT, new_ref=lambda: "ref-1")
+
+    assert plan == UnreadableInstance(created_at=reported, field="channel")
 
 
 def test_an_upgraded_record_is_not_provisioned_until_it_has_a_protocol() -> None:

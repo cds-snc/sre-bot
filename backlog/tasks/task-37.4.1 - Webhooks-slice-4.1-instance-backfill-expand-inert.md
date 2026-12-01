@@ -4,7 +4,7 @@ title: 'Webhooks slice 4.1: instance backfill (expand, inert)'
 status: Done
 assignee: []
 created_date: '2026-11-25T20:48:00Z'
-updated_date: '2026-12-01T15:57:00Z'
+updated_date: '2026-12-01T16:12:00Z'
 labels:
   - migration
   - webhooks
@@ -144,6 +144,8 @@ Scope now (this task): shape step only, ~180 production LOC, 6 files. Steps 1-3 
 Open for the plan: list the upptime kind on every instance with SimpleTextPayload traffic (proposed; changes AC #2); the protocol of the 50 active instances with no matched traffic (an infrequent SNS sender must not be assumed Slack-shaped); how the workflow reads per-instance evidence without storing ids; created_at for the name pairs. The per-instance inventory, without ids, URLs, addresses, accounts, users or channels, is kept outside the repository.
 
 2026-12-01 implemented (plan v2, human-approved): domain/instance_upgrade.py (pure plan) and entrypoints/instance_upgrade_job.py (runner, one report per run), registered by plugin.py only when [webhooks] upgrade_mode is dry_run or apply; ships off. Owner optional on the model and reader. Unreadable records are named by creation time, not by a digest (security.md). Finding: a record without an active flag is inactive on the legacy route but active to the new reader, so the job refuses it. The tenant written is the one TenantVerifier confirms. Verified: full pytest 8955 passed; full mypy 32 errors in 10 files, all pre-existing in untouched files; ruff clean; ten make checks ok; the TASK-36.2 and TASK-36.1.4 pins pass with assertions unchanged, and test_webhook_upgraded_record_surface.py runs the legacy route and toggle over upgraded records. No human check is open here; the production runs are TASK-37.4.1.1.
+
+2026-12-01 review (Copilot, #1922): created_at reaches the report only when it parses as a timestamp; a record_version that is not a whole number at or above 1 is unreadable; a record without a usable key is reported, not raised; docstring reworded. Tests added for each.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

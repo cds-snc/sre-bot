@@ -62,7 +62,10 @@ class InstanceUpgradeReport:
 
 
 class InstanceUpgradeRunner:
-    """Upgrades the webhooks table's records below the marker; ``run`` raises for no store or vendor failure."""
+    """Upgrades the webhooks table's records below the marker.
+
+    ``run`` never raises for a store or tenant-check failure: it returns the failure in the report.
+    """
 
     def __init__(self, records: RecordStore, table: RecordTable, verifier: TenantVerifier, max_items: int) -> None:
         self._records = records

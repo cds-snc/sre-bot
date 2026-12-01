@@ -10,6 +10,7 @@ never guessed. TODO(TASK-37.6.2): delete with the upgrade job.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -51,14 +52,11 @@ def plan_instance_upgrade(
 ) -> InstanceUpgrade | UnreadableInstance | None:
     """Return the update for a legacy record, None when it is already at the marker."""
     version = item.get("record_version")
-    if isinstance(version, int | Decimal) and not isinstance(version, bool):
-        if version >= RECORD_VERSION:
-            return None
-    elif version is not None:
-        return _unreadable(item, "record_version")
+    if version is not None:
+        return None if _at_marker(version) else _unreadable(item, "record_version")
     if item.get("instance_ref") is not None:
         return _unreadable(item, "instance_ref")
-    for name in ("channel", "name"):
+    for name in ("id", "channel", "name"):
         value = item.get(name)
         if not isinstance(value, str) or not value.strip():
             return _unreadable(item, name)
@@ -86,6 +84,24 @@ def plan_instance_upgrade(
     )
 
 
+def _at_marker(version: object) -> bool:
+    """Whether ``version`` is a whole number at or above the marker."""
+    if isinstance(version, bool) or not isinstance(version, int | Decimal):
+        return False
+    if isinstance(version, Decimal) and (not version.is_finite() or version != version.to_integral_value()):
+        return False
+    return version >= RECORD_VERSION
+
+
 def _unreadable(item: Mapping[str, Any], field: str) -> UnreadableInstance:
-    created_at = item.get("created_at")
-    return UnreadableInstance(created_at=created_at if isinstance(created_at, str) else "unknown", field=field)
+    return UnreadableInstance(created_at=_creation_time(item.get("created_at")), field=field)
+
+
+def _creation_time(value: object) -> str:
+    """The stored creation time, or "unknown": it is logged, so any other stored text is withheld."""
+    if not isinstance(value, str):
+        return "unknown"
+    try:
+        return str(datetime.fromisoformat(value))
+    except ValueError:
+        return "unknown"

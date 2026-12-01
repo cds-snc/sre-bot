@@ -41,7 +41,7 @@ class _Records(InMemoryRecordStore):
         self.updates = 0
         self.before_update: Callable[[dict[str, Any]], None] | None = None
         self.update_failure: OperationResult | None = None
-        self.read_failure: OperationResult | None = None
+        self.read_result: OperationResult | None = None
 
     def update(
         self,
@@ -59,8 +59,8 @@ class _Records(InMemoryRecordStore):
         return super().update(table, key, changes, expected=expected)
 
     def read_all(self, table: RecordTable, *, max_items: int) -> OperationResult:
-        if self.read_failure is not None:
-            return self.read_failure
+        if self.read_result is not None:
+            return self.read_result
         return super().read_all(table, max_items=max_items)
 
 
@@ -171,9 +171,28 @@ def test_a_table_past_the_cap_fails_the_run_and_names_the_cap() -> None:
 
 def test_a_failed_read_fails_the_run() -> None:
     records = _seeded(_item(1))
-    records.read_failure = OperationResult.transient_error("store down", "THROTTLED")
+    records.read_result = OperationResult.transient_error("store down", "THROTTLED")
 
     assert _runner(records).run(apply=True).failures == ("read_failed",)
+
+
+def test_a_record_without_a_key_is_reported_and_blocks_the_run() -> None:
+    records = _seeded()
+    records.read_result = OperationResult.success(data=[_item(1), _item(2, id=None)])
+
+    report = _runner(records).run(apply=True)
+
+    assert (report.failures, report.unreadable) == (("unreadable_records",), (("2026-01-02 00:00:00", "id"),))
+    assert records.updates == 0
+
+
+def test_the_report_withholds_an_identifier_stored_as_the_creation_time() -> None:
+    with structlog.testing.capture_logs() as logs:
+        _runner(_seeded(_item(1, created_at="C-CHANNEL-1", name=None))).run(apply=True)
+
+    (report,) = [entry for entry in logs if entry["event"] == "webhook_instance_upgrade_report"]
+    assert report["unreadable"] == (("unknown", "name"),)
+    assert not any(secret in repr(logs) for secret in SECRETS)
 
 
 def test_an_empty_table_has_nothing_to_do() -> None:
