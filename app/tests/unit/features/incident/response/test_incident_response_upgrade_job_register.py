@@ -37,7 +37,7 @@ class _Registration:
 
 
 class _RecordingRegistry:
-    """A BackgroundJobRegistry that keeps each interval registration and rejects daily ones."""
+    """A BackgroundJobRegistry that keeps each interval registration; the daily nudge has its own tests."""
 
     def __init__(self) -> None:
         self.registrations: list[_Registration] = []
@@ -50,7 +50,7 @@ class _RecordingRegistry:
     def register_daily(
         self, *, job_name: str, schedule: str, job: Callable[[], None], lease_ttl: timedelta | None = None
     ) -> None:
-        raise AssertionError(f"unexpected daily job {job_name}")
+        return
 
     def register_interval(
         self, *, job_name: str, every: timedelta, job: Callable[[], None], lease_ttl: timedelta | None = None

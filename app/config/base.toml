@@ -265,6 +265,11 @@ handbook_id = ""
 # Non-public: the report placement (Drive folder) whose incidents invite the Notify management
 # group, set from the environment as INCIDENT_RESPONSE__NOTIFY_MANAGEMENT_PLACEMENT_ID.
 notify_management_placement_id = ""
+# The daily stale nudge: the UTC time it runs, how many days without a person's post make an
+# open incident stale, and the lease one run holds (sized to its longest run).
+stale_nudge_schedule = "16:00"
+stale_after_days = 14
+stale_nudge_lease_ttl_seconds = 1800
 # The incident legacy upgrade job (features/incident/README.md, run procedure): off registers
 # nothing; an environment sets dry_run, then apply, in its own file. The lease is sized to the
 # longest run (one whole-table read, one guarded write per item) and stays under the interval.

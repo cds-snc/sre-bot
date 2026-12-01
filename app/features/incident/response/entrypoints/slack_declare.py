@@ -235,7 +235,7 @@ def handle_declare_submission(
         result = asyncio.run(declare(request, ports, declare_policy, texts))
         if result.is_success and result.data is not None:
             asyncio.run(_warn_followers(result.data, ports.chat, policy))
-    asyncio.run(providers.declare_event_sink().send(DECLARE_SUBMITTED, {"user_id": user_id, "view_id": str(view.get("id"))}))
+    asyncio.run(providers.response_event_sink().send(DECLARE_SUBMITTED, {"user_id": user_id, "view_id": str(view.get("id"))}))
 
     if not result.is_success or result.data is None:
         log.warning("incident_declare_refused", operation_status=result.status.value, error_code=result.error_code)
@@ -269,7 +269,7 @@ def handle_alert_button(
         locale = form_locale(language_policy(scopes).reply_languages(None)[0])
         if not _open_form(reply, str(body.get("trigger_id", "")), name=value, locale=locale, metadata=metadata):
             log.warning("incident_declare_form_open_failed", trigger=bool(body.get("trigger_id")))
-        asyncio.run(providers.declare_event_sink().send(CALL_PRESSED, event))
+        asyncio.run(providers.response_event_sink().send(CALL_PRESSED, event))
         return
     if name != IGNORE_INCIDENT:
         log.warning("incident_alert_button_unknown")
@@ -282,7 +282,7 @@ def handle_alert_button(
         )
         asyncio.run(_count_ignore(services.get(RecordStore), services.get(ConditionalWriteStore), value, channel_id, message_ts))
     _replace_buttons(reply, body, channel_id, message_ts, _ignored(user_id, languages), log)
-    asyncio.run(providers.declare_event_sink().send(IGNORE_PRESSED, event))
+    asyncio.run(providers.response_event_sink().send(IGNORE_PRESSED, event))
 
 
 def ignore_claim_key(channel_id: str, message_ts: str) -> str:

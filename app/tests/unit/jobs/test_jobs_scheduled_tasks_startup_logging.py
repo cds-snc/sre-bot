@@ -37,14 +37,7 @@ def test_registering_a_job_logs_at_debug_only() -> None:
 
 def test_init_logs_no_info_event() -> None:
     """Initialising the scheduler logs its start at debug; the lifespan owns the one info event."""
-    settings = MagicMock()
-    settings.tenant = None
-
-    with (
-        patch.object(scheduled_tasks, "schedule_lib"),
-        patch.object(scheduled_tasks, "get_slack_settings", return_value=settings),
-        capture_logs() as entries,
-    ):
+    with patch.object(scheduled_tasks, "schedule_lib"), capture_logs() as entries:
         init(MagicMock(), MagicMock())
 
     assert [entry for entry in entries if entry["log_level"] == "info"] == []

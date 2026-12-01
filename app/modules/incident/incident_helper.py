@@ -7,6 +7,7 @@ from slack_sdk import WebClient
 from structlog import get_logger
 
 from features.incident.common.settings import get_incident_core_settings
+from features.incident.common.vocabulary import SCHEDULE_POSTMORTEM_ACTION_ID
 from features.incident.core.adapters import google_docs as incident_drive
 from integrations.slack import (
     channels as slack_channels,
@@ -133,6 +134,8 @@ def register(bot: App):
     bot.action("confirm_click")(schedule_retro.confirm_click)
     bot.action("user_select_action")(schedule_retro.incident_selected_users_updated)
     bot.action("archive_channel")(incident_conversation.archive_channel_action)
+    # TODO(TASK-145.10.4): incident.postmortem claims this id and its handler.
+    bot.action(SCHEDULE_POSTMORTEM_ACTION_ID)(incident_conversation.archive_channel_action)
 
 
 def get_incident_actions() -> dict[str, Callable]:

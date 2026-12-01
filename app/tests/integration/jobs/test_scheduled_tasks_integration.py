@@ -10,16 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from contracts.operations import OperationResult
-from integrations.slack.settings import SlackTenant
 from jobs import scheduled_tasks
-
-
-@pytest.fixture
-def slack_tenant(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Configure a [slack.tenant] entry so the stale-channel job is scheduled."""
-    settings = MagicMock()
-    settings.tenant = SlackTenant(team_id="T0000TEST")
-    monkeypatch.setattr("jobs.scheduled_tasks.get_slack_settings", lambda: settings)
 
 
 @pytest.fixture
@@ -32,28 +23,27 @@ def schedule_builders() -> Iterator[dict[tuple[int, ...], MagicMock]]:
 
 
 @pytest.mark.integration
-@pytest.mark.usefixtures("slack_tenant")
 class TestScheduledTasksInitialization:
     """init() schedules every host and legacy job through the registry adapter.
 
     Stub strategy: the schedule library is a MagicMock whose every() returns one
     builder per interval argument, so the cadence of each registration is read
     off its builder; the plugin callback is a MagicMock.
-    Assertion rationale: the schedule library sees exactly the five host and
+    Assertion rationale: the schedule library sees exactly the four host and
     legacy jobs, at the cadences the scheduler has always used, each wrapped by
     the safe_run boundary.
     """
 
     def test_init_registers_all_required_tasks(self, schedule_builders) -> None:
-        """Two 5-minute jobs, one 2-hour job and two daily jobs (16:00 and 00:00) are scheduled."""
+        """Two 5-minute jobs, one 2-hour job and one daily job (00:00) are scheduled."""
         scheduled_tasks.init(MagicMock(), MagicMock())
 
         assert set(schedule_builders) == {(300,), (7200,), ()}
         assert schedule_builders[(300,)].seconds.do.call_count == 2
         assert schedule_builders[(7200,)].seconds.do.call_count == 1
         daily = schedule_builders[()].day.at
-        assert [call.args for call in daily.call_args_list] == [("16:00",), ("00:00",)]
-        assert daily.return_value.do.call_count == 2
+        assert [call.args for call in daily.call_args_list] == [("00:00",)]
+        assert daily.return_value.do.call_count == 1
 
     @patch("jobs.scheduled_tasks.logger")
     @patch("jobs.scheduled_tasks.integration_healthchecks", side_effect=RuntimeError("boom"))

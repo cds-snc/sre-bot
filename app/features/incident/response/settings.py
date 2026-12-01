@@ -36,6 +36,9 @@ class IncidentResponseSettings(ConfigurationSlice):
         policy_group_id: user group (@incident-policy) invited when policy help is requested; empty for none.
         notify_management_group_id: user group invited to a Notify product incident; empty for none.
         initial_status: the status a declared incident starts in, Open or In Progress; default Open.
+        stale_nudge_schedule: UTC time (HH:MM) the stale nudge runs at each day.
+        stale_after_days: days without a person's post that make an open incident stale.
+        stale_nudge_lease_ttl_seconds: lease one nudge run holds, sized to the job's longest run.
         upgrade_mode: the incident legacy upgrade job's mode; off registers nothing.
         upgrade_interval_minutes: minutes between two runs of the upgrade job.
         upgrade_lease_ttl_seconds: lease one run holds, sized to the job's longest run.
@@ -57,6 +60,13 @@ class IncidentResponseSettings(ConfigurationSlice):
     notify_management_group_id: str = Field(default="", description="Slack user group id invited to a Notify product incident.")
     initial_status: IncidentStatus = Field(
         default=IncidentStatus.OPEN, description="Status a declared incident starts in: Open or In Progress."
+    )
+    stale_nudge_schedule: str = Field(
+        default="16:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="UTC time (HH:MM) the stale nudge runs at each day."
+    )
+    stale_after_days: int = Field(default=14, ge=1, description="Days without a person's post that make an open incident stale.")
+    stale_nudge_lease_ttl_seconds: int = Field(
+        default=1800, ge=1, description="Seconds one stale nudge run holds its lease; longer than the job's longest run."
     )
     upgrade_mode: UpgradeMode = Field(
         default=UpgradeMode.OFF, description="Incident legacy upgrade job mode: off (not registered), dry_run or apply."

@@ -1,10 +1,10 @@
 ---
 id: TASK-145.9.2
 title: Cut over floppy-disk timeline capture and the stale-channel nudge
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-09T19:06:00Z'
-updated_date: '2026-11-30T16:35:00Z'
+updated_date: '2026-11-30T17:29:00Z'
 labels:
   - incident
   - features
@@ -32,10 +32,10 @@ Stack L L10b. Reaction handlers registered by incident.response write timeline r
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The capture and nudge pins pass; only the assertions of the approved named changes N1, N4, N5, N7 and N8 are edited, citing the ruling; captured entries keep the same key on re-capture (checks parent ACs #1, #2, #5, #7, #8)
-- [ ] #2 ruff, mypy (no new errors in touched files), lint-imports, make check-package-shape, make check-test-seams and pytest tests --ignore=tests/smoke pass
-- [ ] #3 The stale notice's ignore button moves to incident.response (moved from TASK-145.8, TASK-145.8.5 OQ3): registered with the archive_channel alias scoped to the ignore value (TASK-145.8.5.2); new notices are Block Kit with one action id per button owner (incident.response archive and ignore, incident.postmortem schedule)
-- [ ] #4 The report's timeline document read returns a classified OperationResult (a missing document is NOT_FOUND, a refused read UNAUTHORIZED, a timeout TIMEOUT) instead of collapsing every failure to DOCUMENT_UNREADABLE; the reacting user's notice is unchanged and decisions/incident-management.md's report-errors line drops the timeline exception (TASK-145.9.1 OQ4, human 2026-11-18)
+- [x] #1 The capture and nudge pins pass; only the assertions of the approved named changes N1, N4, N5, N7 and N8 are edited, citing the ruling; captured entries keep the same key on re-capture (checks parent ACs #1, #2, #5, #7, #8)
+- [x] #2 ruff, mypy (no new errors in touched files), lint-imports, make check-package-shape, make check-test-seams and pytest tests --ignore=tests/smoke pass
+- [x] #3 The stale notice's ignore button moves to incident.response (moved from TASK-145.8, TASK-145.8.5 OQ3): registered with the archive_channel alias scoped to the ignore value (TASK-145.8.5.2); new notices are Block Kit with one action id per button owner (incident.response archive and ignore, incident.postmortem schedule)
+- [x] #4 The report's timeline document read returns a classified OperationResult (a missing document is NOT_FOUND, a refused read UNAUTHORIZED, a timeout TIMEOUT) instead of collapsing every failure to DOCUMENT_UNREADABLE; the reacting user's notice is unchanged and decisions/incident-management.md's report-errors line drops the timeline exception (TASK-145.9.1 OQ4, human 2026-11-18)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -141,6 +141,8 @@ OQ9 TOO LARGE for these layers: a design session (proposed TASK-200) feeding TAS
 2026-11-18 (TASK-64 split, human approved): the minimum hold is TASK-64.2; this task waits on it (through its TASK-64 dependency). Register with lease_ttl only; the hold is derived by the registry.
 
 2026-11-18 (TASK-64.2 implemented, branch task-64.2-lease-minimum-hold, In Progress awaiting PR/merge): a leased job registered with lease_ttl now holds its lease after a short run for min(lease_ttl, interval - [scheduler] lease_hold_margin_seconds), a daily job its TTL; nothing to configure. Register only after TASK-64.2 is merged.
+
+2026-11-30 (agent): the four layers are implemented (18.L10b.1 #1908, 18.L10b.2 #1909, 18.L10b.3 #1912, 18.L10b.4 #1913), each subtask Done. ACs #1-#4 checked on 18.L10b.4's tree: the capture, nudge, ignore and report-timeline tests pass, full gates in TASK-145.9.2.4's note. N10-N13 are named in the layers' notes and PR bodies. Nothing is open.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -245,3 +247,9 @@ created: 2026-11-30T16:35:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Capture and the stale nudge are incident.response's, in four layers; the report's timeline read is classified; the legacy capture, nudge and ignore code is deleted.
+<!-- SECTION:FINAL_SUMMARY:END -->

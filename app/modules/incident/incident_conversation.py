@@ -75,12 +75,7 @@ def get_incident_document_id(client, channel_id):
 
 
 def archive_channel_action(client: WebClient, body, ack, respond):
-    """Answer the stale notice's ignore and schedule_retro buttons.
-
-    The archive button is incident.response's (TASK-145.8.5.3, the archive_channel
-    alias scoped to the archive value); ignore moves in TASK-145.9.2 and
-    schedule_retro in TASK-145.10.
-    """
+    """Answer the stale notice's schedule button; its other buttons are incident.response's."""
     ack()
     channel_id = body["channel"]["id"]
     action = body["actions"][0]["value"]
@@ -94,11 +89,7 @@ def archive_channel_action(client: WebClient, body, ack, respond):
         "user_id": user,
     }
 
-    if action == "ignore":
-        msg = f"<@{user}> has delayed scheduling and archiving this channel for 14 days."
-        client.chat_update(channel=channel_id, text=msg, ts=body["message_ts"], attachments=[])
-        log_to_sentinel("incident_channel_archive_delayed", body)
-    elif action == "schedule_retro":
+    if action == "schedule_retro":
         channel_info["trigger_id"] = body["trigger_id"]
         schedule_retro.open_incident_retro_modal(client, channel_info, ack)
         # log the event to sentinel

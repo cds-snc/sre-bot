@@ -78,7 +78,7 @@ Tolerated until closed:
 - phase 2 builds AWS clients, and with only ambient credentials that contacts the instance metadata endpoint before `yield` (TASK-149);
 - network I/O before `yield` that aborts boot on failure: the opt-in directory warmup, and `access/sync`'s AssumeRole during client construction;
 - in-process event subscriptions registered in `startup_warmup` by `access/request` and `access/sync`;
-- legacy scheduled jobs hand-imported by `jobs/scheduled_tasks.py` (the stale-channel job until TASK-145.9), with leases from the coordination contract;
+- legacy scheduled jobs hand-imported by `jobs/scheduled_tasks.py`, with leases from the coordination contract;
 - legacy `modules/` handlers registered by hand after feature registration;
 
 **Changes:**

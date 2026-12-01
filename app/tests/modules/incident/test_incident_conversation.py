@@ -249,29 +249,6 @@ def test_get_incident_document_id_api_fails(mock_logger):
 
 
 @patch("modules.incident.incident_conversation.logger")
-@patch("modules.incident.incident_conversation.log_to_sentinel")
-def test_archive_channel_action_ignore(mock_log_to_sentinel, mock_logger):
-    client = MagicMock()
-    body = {
-        "actions": [{"value": "ignore"}],
-        "channel": {"id": "channel_id", "name": "incident-2024-01-12-test"},
-        "message_ts": "message_ts",
-        "user": {"id": "user_id"},
-    }
-    ack = MagicMock()
-    respond = MagicMock()
-    incident_conversation.archive_channel_action(client, body, ack, respond)
-    ack.assert_called_once()
-    client.chat_update.assert_called_once_with(
-        channel="channel_id",
-        text="<@user_id> has delayed scheduling and archiving this channel for 14 days.",
-        ts="message_ts",
-        attachments=[],
-    )
-    mock_log_to_sentinel.assert_called_once_with("incident_channel_archive_delayed", body)
-
-
-@patch("modules.incident.incident_conversation.logger")
 @patch("modules.incident.incident_conversation.schedule_retro")
 @patch("modules.incident.incident_conversation.log_to_sentinel")
 def test_archive_channel_action_schedule_incident(mock_log_to_sentinel, mock_schedule, mock_logger):

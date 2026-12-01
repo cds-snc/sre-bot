@@ -55,7 +55,7 @@ def projection(monkeypatch: pytest.MonkeyPatch) -> Iterator[InMemoryIncidentList
     monkeypatch.setattr(providers, "video_call", InMemoryVideoCall)
     monkeypatch.setattr(providers, "placement_schedule_lookup", InMemoryPlacementScheduleLookup)
     monkeypatch.setattr(providers, "oncall_lookup", lambda: InMemoryOnCallLookup(people={}))
-    monkeypatch.setattr(providers, "declare_event_sink", NullSink)
+    monkeypatch.setattr(providers, "response_event_sink", NullSink)
     yield projection
 
 
