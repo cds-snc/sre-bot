@@ -24,11 +24,6 @@ def _resolved(environment: str) -> tuple[UpgradeMode, int, int, int]:
     )
 
 
-@pytest.mark.parametrize("environment", ["ci", "local"])
-def test_an_environment_without_a_run_leaves_the_upgrade_job_off(environment: str) -> None:
+@pytest.mark.parametrize("environment", ["ci", "local", "production"])
+def test_every_environment_leaves_the_upgrade_job_off_between_runs(environment: str) -> None:
     assert _resolved(environment) == (UpgradeMode.OFF, 30, 900, 1000)
-
-
-def test_production_applies_the_upgrade_job_on_a_short_interval() -> None:
-    """The run's interval is shortened with its mode, so its report follows the deploy by minutes."""
-    assert _resolved("production") == (UpgradeMode.APPLY, 5, 900, 1000)

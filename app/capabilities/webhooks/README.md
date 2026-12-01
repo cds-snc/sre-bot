@@ -41,6 +41,7 @@ legacy path and the legacy on/off switch keeps working. It ships with `[webhooks
   `failures` and `pending` 0 (a failed read also reports `pending` 0). A pull request then sets the mode back to `off`:
   one record the job refuses (the legacy create accepts a spaces-only name) fails every run while
   the mode is on. A developer switches it on for themselves with `WEBHOOKS__UPGRADE_MODE` in `app/.env`.
+- **Runs so far.** Production: applied 2026-12-01, off since (123 records, one run).
 - **Rerun.** The legacy create writes records without the marker until it is deleted, so run the job
   again before the instances are assigned a protocol, before the management API lists them (it reads
   by `instance_ref`) and after the legacy create is gone; confirm a complete run before the job is deleted.
