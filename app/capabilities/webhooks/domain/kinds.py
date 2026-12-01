@@ -186,13 +186,14 @@ class WebhookInstance:
     """One endpoint: its protocol, the sender kinds it tries in order, and its destinations.
 
     ``instance_ref`` is the internal, non-secret id that logs, metrics and buttons carry;
-    the URL token never appears here. ``topic_arns`` is the SNS allowlist: empty means none
+    the URL token never appears here. No ``owner`` means unclaimed: the contact is then the
+    destination channel (decisions/webhooks.md 5b). ``topic_arns`` is the SNS allowlist: empty means none
     until the instance is backfilled (decisions/security.md Webhooks).
     """
 
     instance_ref: str
     name: str
-    owner: Owner
+    owner: Owner | None
     auth_tier: AuthTier
     protocol: str
     sender_kinds: tuple[str, ...]

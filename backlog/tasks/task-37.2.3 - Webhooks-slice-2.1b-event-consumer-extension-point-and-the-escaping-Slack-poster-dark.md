@@ -3,10 +3,10 @@ id: TASK-37.2.3
 title: >-
   Webhooks slice 2.1b: event-consumer extension point and the escaping Slack
   poster (dark)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-26T13:18:00Z'
-updated_date: '2026-11-26T19:42:00Z'
+updated_date: '2026-12-01T15:20:00Z'
 labels:
   - migration
   - webhooks
@@ -123,3 +123,9 @@ created: 2026-11-26T13:23:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged as #1896 (89839af8) on 2026-11-30 and deployed. Every acceptance criterion is checked and no human step is open.
+<!-- SECTION:FINAL_SUMMARY:END -->

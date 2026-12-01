@@ -107,6 +107,14 @@ def _destination(raw: object) -> Destination | None:
         return None
 
 
+def _owner(raw: object) -> Owner | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise ValueError("owner is not a map")
+    return Owner(team=_text(raw, "team"), contact=_text(raw, "contact"))
+
+
 def instance_from_item(item: Mapping[str, Any]) -> WebhookInstance | None:
     """The instance a stored item describes; None for a legacy-only item (not provisioned).
 
@@ -115,9 +123,6 @@ def instance_from_item(item: Mapping[str, Any]) -> WebhookInstance | None:
     """
     if not item.get(INSTANCE_REF) or not item.get("protocol"):
         return None
-    owner = item.get("owner")
-    if not isinstance(owner, Mapping):
-        raise ValueError("owner is missing")
     destinations = []
     for raw in item.get("destinations") or ():
         destination = _destination(raw)
@@ -133,7 +138,7 @@ def instance_from_item(item: Mapping[str, Any]) -> WebhookInstance | None:
     return WebhookInstance(
         instance_ref=_text(item, INSTANCE_REF),
         name=_text(item, "name"),
-        owner=Owner(team=_text(owner, "team"), contact=_text(owner, "contact")),
+        owner=_owner(item.get("owner")),
         auth_tier=AuthTier(_text(item, "auth_tier")),
         protocol=_text(item, "protocol"),
         sender_kinds=_strings(item.get("sender_kinds")),

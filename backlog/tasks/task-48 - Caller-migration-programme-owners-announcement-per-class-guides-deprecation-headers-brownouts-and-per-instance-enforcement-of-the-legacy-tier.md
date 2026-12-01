@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-24 13:59
-updated_date: '2026-11-25T20:52:00Z'
+updated_date: '2026-12-01T15:42:00Z'
 labels:
   - security
   - webhooks
@@ -57,7 +57,17 @@ Change notice: a series: the announcement with the sunset date, per-class guides
 - [ ] #6 GitHub Actions senders move to a feature API with an OIDC token (class 1) as the reference migration, with Standard Webhooks HMAC as the documented fallback (documented + test)
 - [ ] #7 Brownout windows are announced and run before the sunset date; every exception is written, time-boxed and owned (review)
 - [ ] #8 When the legacy population is zero, the legacy tier and the no-dedupe exception are removed and decisions/security.md marks the exception closed (review)
+- [ ] #9 Quiet instances (no matched traffic in the inventory) are notified in their channel and, after an announced period, disabled reversibly, before the announcement, so fewer teams need contacting (review)
+- [ ] #10 The publisher of each SNS kind (AWS or the organisation's own code) and each owned topic's subscription DLQ and delivery policy are recorded, outside the repository where they name a sender, for the owner guides (review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-01 (TASK-37.4.1 evidence, human-approved): who sends what is mostly unknown. Instances have 23 distinct creators (who may have moved on) and post to 65 channels, so the channel is the better first contact, and whoever answers confirms ownership. 50 of 105 active instances had no matched traffic in the export; that is not proof they are dead (rare senders). Generic user agents (curl, Python, axios, blank) are the only signature for 30 of 55 instances. Of the 3 SNS subscriptions seen, none has a DLQ; items 6 (publishers) and 7 (DLQs) of the packet's evidence list moved here. The migration asks a team for nothing before this task.
+
+2026-12-01 (human-approved): an unclaimed instance has no owner attribute; AC #1 ends when every instance has one, set through WebhookAdmin.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

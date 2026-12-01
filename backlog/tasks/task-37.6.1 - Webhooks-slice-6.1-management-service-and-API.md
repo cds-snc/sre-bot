@@ -4,7 +4,7 @@ title: 'Webhooks slice 6.1: management service and API'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-11-30T18:56:00Z'
+updated_date: '2026-12-01T15:42:00Z'
 labels:
   - migration
   - webhooks
@@ -64,4 +64,8 @@ Change notice: developer notice, no action: a new authenticated /api/v1/webhooks
 2026-11-27 (TASK-37.2.2 implementation): instances are read by instance_ref through RecordWebhookStore.by_ref (the by_instance_ref index, TASK-37.2.4); the delivery list reads the inbox's by_instance index (instance_ref, received_at in ms). Replay of a dead or render_failed item is a guarded replace from its terminal state (owner None) to retry with a due_at, through InboxStore.replace.
 
 2026-11-30 hand-off from TASK-37.3.1 (plan v2 R1-R5, human-approved): without the reset, the sweeper dead-letters a replayed item at the attempt cap again without processing it.
+
+2026-12-01 (TASK-37.4.1 evidence, human-approved): update also sets the optional topic_arns of an SNS instance, since most topics are learned from the TASK-37.4.2 shadow after the backfill.
+
+2026-12-01 (human-approved): the stored owner is optional (none means unclaimed, contact = the destination channel); create and update still require and set one, and update also sets protocol and topic_arns.
 <!-- SECTION:NOTES:END -->
