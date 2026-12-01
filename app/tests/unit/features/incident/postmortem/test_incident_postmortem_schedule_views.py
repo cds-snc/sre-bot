@@ -243,3 +243,27 @@ def test_the_meeting_description_names_the_incident_and_the_report_title_joins_l
 
     assert dict(description.parts)["fr-FR"] == "Rétrospective de l'incident « Incident INC1 ». Le rapport d'incident est joint."
     assert texts.report_title() == "Rapport d'incident / Incident report"
+
+
+@pytest.mark.parametrize("state", [ScheduleState.BOOKED, ScheduleState.RECREATED])
+def test_a_booking_whose_channel_notice_was_not_posted_says_so_in_every_language(state: ScheduleState) -> None:
+    outcome = ScheduleOutcome(state=state, meeting=MEETING, notice_posted=False)
+
+    texts = _texts(build_outcome_view(outcome, languages=BOTH, channel_id="C0INC", policy=_policy()))
+
+    assert "The incident channel was not told about this meeting" in texts
+    assert "Le canal de l'incident n'a pas été avisé de cette rencontre" in texts
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        ScheduleOutcome(state=ScheduleState.BOOKED, meeting=MEETING, notice_posted=True),
+        ScheduleOutcome(state=ScheduleState.ALREADY_SCHEDULED, meeting=MEETING),
+    ],
+    ids=["posted", "existing_meeting"],
+)
+def test_a_posted_notice_or_an_existing_meeting_says_nothing_about_the_channel(outcome: ScheduleOutcome) -> None:
+    texts = _texts(build_outcome_view(outcome, languages=ENGLISH, channel_id="C0INC", policy=_policy()))
+
+    assert "was not told" not in texts

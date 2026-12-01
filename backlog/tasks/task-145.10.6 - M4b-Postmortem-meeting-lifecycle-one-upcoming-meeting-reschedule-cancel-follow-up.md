@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T22:05:00Z'
-updated_date: '2026-11-25T20:12:00Z'
+updated_date: '2026-12-01T19:29:00Z'
 labels:
   - incident
   - features
@@ -56,6 +56,14 @@ created: 2026-11-25T20:12:00Z
 ---
 
 2026-11-25 (TASK-145.10.3 M2b plan D6, approved): M2b's schedule shows an existing meeting and books nothing (outcome ALREADY_SCHEDULED with time, link and attendees); this layer turns that view into the scheduled view with Reschedule, Cancel and Close (AC #2-#3). A meeting deleted outside the bot (get NOT_FOUND: 404, 410 or cancelled) is recreated by M2b's next schedule: a new search, a new booking with key <incident_id>:postmortem:after:<deleted meeting id>, the reference replaced, a channel notice, INFO postmortem_meeting_recreated. The old time is not reused; if the TASK-145.10.2 A1 live check shows a cancelled event keeps its times, this layer may offer 'same time' first. Description and AC #1 'missing' wording changed accordingly (was: reference cleared, logged, schedule offered). Language: channel posts in LanguagePolicy.shared_languages, views and replies in reply_languages (decisions/languages.md), replacing 'bilingual'.
+
+---
+
+created: 2026-12-01T19:29:00Z
+
+---
+
+2026-12-01 (#1888 review): a booking whose channel notice was not posted (failed post, or the process stopped after the reference write) is not repaired by the next schedule, which shows the existing meeting and posts nothing (TASK-145.10.3 D6). The person who booked is told when the post failed. This task's plan decides whether its claim completes only after the notice, or leaves it to the outbox (TASK-34).
 
 ---
 <!-- COMMENTS:END -->

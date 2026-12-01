@@ -19,6 +19,7 @@ incident_postmortem:
   result.already: "This incident's retro is already scheduled for {when}."
   result.link: "<{url}|Open the meeting in the calendar>"
   result.attendees: "Invited: {names}"
+  result.notice_not_posted: "The incident channel was not told about this meeting. Please share the link there."
   result.holidays_unavailable: "Public holidays could not be checked, so the time may fall on one."
   result.required_unknown: "Their calendar could not be read: {names}"
   result.optional_busy: "Busy at that time: {names}"

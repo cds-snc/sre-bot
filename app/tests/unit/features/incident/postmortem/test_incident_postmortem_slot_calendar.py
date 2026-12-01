@@ -1,12 +1,10 @@
-"""The postmortem candidate slots: per-date local windows, weekdays, holidays across a year end (NC7).
+"""The postmortem candidate slots: per-date local windows, weekdays, holidays across a year end.
 
 Pure functions with fixed dates and a fixed ``now``; no clock is read. The
 window is local time in the policy's zone combined with each date, so the UTC
-hour moves with daylight saving time (the legacy converted 13:00 US/Eastern to
-a UTC hour once, for today). The holiday years are every year the search spans,
-so a search crossing 31 December skips the next year's observed holidays too
-(the legacy asked for the current year only). The local-time parts carry each
-date's own zone abbreviation (the legacy always printed EDT).
+hour moves with daylight saving time. The holiday years are every year the search
+spans, so a search crossing 31 December skips the next year's observed holidays
+too. The local-time parts carry each date's own zone abbreviation.
 """
 
 from datetime import UTC, date, datetime, time, timedelta

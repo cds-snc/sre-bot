@@ -122,6 +122,8 @@ def build_outcome_view(
         _section(_body("result.link", languages, url=meeting.url)),
         _context(_body("result.attendees", languages, names=", ".join(meeting.attendees))),
     ]
+    if outcome.state is not ScheduleState.ALREADY_SCHEDULED and not outcome.notice_posted:
+        blocks.append(_context(_body("result.notice_not_posted", languages)))
     if outcome.holidays_unavailable:
         blocks.append(_context(_body("result.holidays_unavailable", languages)))
     search = outcome.search

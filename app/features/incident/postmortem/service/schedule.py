@@ -10,8 +10,10 @@ setting says), the calendars are read once for the whole search, and the domain
 picks the slot. The writes then run in a fixed order: the meeting (the commit
 point), the incident's reference to it, the channel notice when the conversation is
 writable, and one scheduled event. A failed reference write or notice is logged and
-never undoes the booking: the next schedule replays the same key and gets the same
-meeting back, then writes the reference again.
+never undoes the booking. After a failed reference write the next schedule replays the
+same key, gets the same meeting back and runs the writes again. A notice that was not
+posted is reported to the person through ``notice_posted`` and not retried: once the
+reference is written the next schedule shows the meeting and posts nothing.
 
 ``prepare_schedule`` fills the view's two pickers, and ``preview`` names who cannot
 be counted on before the person submits.

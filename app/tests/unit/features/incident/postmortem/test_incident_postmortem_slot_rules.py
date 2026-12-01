@@ -189,7 +189,7 @@ def test_attendee_list_keeps_required_first_and_an_account_in_both_sets_counts_a
 
 
 def test_the_overview_names_who_is_busy_at_every_candidate_and_whose_calendar_is_unknown() -> None:
-    """The modal's warning: the legacy heuristic flagged only one busy block near both window edges."""
+    """The modal's warning names everyone busy at every candidate, however their busy time is split."""
     away, unknown, free = _optional("away"), _required("unknown"), _optional("free")
     answers = _answers(away=_busy_at(*SLOTS), unknown=None, free=_busy_at(SLOTS[0]))
 

@@ -93,6 +93,13 @@ class StubTexts:
         return MultilingualText((("en-US", f"notice {meeting.id} recreated={recreated} holidays={not holidays_unavailable}"),))
 
 
+class UnpostableConversation(InMemoryIncidentConversation):
+    """A writable conversation whose posts all fail."""
+
+    async def post(self, *args: Any, **kwargs: Any) -> OperationResult[Any]:
+        return OperationResult.transient_error("slack down", "SLACK_DOWN")
+
+
 class ConflictingStore(InMemoryIncidentStore):
     """A legacy record not at its end state: every reference write conflicts."""
 
@@ -377,6 +384,24 @@ async def test_an_archived_conversation_gets_no_notice_and_the_meeting_is_still_
     assert result.data.state is ScheduleState.BOOKED
     assert _posts(ports) == ()
     assert result.data.notice_posted is False
+
+
+async def test_a_failed_notice_keeps_the_booking_and_is_not_repeated_when_the_meeting_is_shown_again() -> None:
+    """Nothing records that the notice failed: the outcome says so once, and showing the meeting again posts nothing."""
+    ports = _ports(_incident())
+    failing = replace(ports, conversations=UnpostableConversation(tenant=CONVERSATION.tenant, open_ids=(CHANNEL,)))
+
+    with capture_logs() as logs:
+        booked = await _schedule(failing)
+    again = await _schedule(ports)
+
+    assert booked.data.state is ScheduleState.BOOKED
+    assert booked.data.notice_posted is False
+    assert any(log["event"] == "postmortem_notice_failed" and log["log_level"] == "warning" for log in logs)
+    stored = (await ports.incidents.get("INC1")).data
+    assert stored is not None and stored.postmortem_meeting is not None
+    assert again.data.state is ScheduleState.ALREADY_SCHEDULED
+    assert _posts(ports) == ()
 
 
 async def test_the_prefill_requires_the_role_holders_and_invites_the_other_members() -> None:

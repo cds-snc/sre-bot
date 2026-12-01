@@ -1,8 +1,8 @@
 """``SentinelPostmortemEventSink``: the scheduled event's wire shape and its failure handling.
 
 The Sentinel client's ``send_event`` is the external edge, replaced by a recorder
-or a raising stub. Assertions are on the payload Sentinel would receive: the legacy
-event name ``incident_retro_scheduled`` kept for existing queries, and only the
+or a raising stub. Assertions are on the payload Sentinel would receive: the event
+name ``incident_retro_scheduled`` that existing queries read, and only the
 incident, conversation, user, meeting and time (never a request body); a failed send
 is absorbed, since a booking must never fail on its event.
 """
