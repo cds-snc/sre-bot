@@ -16,15 +16,16 @@ on:
 
 permissions: {}
 
-# 175728472 is the GitHub user ID for Copilot, so we scope this workflow to reviews submitted by Copilot
+# 175728472 is the GitHub user ID for Copilot (copilot-pull-request-reviewer[bot]).
+# Runs triggered by Copilot itself wait for "Approve and run". Runs triggered by a
+# person's review do not, so on a human review we export the PR's latest Copilot review.
 
 jobs:
   export:
     name: Export Copilot review
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.review.user.id == 175728472 &&
-       github.event.pull_request.head.repo.id == github.event.repository.id)
+      github.event.pull_request.head.repo.id == github.event.repository.id
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -42,8 +43,8 @@ jobs:
               exit 1
             fi
           done
-
       - name: Collect and normalize review
+        id: collect
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -149,9 +150,29 @@ jobs:
               return comment.get("user", {}).get("id") == COPILOT_ID
           
           
+          def latest_copilot_review(event, fetch=api):
+              """On a non-Copilot review, export the most recent Copilot review on the PR."""
+              repo = event["repository"]
+              pr = event["pull_request"]
+              reviews = fetch(
+                  f"repos/{repo['full_name']}/pulls/{int(pr['number'])}/reviews?per_page=100",
+                  paginate=True,
+              )
+              submitted = [
+                  r for r in reviews
+                  if is_copilot(r) and r.get("submitted_at") and r.get("state") != "PENDING"
+              ]
+              if not submitted:
+                  return None
+              latest = max(submitted, key=lambda r: r["submitted_at"])
+              return {"action": "submitted", "repository": repo, "pull_request": pr, "review": latest}
+
+
           def prepare_event(event, event_name, fetch=api):
               if event_name == "pull_request_review":
-                  return event
+                  if is_copilot(event.get("review") or {}):
+                      return event
+                  return latest_copilot_review(event, fetch)
               if event_name != "workflow_dispatch":
                   raise ValueError("Unsupported workflow event")
               inputs = event.get("inputs") or {}
@@ -291,7 +312,14 @@ jobs:
           if __name__ == "__main__":
               event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
               event = prepare_event(event, os.environ["GITHUB_EVENT_NAME"])
+              if event is None:
+                  print("No submitted Copilot review on this pull request yet; nothing to export.")
+                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                      output.write("exported=false\n")
+                  raise SystemExit(0)
               records = collect(event)
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write("exported=true\n")
               Path("copilot-findings.jsonl").write_text(
                   "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records),
                   encoding="utf-8"
@@ -299,8 +327,8 @@ jobs:
               if records[0]["parse_status"] != "ok":
                   print("::warning::Copilot overview was only partially parsed; inspect parse_warnings in Sentinel.")
           PYTHON
-
       - name: Forward results to Sentinel
+        if: steps.collect.outputs.exported == 'true'
         # v1 Data Collector API, using the supplied immutable action version.
         # This version can log upload errors without a nonzero exit code.
         uses: cds-snc/sentinel-forward-data-action@e358bf24b818e68a22c9736715a3b544851aaba8 # main
