@@ -2,12 +2,14 @@
 
 Runs over the in-memory incident store and the real store over in-memory records.
 ``_Incidents`` counts flag reads and can fail them. Only a successful read of false,
-or the responder's confirmation, allows the call.
+or the responder's confirmation, allows the call. Each confirmed call, and no other, is
+logged once with the incident, the user and the action (structlog's ``capture_logs``).
 """
 
 from typing import Any
 
 import pytest
+from structlog.testing import capture_logs
 
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
@@ -23,6 +25,8 @@ pytestmark = pytest.mark.unit
 
 INCIDENT_ID = "inc-uuid-1"
 CHANNEL_ID = "C123"
+USER_ID = "U9"
+ACTION = "summarize"
 
 
 class _Incidents(InMemoryIncidentStore):
@@ -37,6 +41,10 @@ class _Incidents(InMemoryIncidentStore):
     async def read_security_flag(self, incident_id: str) -> OperationResult[bool]:
         self.reads.append(incident_id)
         return self._failure if self._failure is not None else await super().read_security_flag(incident_id)
+
+
+async def _check(incidents: IncidentStore, *, confirmed: bool = False) -> SecurityCheck:
+    return await check_security_confirmation(incidents, INCIDENT_ID, confirmed=confirmed, user_id=USER_ID, action=ACTION)
 
 
 def _stored(**overrides: Any) -> IncidentStore:
@@ -59,7 +67,7 @@ def _stored(**overrides: Any) -> IncidentStore:
 async def test_an_incident_that_is_not_a_security_incident_is_allowed() -> None:
     incidents = _Incidents()
 
-    check = await check_security_confirmation(incidents, INCIDENT_ID, confirmed=False)
+    check = await _check(incidents)
 
     assert check == SecurityCheck(allowed=True)
     assert incidents.reads == [INCIDENT_ID]
@@ -67,7 +75,7 @@ async def test_an_incident_that_is_not_a_security_incident_is_allowed() -> None:
 
 async def test_a_security_incident_is_refused_with_no_failed_read() -> None:
     """The flag was read, so the caller can say the incident is a security incident."""
-    check = await check_security_confirmation(_Incidents(security_incident=True), INCIDENT_ID, confirmed=False)
+    check = await _check(_Incidents(security_incident=True))
 
     assert check == SecurityCheck(allowed=False)
 
@@ -83,7 +91,7 @@ async def test_a_security_incident_is_refused_with_no_failed_read() -> None:
 )
 async def test_a_flag_that_cannot_be_read_is_refused_with_the_failed_read(failure: OperationResult[bool]) -> None:
     """A failed read is never taken for false, and is handed back for the caller to log."""
-    check = await check_security_confirmation(_Incidents(failure=failure), INCIDENT_ID, confirmed=False)
+    check = await _check(_Incidents(failure=failure))
 
     assert check.allowed is False
     assert check.failed_read is failure
@@ -91,9 +99,7 @@ async def test_a_flag_that_cannot_be_read_is_refused_with_the_failed_read(failur
 
 async def test_a_successful_read_without_a_flag_is_refused() -> None:
     """Only false allows; a success carrying nothing is not false."""
-    check = await check_security_confirmation(
-        _Incidents(failure=OperationResult[bool].success(data=None)), INCIDENT_ID, confirmed=False
-    )
+    check = await _check(_Incidents(failure=OperationResult[bool].success(data=None)))
 
     assert check == SecurityCheck(allowed=False)
 
@@ -103,17 +109,42 @@ async def test_a_confirmation_allows_and_reads_no_flag(security_incident: bool) 
     """Confirmation is explicit consent, so an unreadable flag cannot block a confirmed call."""
     incidents = _Incidents(security_incident=security_incident)
 
-    check = await check_security_confirmation(incidents, INCIDENT_ID, confirmed=True)
+    check = await _check(incidents, confirmed=True)
 
     assert check == SecurityCheck(allowed=True)
     assert incidents.reads == []
 
 
 async def test_a_legacy_incident_stored_without_the_flag_is_allowed() -> None:
-    assert await check_security_confirmation(_stored(), INCIDENT_ID, confirmed=False) == SecurityCheck(allowed=True)
+    assert await _check(_stored()) == SecurityCheck(allowed=True)
 
 
 async def test_a_legacy_incident_stored_as_a_security_incident_is_refused() -> None:
-    check = await check_security_confirmation(_stored(security_incident=True), INCIDENT_ID, confirmed=False)
+    check = await _check(_stored(security_incident=True))
 
     assert check == SecurityCheck(allowed=False)
+
+
+@pytest.mark.parametrize("security_incident", [True, False])
+async def test_a_confirmed_call_is_logged_once_with_the_incident_the_user_and_the_action(security_incident: bool) -> None:
+    """The record of who sent the content; the whole event is compared, so nothing else can ride in it."""
+    with capture_logs() as logs:
+        await _check(_Incidents(security_incident=security_incident), confirmed=True)
+
+    assert logs == [
+        {
+            "event": "incident_security_confirmed",
+            "log_level": "info",
+            "incident_id": INCIDENT_ID,
+            "user_id": USER_ID,
+            "action": ACTION,
+        }
+    ]
+
+
+@pytest.mark.parametrize("security_incident", [True, False])
+async def test_an_unconfirmed_call_logs_no_confirmation(security_incident: bool) -> None:
+    with capture_logs() as logs:
+        await _check(_Incidents(security_incident=security_incident))
+
+    assert logs == []

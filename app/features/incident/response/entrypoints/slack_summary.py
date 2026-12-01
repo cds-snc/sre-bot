@@ -2,44 +2,101 @@
 
 The handler parses its arguments, names the command's channel by its conversation
 reference, makes one call to ``summarize_incident_conversation`` and renders the
-outcome; the history fetch, the window and the prompt are the service's.
+outcome in the invoker's reply languages (decisions/languages.md); the command check,
+the security guard, the history fetch, the window and the prompt are the service's.
+
+A security incident is refused with a button. Its press (``incident.response.summarize_confirm``)
+is the responder's consent to this one request: it replaces the refusal, button included,
+with a working notice, then with the outcome of the same call made confirmed. The button's
+value carries the window, the limit and the locale, read again as untrusted; the channel and
+the user are Slack's own.
 """
 
 import asyncio
+import json
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
 
-from contracts.operations import ErrorCode
+from contracts.operations import ErrorCode, OperationResult
 from contracts.services import ServiceScopeOpener
 from contracts.slack.models import Argument, ArgumentType, CommandPayload, CommandResponse
 from contracts.slack.registrar import SlackCommandRegistrar
 from features.incident.response import providers
-from features.incident.response.entrypoints.scope import incident_scope
+from features.incident.response.entrypoints.scope import incident_scope, language_policy
 from features.incident.response.entrypoints.slack_summary_views import (
+    SUMMARY_CONFIRM_ACTION_ID,
     SUMMARY_DOMAIN,
-    summary_empty_response,
-    summary_error_response,
+    replacement_blocks,
+    summary_confirm_response,
+    summary_notice_response,
     summary_success_response,
-    summary_unavailable_response,
     to_slack_mrkdwn,
 )
-from features.incident.response.service.summary import summarize_incident_conversation
+from features.incident.response.service.summary import SummaryStop, summarize_incident_conversation
 
 logger = structlog.get_logger()
 
 _SINCE_UNITS = {"m": 60, "h": 3600, "d": 86400}
 
+# The catalogue key of each outcome a reply is worded for.
+_NOTICES: Mapping[str, str] = {
+    ErrorCode.EMPTY_HISTORY: "result.empty_history",
+    ErrorCode.AI_WRITING_UNAVAILABLE: "result.unavailable",
+    ErrorCode.NOT_AN_INCIDENT: "result.not_an_incident",
+    ErrorCode.AMBIGUOUS_INCIDENT_CONVERSATION: "result.ambiguous",
+    ErrorCode.INCIDENT_RECORD_UNREADABLE: "result.unreadable",
+}
+
+# The service logs these where they happen.
+_LOGGED_BY_SERVICE = frozenset({ErrorCode.EMPTY_HISTORY, ErrorCode.SECURITY_CONFIRMATION_REQUIRED})
+
+
+@dataclass(frozen=True)
+class _Request:
+    """What was asked for: the window, the limit and the language, carried by the confirmation button."""
+
+    since: timedelta | None
+    limit: int | None
+    locale: str | None
+
+    def to_value(self) -> str:
+        """Render the button's value, bounded whatever was typed: Slack refuses one over 2000 characters."""
+        limit = _positive(self.limit)
+        limit = None if limit is None else min(limit, providers.summary_policy().max_history_limit)
+        since = None if self.since is None else int(self.since.total_seconds())
+        return json.dumps({"since": since, "limit": limit, "locale": self.locale})
+
+    @classmethod
+    def from_value(cls, value: object) -> _Request:
+        """Read a button's value; anything unreadable is the default."""
+        try:
+            parsed = json.loads(str(value))
+        except ValueError:
+            parsed = None
+        fields = parsed if isinstance(parsed, dict) else {}
+        locale = fields.get("locale")
+        return cls(
+            since=_look_back(_positive(fields.get("since"))),
+            limit=_positive(fields.get("limit")),
+            locale=locale if isinstance(locale, str) else None,
+        )
+
 
 def register_summary(registrar: SlackCommandRegistrar, scopes: ServiceScopeOpener) -> None:
-    """Register ``summarize``; a fallback handler runs it without arguments instead of showing help."""
+    """Register ``summarize`` and its confirmation button; a fallback handler runs it without arguments instead of showing help."""
 
     def _dispatch_summarize(payload: CommandPayload, parsed_args: dict[str, Any]) -> CommandResponse:
         return handle_summarize_command(payload, parsed_args, scopes)
 
     def _dispatch_summarize_default(payload: CommandPayload) -> CommandResponse:
         return handle_summarize_command(payload, {}, scopes)
+
+    def _press(ack: Callable[..., Any], body: dict[str, Any], respond: Callable[..., Any]) -> None:
+        handle_summarize_confirm(ack, body, respond, scopes)
 
     registrar.register_command(
         command="summarize",
@@ -66,6 +123,7 @@ def register_summary(registrar: SlackCommandRegistrar, scopes: ServiceScopeOpene
         ],
         fallback_handler=_dispatch_summarize_default,
     )
+    registrar.register_block_action(SUMMARY_CONFIRM_ACTION_ID, _press)
 
 
 def handle_summarize_command(
@@ -80,41 +138,87 @@ def handle_summarize_command(
         parsed_args: Parsed ``--since``/``--limit`` arguments (empty for the
             no-argument invocation). When ``--since`` is omitted the summary
             covers the whole incident, starting from channel creation.
-        scopes: Opens the service scope the configured Slack tenant is read in,
-            to name the command's channel by its conversation reference.
+        scopes: Opens the service scope the incident store is built in.
 
     Returns:
-        The summary, an empty-history or unavailable notice, or a generic error message.
+        The summary, the confirmation a security incident needs, or a notice saying why there is no summary.
     """
-    locale = payload.user_locale or "en-US"
-    log = logger.bind(command="incident_summarize", user_id=payload.user_id, channel_id=payload.channel_id)
+    request = _Request(
+        since=_parse_since(parsed_args.get("--since")),
+        limit=_parse_limit(parsed_args.get("--limit")),
+        locale=payload.user_locale or None,
+    )
+    return _summarize(scopes, payload.channel_id or "", payload.user_id, request)
 
-    if not payload.channel_id:
+
+def handle_summarize_confirm(
+    ack: Callable[..., Any], body: dict[str, Any], respond: Callable[..., Any], scopes: ServiceScopeOpener
+) -> None:
+    """Handle a press of the confirmation button: ack, show it is working, then show the outcome in its place.
+
+    Args:
+        ack: Bolt ack callable, called first.
+        body: The ``block_actions`` payload; carries the channel, the presser and the button's value.
+        respond: Bolt ``response_url`` sender; each message replaces the private one holding the button.
+        scopes: Opens the service scope the incident store is built in.
+    """
+    ack()
+    channel_id = str((body.get("channel") or {}).get("id", ""))
+    user_id = str((body.get("user") or {}).get("id", ""))
+    actions = body.get("actions") or [{}]
+    request = _Request.from_value(actions[0].get("value"))
+
+    def replace(response: CommandResponse) -> None:
+        respond(text=response.message, blocks=replacement_blocks(response), response_type="ephemeral", replace_original=True)
+
+    replace(summary_notice_response("confirm.working", language_policy(scopes).reply_languages(request.locale)))
+    replace(_summarize(scopes, channel_id, user_id, request, security_confirmed=True))
+
+
+def _summarize(
+    scopes: ServiceScopeOpener, channel_id: str, user_id: str, request: _Request, *, security_confirmed: bool = False
+) -> CommandResponse:
+    """Run the service on the channel and render its outcome."""
+    languages = language_policy(scopes).reply_languages(request.locale)
+    log = logger.bind(command="incident_summarize", user_id=user_id, channel_id=channel_id)
+    if not channel_id:
         log.warning("incident_summary_no_channel")
-        return summary_error_response(locale)
+        return summary_notice_response("result.not_an_incident", languages)
 
-    with incident_scope(scopes, payload.channel_id) as (_, conversation):
+    with incident_scope(scopes, channel_id) as (incidents, conversation):
         result = asyncio.run(
             summarize_incident_conversation(
+                incidents,
                 providers.incident_transcript_reader(),
                 providers.ai_writer(),
                 providers.summary_policy(),
                 conversation,
+                user_id=user_id,
                 at=datetime.now(UTC),
-                since=_parse_since(parsed_args.get("--since")),
-                limit=_parse_limit(parsed_args.get("--limit")),
+                since=request.since,
+                limit=request.limit,
+                security_confirmed=security_confirmed,
             )
         )
 
     if result.is_success:
-        return summary_success_response(to_slack_mrkdwn(result.data or ""), locale)
-    if result.error_code == ErrorCode.EMPTY_HISTORY:
-        return summary_empty_response(locale)
+        return summary_success_response(to_slack_mrkdwn(result.data or ""), languages)
     if result.error_code == ErrorCode.AI_WRITING_UNAVAILABLE:
         log.info("incident_summary_unavailable")
-        return summary_unavailable_response(locale)
-    log.warning("incident_summary_service_error", status=result.status, error=result.message)
-    return summary_error_response(locale)
+    elif result.data == SummaryStop.INCIDENT_LOOKUP:
+        log.warning("incident_summary_refused", operation_status=result.status.value, error_code=result.error_code)
+    elif result.error_code not in _LOGGED_BY_SERVICE:
+        log.warning("incident_summary_service_error", status=result.status, error=result.message)
+    if result.error_code == ErrorCode.SECURITY_CONFIRMATION_REQUIRED:
+        key = "confirm.unreadable" if result.data == SummaryStop.SECURITY_FLAG else "confirm.security"
+        return summary_confirm_response(key, languages, request.to_value())
+    return summary_notice_response(_notice_key(result), languages)
+
+
+def _notice_key(result: OperationResult[str]) -> str:
+    """The catalogue key of a failed outcome; any code a reply is not worded for is named by what failed."""
+    failed = "result.lookup_failed" if result.data == SummaryStop.INCIDENT_LOOKUP else "result.error"
+    return _NOTICES.get(result.error_code or "", failed)
 
 
 def _parse_limit(raw: Any) -> int | None:
@@ -133,10 +237,24 @@ def _parse_since(raw: Any) -> timedelta | None:
     Returns ``None`` when ``--since`` is absent or invalid so the service
     defaults to the incident's start (channel creation time).
     """
-    seconds = _parse_since_seconds(raw)
+    return _look_back(_parse_since_seconds(raw))
+
+
+def _look_back(seconds: int | None) -> timedelta | None:
+    """Return the duration; one reaching before the calendar starts is the whole incident, as if not given."""
     if seconds is None:
         return None
-    return timedelta(seconds=seconds)
+    try:
+        since = timedelta(seconds=seconds)
+        datetime.now(UTC) - since
+    except OverflowError:
+        return None
+    return since
+
+
+def _positive(value: object) -> int | None:
+    """Return a positive whole number read from a button's value, else ``None``."""
+    return value if type(value) is int and value > 0 else None
 
 
 def _parse_since_seconds(raw: Any) -> int | None:

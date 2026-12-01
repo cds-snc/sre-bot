@@ -4,42 +4,55 @@ Every string goes through the ``incident_summary`` catalogue. No Slack SDK is im
 """
 
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from contracts.slack.models import CommandResponse
 from features.incident.core.api import translate as t
 
 SUMMARY_DOMAIN = "incident_summary"
+SUMMARY_CONFIRM_ACTION_ID = "incident.response.summarize_confirm"
 _SLACK_TEXT_LIMIT = 3000  # Slack's limit on one section's text.
+_SLACK_BUTTON_TEXT_LIMIT = 75  # Slack's limit on one button's text.
 
 
-def summary_success_response(body: str, locale: str) -> CommandResponse:
-    """Render the summary under its header with the AI disclaimer below it."""
-    header = _t("result.header", locale)
-    disclaimer = _t("result.disclaimer", locale)
+def summary_success_response(body: str, languages: Sequence[str]) -> CommandResponse:
+    """Render the summary once, its header above and the AI disclaimer below it in each language."""
+    headers = [_t("result.header", language) for language in languages]
     # Single asterisks are Slack mrkdwn bold. A header block renders the title
     # bold and larger; the plain message is the notification fallback.
+    disclaimer = "\n".join(f"*{_t('result.disclaimer', language)}*" for language in languages)
     blocks = [
-        {"type": "header", "text": {"type": "plain_text", "text": header, "emoji": True}},
+        *({"type": "header", "text": {"type": "plain_text", "text": header, "emoji": True}} for header in headers),
         *_mrkdwn_blocks(body),
-        {"type": "section", "text": {"type": "mrkdwn", "text": f"*{disclaimer}*"}},
+        *_mrkdwn_blocks(disclaimer),
     ]
-    return CommandResponse(message=f"{header}\n\n{body}\n\n*{disclaimer}*", ephemeral=True, blocks=blocks)
+    return CommandResponse(message="\n\n".join(["\n".join(headers), body, disclaimer]), ephemeral=True, blocks=blocks)
 
 
-def summary_empty_response(locale: str) -> CommandResponse:
-    """Say there is nothing to summarize yet."""
-    return CommandResponse(message=_t("result.empty_history", locale), ephemeral=True)
+def summary_notice_response(key: str, languages: Sequence[str]) -> CommandResponse:
+    """Say ``key`` of the catalogue, one line per language."""
+    return CommandResponse(message=_lines(key, languages), ephemeral=True)
 
 
-def summary_unavailable_response(locale: str) -> CommandResponse:
-    """Say summaries are not available on this instance."""
-    return CommandResponse(message=_t("result.unavailable", locale), ephemeral=True)
+def summary_confirm_response(key: str, languages: Sequence[str], value: str) -> CommandResponse:
+    """Refuse with ``key`` of the catalogue and the button that confirms this one request; ``value`` is the button's."""
+    text = _lines(key, languages)
+    label = " | ".join(_t("confirm.button", language) for language in languages)[:_SLACK_BUTTON_TEXT_LIMIT]
+    button = {
+        "type": "button",
+        "action_id": SUMMARY_CONFIRM_ACTION_ID,
+        "value": value,
+        "text": {"type": "plain_text", "text": label},
+    }
+    return CommandResponse(
+        message=text, ephemeral=True, blocks=[*_mrkdwn_blocks(text), {"type": "actions", "elements": [button]}]
+    )
 
 
-def summary_error_response(locale: str) -> CommandResponse:
-    """Build the generic error reply."""
-    return CommandResponse(message=_t("result.error", locale), ephemeral=True)
+def replacement_blocks(response: CommandResponse) -> list[dict[str, Any]]:
+    """The blocks that replace a message and its button; a notice, which has none, becomes its text."""
+    return response.blocks or _mrkdwn_blocks(response.message)
 
 
 def to_slack_mrkdwn(text: str) -> str:
@@ -90,6 +103,10 @@ def _mrkdwn_blocks(text: str) -> list[dict[str, Any]]:
     """Split ``text`` into section blocks, each under Slack's text limit."""
     chunks = [text[i : i + _SLACK_TEXT_LIMIT] for i in range(0, len(text), _SLACK_TEXT_LIMIT)] or [""]
     return [{"type": "section", "text": {"type": "mrkdwn", "text": chunk}} for chunk in chunks]
+
+
+def _lines(key: str, languages: Sequence[str]) -> str:
+    return "\n".join(_t(key, language) for language in languages)
 
 
 def _t(key: str, locale: str) -> str:

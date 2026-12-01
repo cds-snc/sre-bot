@@ -1,11 +1,12 @@
 """The ``/sre incident summarize`` Slack entry point.
 
 The command runs through the registered handlers over a scope opener naming the Slack
-tenant; the response providers return a transcript reader recording what it was asked and
+tenant and holding one legacy incident on the channel; the response providers return a transcript reader recording what it was asked and
 the AI writing capability's in-memory writer. Replies are read from the real catalogues,
 which the directory's conftest loads. Assertions read the reply and what was read and written.
 """
 
+import json
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -21,7 +22,8 @@ from features.incident.response import providers
 from features.incident.response.entrypoints.slack_summary import register_summary
 from features.incident.response.entrypoints.slack_summary_views import to_slack_mrkdwn
 from features.incident.response.settings import get_incident_response_settings
-from tests.factories.incident import incident_scopes, slack_conversation
+from infrastructure.records.in_memory import InMemoryRecordStore
+from tests.factories.incident import incident_scopes, seed_legacy_incident, slack_conversation
 from tests.factories.slack import FakeSlackRegistrar
 
 pytestmark = pytest.mark.unit
@@ -64,14 +66,19 @@ class _Reader:
 class _Surface:
     """The registered command over a recording reader and an in-memory writer."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, languages: Sequence[str] | None = None) -> None:
+        self.records = InMemoryRecordStore()
+        seed_legacy_incident(self.records, "C123", incident_id="inc-1")
         self.reader = _Reader()
         self.writer = InMemoryAIWriter(respond=lambda source, instructions: "the summary body")
         monkeypatch.setattr(providers, "incident_transcript_reader", lambda: self.reader)
         monkeypatch.setattr(providers, "ai_writer", lambda: self.writer)
-        registrar = FakeSlackRegistrar(service_scopes=incident_scopes())
+        registrar = FakeSlackRegistrar(service_scopes=incident_scopes(self.records, languages=languages))
         register_summary(registrar, registrar.service_scopes)
         (self.command,) = registrar.commands
+
+    def make_security_incident(self) -> None:
+        seed_legacy_incident(self.records, "C123", incident_id="inc-1", security_incident=True)
 
     def summarize(
         self, args: dict[str, Any] | None = None, *, channel_id: str = "C123", locale: str = "en-US"
@@ -192,9 +199,166 @@ def test_the_bounds_and_the_zone_come_from_the_settings(monkeypatch: pytest.Monk
     assert call.source.splitlines()[0].endswith(" JST")
 
 
-def test_a_missing_channel_is_an_error_and_reads_nothing(surface: _Surface) -> None:
-    assert surface.summarize(channel_id="").message.startswith("❌")
+NOT_AN_INCIDENT = {
+    "en-US": "This channel is not an incident channel, so there is nothing to summarize.",
+    "fr-FR": "Ce canal n'est pas un canal d'incident; il n'y a donc rien à résumer.",
+}
+AMBIGUOUS = {
+    "en-US": "More than one incident uses this channel, so I can't tell which one to summarize.",
+    "fr-FR": "Plusieurs incidents utilisent ce canal; je ne peux donc pas savoir lequel résumer.",
+}
+UNREADABLE = {
+    "en-US": "This incident's record can't be read, so it was not summarized.",
+    "fr-FR": "Le dossier de cet incident est illisible; il n'a donc pas été résumé.",
+}
+LOOKUP_FAILED = {
+    "en-US": "The incidents database is temporarily unavailable. Please try again later.",
+    "fr-FR": "La base de données des incidents est temporairement indisponible. Veuillez réessayer plus tard.",
+}
+CONFIRM = {
+    "en-US": (
+        "This is a security incident. Summarizing it sends the incident channel's messages to the AI model. "
+        "To continue, press Summarize anyway."
+    ),
+    "fr-FR": (
+        "Cet incident est un incident de sécurité. Le résumer envoie les messages du canal de l'incident au modèle d'IA. "
+        "Pour continuer, appuyez sur Résumer quand même."
+    ),
+}
+
+
+@pytest.mark.parametrize("locale", ["en-US", "fr-FR"])
+@pytest.mark.parametrize("channel_id", ["C0OTHER", ""], ids=["another-channel", "no-channel"])
+def test_outside_an_incident_channel_it_says_so_and_reads_nothing(surface: _Surface, channel_id: str, locale: str) -> None:
+    response = surface.summarize(channel_id=channel_id, locale=locale)
+
+    assert (response.message, response.blocks) == (NOT_AN_INCIDENT[locale], None)
     assert (surface.reader.reads, surface.writer.calls) == ([], [])
+
+
+@pytest.mark.parametrize("locale", ["en-US", "fr-FR"])
+def test_a_channel_of_several_incidents_is_refused(surface: _Surface, locale: str) -> None:
+    seed_legacy_incident(surface.records, "C123", incident_id="inc-2")
+
+    assert surface.summarize(locale=locale).message == AMBIGUOUS[locale]
+    assert surface.reader.reads == []
+
+
+@pytest.mark.parametrize("locale", ["en-US", "fr-FR"])
+def test_an_unreadable_record_is_refused(surface: _Surface, locale: str) -> None:
+    seed_legacy_incident(surface.records, "C123", incident_id="inc-1", status="no such status")
+
+    assert surface.summarize(locale=locale).message == UNREADABLE[locale]
+    assert surface.reader.reads == []
+
+
+@pytest.mark.parametrize("locale", ["en-US", "fr-FR"])
+def test_a_failed_lookup_says_the_database_is_unavailable(
+    surface: _Surface, monkeypatch: pytest.MonkeyPatch, locale: str
+) -> None:
+    monkeypatch.setattr(
+        surface.records, "query", lambda *args, **kwargs: OperationResult.transient_error("throttled", "THROTTLED")
+    )
+
+    assert surface.summarize(locale=locale).message == LOOKUP_FAILED[locale]
+    assert surface.reader.reads == []
+
+
+@pytest.mark.parametrize(("locale", "label"), [("en-US", "Summarize anyway"), ("fr-FR", "Résumer quand même")])
+def test_a_security_incident_is_refused_with_the_confirmation_button(surface: _Surface, locale: str, label: str) -> None:
+    surface.make_security_incident()
+
+    response = surface.summarize({"--since": "2h", "--limit": "100"}, locale=locale)
+
+    assert response.message == CONFIRM[locale]
+    assert (surface.reader.reads, surface.writer.calls) == ([], [])
+    assert response.blocks is not None
+    section, actions = response.blocks
+    assert section == {"type": "section", "text": {"type": "mrkdwn", "text": CONFIRM[locale]}}
+    (button,) = actions["elements"]
+    assert (button["action_id"], button["text"]["text"]) == ("incident.response.summarize_confirm", label)
+    assert json.loads(button["value"]) == {"since": 7200, "limit": 100, "locale": locale}
+
+
+@pytest.mark.parametrize(
+    ("locale", "start"),
+    [
+        ("en-US", "I can't tell whether this is a security incident."),
+        ("fr-FR", "Je ne peux pas savoir si cet incident est un incident de sécurité."),
+    ],
+)
+def test_an_unreadable_flag_is_refused_with_its_own_wording_and_the_same_button(
+    surface: _Surface, monkeypatch: pytest.MonkeyPatch, locale: str, start: str
+) -> None:
+    monkeypatch.setattr(surface.records, "get", lambda *args, **kwargs: OperationResult.transient_error("throttled", "THROTTLED"))
+
+    response = surface.summarize(locale=locale)
+
+    assert response.message.startswith(start)
+    assert response.blocks is not None
+    (button,) = response.blocks[1]["elements"]
+    assert button["action_id"] == "incident.response.summarize_confirm"
+    assert (surface.reader.reads, surface.writer.calls) == ([], [])
+
+
+def test_a_button_without_arguments_carries_only_the_locale(surface: _Surface) -> None:
+    surface.make_security_incident()
+
+    response = surface.summarize()
+
+    assert response.blocks is not None
+    assert json.loads(response.blocks[1]["elements"][0]["value"]) == {"since": None, "limit": None, "locale": "en-US"}
+
+
+@pytest.mark.parametrize("limit", ["9" * 3000, "-" + "9" * 3000])
+def test_whatever_is_typed_the_button_value_stays_within_slacks_limit(surface: _Surface, limit: str) -> None:
+    """Slack refuses a value over 2000 characters, so an endless number must not reach the button."""
+    surface.make_security_incident()
+
+    response = surface.summarize({"--since": "9" * 3000, "--limit": limit})
+
+    assert response.blocks is not None
+    assert len(response.blocks[1]["elements"][0]["value"]) < 200
+
+
+def test_a_since_longer_than_any_calendar_summarizes_from_the_start(surface: _Surface) -> None:
+    surface.summarize({"--since": "999999999d"})
+
+    assert surface.reader.reads[0]["since"] == STARTED
+
+
+class TestWithoutANamedLocale:
+    """A request naming no locale is answered in the instance's languages, French first here."""
+
+    @pytest.fixture
+    def both(self, monkeypatch: pytest.MonkeyPatch) -> _Surface:
+        return _Surface(monkeypatch, languages=("fr-FR", "en-US"))
+
+    def test_a_refusal_is_one_line_per_language(self, both: _Surface) -> None:
+        response = both.summarize(channel_id="C0OTHER", locale="")
+
+        assert response.message == f"{NOT_AN_INCIDENT['fr-FR']}\n{NOT_AN_INCIDENT['en-US']}"
+
+    def test_the_confirmation_is_one_line_per_language_and_one_button(self, both: _Surface) -> None:
+        both.make_security_incident()
+
+        response = both.summarize(locale="")
+
+        assert response.message == f"{CONFIRM['fr-FR']}\n{CONFIRM['en-US']}"
+        assert response.blocks is not None
+        (button,) = response.blocks[1]["elements"]
+        assert button["text"]["text"] == "Résumer quand même | Summarize anyway"
+
+    def test_the_summary_appears_once_between_the_bots_own_lines(self, both: _Surface) -> None:
+        response = both.summarize(locale="")
+
+        header, body, disclaimer = response.message.split("\n\n")
+        assert header.splitlines() == ["🧾 Résumé de l'incident généré par l'IA", "🧾 AI-generated Incident summary"]
+        assert body == "the summary body"
+        assert disclaimer.splitlines()[1] == DISCLAIMER
+        assert len(disclaimer.splitlines()) == 2
+        assert response.blocks is not None
+        assert [block["type"] for block in response.blocks] == ["header", "header", "section", "section"]
 
 
 @pytest.mark.parametrize(("raw", "expected"), [(25, 25), ("30", 30), ("bad", 750), (9999, 1000)])

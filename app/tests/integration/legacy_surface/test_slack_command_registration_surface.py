@@ -472,6 +472,23 @@ def test_incident_summarize_with_empty_history_says_there_is_nothing_yet(
     assert only_response(incident_channel)["text"] == "There's nothing to summarize yet in this channel."
 
 
+@pytest.mark.usefixtures("response_catalogues")
+def test_incident_summarize_outside_an_incident_channel_is_refused_and_reads_no_history(
+    incident_channel: SlackCommandHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another channel gets the refusal privately; Slack is asked for none of its messages and no model is called."""
+    writer = InMemoryAIWriter()
+    monkeypatch.setattr(incident_response_providers, "ai_writer", lambda: writer)
+
+    incident_channel.dispatch("sre", "incident summarize", channel_id="C0OTHER")
+
+    reply = only_response(incident_channel)
+    assert reply["response_type"] == "ephemeral"
+    assert reply["text"] == "This channel is not an incident channel, so there is nothing to summarize."
+    assert "conversations_history" not in [name for name, _ in incident_channel.client.calls]
+    assert writer.calls == []
+
+
 # --- packages/geolocate -----------------------------------------------------
 
 

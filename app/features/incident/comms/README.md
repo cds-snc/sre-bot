@@ -166,7 +166,9 @@ only while the model runs.
 Security gate: before a model call, `generate_status_update_draft` asks the
 incident core security guard, `check_security_confirmation`, which refuses a security incident,
 or one whose flag cannot be read, with
-`SECURITY_CONFIRMATION_REQUIRED` unless called with `security_confirmed=True`.
+`SECURITY_CONFIRMATION_REQUIRED` unless called with `security_confirmed=True`. The guard
+logs each confirmed call (`incident_security_confirmed`: the incident, the responder and
+`status_update_draft`).
 A legacy incident stored without the flag reads as not a security incident.
 The form then comes back with a warning and a confirmation checkbox; pressing
 Draft with AI with the box checked confirms. A hand-written or saved draft and

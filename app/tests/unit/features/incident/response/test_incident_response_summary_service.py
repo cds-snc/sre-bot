@@ -1,8 +1,10 @@
-"""The catch-up summary service: the window and limit it reads, what the model receives, and its failures.
+"""The catch-up summary service: the command check, the security guard, the window, what the model receives, and its failures.
 
 It runs over a transcript reader that records what it was asked and answers a classified
 failure on request, and over the AI writing capability's in-memory writer, whose recorded
-calls are what the model receives. The current time and the policy are passed in.
+calls are what the model receives, over the in-memory incident store holding one incident
+on the conversation (``_Incidents`` counts and can fail its reads). The current time and
+the policy are passed in. Log events are read with structlog's ``capture_logs``.
 """
 
 from collections.abc import Sequence
@@ -11,12 +13,20 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from structlog.testing import capture_logs
 
 from capabilities.ai_writing.adapters.in_memory import InMemoryAIWriter, WritingCall
 from contracts.operations import ErrorCode, OperationResult, OperationStatus
-from features.incident.core.api import CapturedMessage, ConversationReference, IncidentTranscriptReader, TranscriptMessage
-from features.incident.response.service.summary import SummaryPolicy, summarize_incident_conversation
-from tests.factories.incident import slack_conversation
+from features.incident.core.adapters.in_memory import InMemoryIncidentStore
+from features.incident.core.api import (
+    CapturedMessage,
+    ConversationReference,
+    Incident,
+    IncidentTranscriptReader,
+    TranscriptMessage,
+)
+from features.incident.response.service.summary import SummaryPolicy, SummaryStop, summarize_incident_conversation
+from tests.factories.incident import binding_on, declared_incident, incident_on, slack_conversation
 
 pytestmark = pytest.mark.unit
 
@@ -27,6 +37,7 @@ MESSAGES = (
     TranscriptMessage(author="Ada", text="prod is down", posted_at=STARTED),
     TranscriptMessage(author="Bob", text="on it, rolling back"),
 )
+INCIDENT_ID = "inc-uuid-1"
 CONVERSATION = slack_conversation("C123")
 POLICY = SummaryPolicy(
     history_limit=200,
@@ -91,20 +102,55 @@ class FakeTranscriptReader:
         raise NotImplementedError
 
 
+class _Incidents(InMemoryIncidentStore):
+    """Holds the one incident; counts its lookups and flag reads, and answers ``lookup`` or ``flag`` when given."""
+
+    def __init__(
+        self,
+        *incidents: Incident,
+        lookup: OperationResult[Incident] | None = None,
+        flag: OperationResult[bool] | None = None,
+    ) -> None:
+        super().__init__()
+        for incident in incidents or (incident_on("C123", INCIDENT_ID),):
+            self.seed(incident)
+        self._lookup = lookup
+        self._flag = flag
+        self.lookups: list[ConversationReference] = []
+        self.flag_reads: list[str] = []
+
+    async def find_by_conversation(self, conversation: ConversationReference) -> OperationResult[Incident]:
+        self.lookups.append(conversation)
+        return self._lookup if self._lookup is not None else await super().find_by_conversation(conversation)
+
+    async def read_security_flag(self, incident_id: str) -> OperationResult[bool]:
+        self.flag_reads.append(incident_id)
+        return self._flag if self._flag is not None else await super().read_security_flag(incident_id)
+
+
+def _security_incidents() -> _Incidents:
+    return _Incidents(incident_on("C123", INCIDENT_ID, security_incident=True))
+
+
 async def _summarize(
     reader: FakeTranscriptReader | None = None,
     writer: InMemoryAIWriter | None = None,
     *,
+    incidents: _Incidents | None = None,
+    security_confirmed: bool = False,
     policy: SummaryPolicy = POLICY,
     at: datetime = AT,
     since: timedelta | None = None,
     limit: int | None = None,
 ) -> OperationResult[str]:
     return await summarize_incident_conversation(
+        incidents or _Incidents(),
         reader or FakeTranscriptReader(),
         writer or InMemoryAIWriter(),
         policy,
         CONVERSATION,
+        user_id="U9",
+        security_confirmed=security_confirmed,
         at=at,
         since=since,
         limit=limit,
@@ -269,3 +315,133 @@ async def test_the_writers_error_is_returned_unchanged() -> None:
     error: OperationResult[str] = OperationResult.transient_error("rate limited", "RATE_LIMITED", retry_after=7)
 
     assert await _summarize(writer=InMemoryAIWriter(result=error)) is error
+
+
+class TestCommandCheck:
+    @pytest.mark.parametrize(
+        "lookup",
+        [
+            OperationResult[Incident].error(OperationStatus.NOT_FOUND, "none", error_code=ErrorCode.NOT_AN_INCIDENT),
+            OperationResult[Incident].permanent_error("two", error_code=ErrorCode.AMBIGUOUS_INCIDENT_CONVERSATION),
+            OperationResult[Incident].permanent_error("bad", error_code=ErrorCode.INCIDENT_RECORD_UNREADABLE),
+            OperationResult[Incident].transient_error("throttled", error_code="THROTTLED", retry_after=3),
+        ],
+        ids=["not-an-incident", "ambiguous", "unreadable", "store-failure"],
+    )
+    async def test_a_refused_lookup_is_returned_classified_and_nothing_is_read_or_written(
+        self, lookup: OperationResult[Incident]
+    ) -> None:
+        reader, writer, incidents = FakeTranscriptReader(), InMemoryAIWriter(), _Incidents(lookup=lookup)
+
+        result = await _summarize(reader, writer, incidents=incidents)
+
+        assert (result.status, result.error_code, result.retry_after) == (lookup.status, lookup.error_code, lookup.retry_after)
+        assert result.data is SummaryStop.INCIDENT_LOOKUP
+        assert (reader.start_lookups, reader.reads, writer.calls, incidents.flag_reads) == ([], [], [], [])
+
+    async def test_the_records_conversation_is_read_not_the_one_the_command_ran_in(self) -> None:
+        """Run from a secondary conversation, the summary is still of the incident's own."""
+        reader, incidents = FakeTranscriptReader(), _Incidents(incident_on("C0PRIMARY", INCIDENT_ID))
+        incidents.bind(binding_on("C123", INCIDENT_ID, primary=False))
+
+        await _summarize(reader, incidents=incidents)
+
+        assert reader.start_lookups == [slack_conversation("C0PRIMARY")]
+        assert [read["conversation"] for read in reader.reads] == [slack_conversation("C0PRIMARY")]
+
+    async def test_an_incident_without_a_conversation_is_an_empty_history_and_reads_nothing(self) -> None:
+        reader, writer = FakeTranscriptReader(), InMemoryAIWriter()
+        incidents = _Incidents(lookup=OperationResult.success(declared_incident(INCIDENT_ID)))
+        incidents.seed(declared_incident(INCIDENT_ID))
+
+        result = await _summarize(reader, writer, incidents=incidents)
+
+        assert result.error_code == ErrorCode.EMPTY_HISTORY
+        assert (reader.start_lookups, reader.reads, writer.calls) == ([], [], [])
+
+    async def test_without_ai_writing_no_incident_is_looked_up(self) -> None:
+        incidents = _security_incidents()
+
+        result = await _summarize(writer=InMemoryAIWriter(available=False), incidents=incidents)
+
+        assert result.error_code == ErrorCode.AI_WRITING_UNAVAILABLE
+        assert (incidents.lookups, incidents.flag_reads) == ([], [])
+
+
+class TestSecurityConfirmation:
+    UNREADABLE = OperationResult[bool].transient_error("throttled", error_code="THROTTLED")
+
+    @pytest.mark.parametrize(
+        "incidents",
+        [_security_incidents(), _Incidents(flag=UNREADABLE), _Incidents(flag=OperationResult[bool].success(None))],
+        ids=["security-incident", "unreadable-flag", "absent-flag"],
+    )
+    async def test_it_is_refused_and_nothing_is_read_or_written_until_confirmed(self, incidents: _Incidents) -> None:
+        reader, writer = FakeTranscriptReader(), InMemoryAIWriter()
+
+        result = await _summarize(reader, writer, incidents=incidents)
+
+        assert (result.status, result.error_code) == (
+            OperationStatus.PERMANENT_ERROR,
+            ErrorCode.SECURITY_CONFIRMATION_REQUIRED,
+        )
+        assert (reader.start_lookups, reader.reads, writer.calls) == ([], [], [])
+
+    async def test_confirmed_it_reads_no_flag_and_writes_once(self) -> None:
+        writer, incidents = InMemoryAIWriter(), _security_incidents()
+
+        result = await _summarize(writer=writer, incidents=incidents, security_confirmed=True)
+
+        assert result.is_success
+        assert (len(writer.calls), incidents.flag_reads) == (1, [])
+
+    async def test_an_incident_that_is_not_a_security_incident_needs_no_confirmation(self) -> None:
+        incidents = _Incidents()
+
+        assert (await _summarize(incidents=incidents)).is_success
+        assert incidents.flag_reads == [INCIDENT_ID]
+
+    async def test_a_confirmed_summary_is_logged_once_with_the_incident_the_user_and_the_action(self) -> None:
+        with capture_logs() as logs:
+            await _summarize(incidents=_security_incidents(), security_confirmed=True)
+
+        assert [log for log in logs if log["event"] == "incident_security_confirmed"] == [
+            {
+                "event": "incident_security_confirmed",
+                "log_level": "info",
+                "incident_id": INCIDENT_ID,
+                "user_id": "U9",
+                "action": "summarize",
+            }
+        ]
+
+    async def test_a_refusal_is_logged_with_the_incident(self) -> None:
+        with capture_logs() as logs:
+            await _summarize(incidents=_security_incidents())
+
+        (event,) = [log for log in logs if log["event"].startswith("incident_s") and "security" in log["event"]]
+        assert (event["event"], event["log_level"]) == ("incident_summary_security_confirmation_required", "info")
+        assert (event["incident_id"], event["error_code"]) == (INCIDENT_ID, ErrorCode.SECURITY_CONFIRMATION_REQUIRED)
+
+    async def test_an_unreadable_flag_is_logged_as_a_warning_with_the_read_error(self) -> None:
+        with capture_logs() as logs:
+            result = await _summarize(incidents=_Incidents(flag=self.UNREADABLE))
+
+        (event,) = [log for log in logs if log["event"].startswith("incident_s") and "security" in log["event"]]
+        assert (event["event"], event["log_level"]) == ("incident_summary_security_flag_unreadable", "warning")
+        assert result.data is SummaryStop.SECURITY_FLAG
+        assert (event["status"], event["read_error_code"]) == (OperationStatus.TRANSIENT_ERROR, "THROTTLED")
+        assert (event["incident_id"], event["error_code"]) == (INCIDENT_ID, ErrorCode.SECURITY_CONFIRMATION_REQUIRED)
+
+    @pytest.mark.parametrize("confirmed", [True, False])
+    async def test_no_log_holds_message_text(self, confirmed: bool) -> None:
+        """The transcript holds a distinctive message; every captured value is checked for it."""
+        with capture_logs() as logs:
+            await _summarize(
+                FakeTranscriptReader((TranscriptMessage("Ada", "credentials leaked", STARTED),)),
+                incidents=_security_incidents(),
+                security_confirmed=confirmed,
+            )
+
+        assert logs
+        assert all("credentials leaked" not in str(value) for log in logs for value in log.values())

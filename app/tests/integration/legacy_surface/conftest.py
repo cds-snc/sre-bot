@@ -154,14 +154,14 @@ class SlackCommandHarness:
     records: InMemoryRecordStore = field(default_factory=InMemoryRecordStore)
     responses: list[dict[str, Any]] = field(default_factory=list)
 
-    def dispatch(self, command: str, text: str = "") -> BoltResponse:
+    def dispatch(self, command: str, text: str = "", *, channel_id: str = CHANNEL_ID) -> BoltResponse:
         """Send one slash command through ``App.dispatch`` as Slack would."""
         body = urlencode(
             {
                 "command": f"/{self.command_prefix}{command}",
                 "text": text,
                 "user_id": USER_ID,
-                "channel_id": CHANNEL_ID,
+                "channel_id": channel_id,
                 "team_id": TEAM_ID,
                 "trigger_id": TRIGGER_ID,
                 "response_url": RESPONSE_URL,
