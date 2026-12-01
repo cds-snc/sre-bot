@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-01T15:42:00Z'
-updated_date: '2026-12-01T17:28:00Z'
+updated_date: '2026-12-01T17:59:00Z'
 labels:
   - migration
   - webhooks
@@ -84,4 +84,6 @@ Precedent: TASK-145.7.8 (dry_run PR, report read, apply PR).
 2026-12-01: pre-merge count of records the job would refuse: 0 (human, read-only; spaces-only values not covered). Plan v2 approved (human).
 
 2026-12-01 dry-run half implemented (TDD): production.toml [webhooks] upgrade_mode = dry_run; test_webhooks_settings_environments.py (failed first for production, then passed); README run procedure; incident-management.md rule 3. Verified: see the PR body. AC #1 stays open until the dry-run and apply reports are recorded; AC #2 after the apply.
+
+2026-12-01 review (Copilot, #1925): a run is complete on an apply report with outcome succeeded, no failures and pending 0, since a failed read also reports pending 0; README and incident-management.md rule 3 reworded.
 <!-- SECTION:NOTES:END -->

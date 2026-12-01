@@ -36,12 +36,13 @@ legacy path and the legacy on/off switch keeps working. It ships with `[webhooks
 - **A blocked run.** An unreadable record, an unverified Slack tenant or a read past the cap fails
   the run before its first write, logged at error, so the error alarm fires on every run. Set the
   mode to `off`, fix the record by hand, then dry run again.
-- **After the apply.** Once a report shows `pending` 0, a pull request sets the mode back to `off`:
+- **After the apply.** A run is complete when an `apply` report shows `outcome` succeeded, no
+  `failures` and `pending` 0 (a failed read also reports `pending` 0). A pull request then sets the mode back to `off`:
   one record the job refuses (the legacy create accepts a spaces-only name) fails every run while
   the mode is on. A developer switches it on for themselves with `WEBHOOKS__UPGRADE_MODE` in `app/.env`.
 - **Rerun.** The legacy create writes records without the marker until it is deleted, so run the job
   again before the instances are assigned a protocol, before the management API lists them (it reads
-  by `instance_ref`) and after the legacy create is gone; confirm `pending` 0 before the job is deleted.
+  by `instance_ref`) and after the legacy create is gone; confirm a complete run before the job is deleted.
 
 ## Classification
 
