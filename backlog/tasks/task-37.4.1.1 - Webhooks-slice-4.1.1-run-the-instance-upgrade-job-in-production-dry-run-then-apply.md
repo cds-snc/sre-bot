@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-01T15:42:00Z'
-updated_date: '2026-12-01T17:59:00Z'
+updated_date: '2026-12-01T20:01:00Z'
 labels:
   - migration
   - webhooks
@@ -74,6 +74,20 @@ Q2 environments: settled. Rule 3 says per environment and TASK-145.7.8 changed o
 Scope edits on approval
 - This task: "the mode stays on apply, or returns to off" becomes "returns to off after a clean apply".
 - TASK-37.4.2.1: the observation writes by the record's key and also works on a record without the shape. TASK-37.4.2.2, TASK-37.6.1, TASK-37.6.2: rerun lines as above.
+
+APPLY HALF, plan v1 (2026-12-01), awaiting human approval. Branch task-37.4.1.1-upgrade-apply. Gate met: the 19:33:51Z dry run (zero blockers, 123 of 123 to upgrade) and the DynamoDB Local run below.
+
+PR (3 config lines, 1 test edit, 1 README bullet, TASK-204's file)
+1. TDD: test_webhooks_settings_environments.py: production resolves apply with interval 5, lease 900, cap 1000 (failing first); ci and local unchanged.
+2. app/config/production.toml [webhooks]: upgrade_mode = "apply", upgrade_interval_minutes = 5 (human, 2026-12-01: the first run about 5 minutes after the deploy instead of 30). The off PR removes both.
+3. capabilities/webhooks/README.md: lower the interval in the same PR to read a report sooner; any deploy restarts the wait.
+4. TASK-204's file ships with this PR.
+
+Why 5 minutes is safe: a run is one scan and, once, 123 guarded updates (seconds); the hold is min(lease 900 s, interval minus the margin), so one replica runs per tick; on-demand capacity (max 1000 write units) has no provisioned throttle, unlike the incident table's five-run apply. Reruns write nothing.
+
+Blast radius: 123 records each gain 4 attributes the legacy code ignores, and the sparse by_instance_ref index gains 123 entries; no legacy attribute changes. A blocked run fails before its first write and alarms every 5 minutes until the mode is off. The attributes cannot be reverted by a git revert and do not need to be. Rollback: a PR setting the mode to off.
+
+Human steps after the deploy: about 5 to 10 minutes later read the report: expect outcome succeeded, upgraded 123 (plus any created since), pending 0, failures none, then a later report with already_upgraded equal to scanned and to_upgrade 0. Then AC #2: post one test to a webhook and toggle one test webhook off and on in /sre webhooks (named by the human, no id in the notes). Then the off PR.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -86,4 +100,10 @@ Precedent: TASK-145.7.8 (dry_run PR, report read, apply PR).
 2026-12-01 dry-run half implemented (TDD): production.toml [webhooks] upgrade_mode = dry_run; test_webhooks_settings_environments.py (failed first for production, then passed); README run procedure; incident-management.md rule 3. Verified: see the PR body. AC #1 stays open until the dry-run and apply reports are recorded; AC #2 after the apply.
 
 2026-12-01 review (Copilot, #1925): a run is complete on an apply report with outcome succeeded, no failures and pending 0, since a failed read also reports pending 0; README and incident-management.md rule 3 reworded.
+
+2026-12-01 production dry-run report (human ran the README command; run at 19:33:51Z, image 9d8d9f32): mode dry_run, outcome succeeded, failures none, cap 1000, scanned 123, already_upgraded 0, to_upgrade 123, upgraded 0, guard_lost 0, pending 123, unreadable none, tenant_check success. Zero blockers: the apply's gate is met.
+
+2026-12-01 DynamoDB Local check (real DynamoDBRecordStore, a temporary table with the by_instance_ref index, dropped afterwards): dry run wrote nothing; apply upgraded 4 of 4 and kept every legacy attribute; the rerun wrote nothing; the index gained 4 entries; an upgraded record still reads as not provisioned; a changed record lost the guard and a deleted one was not recreated.
+
+2026-12-01 apply half implemented (TDD): production.toml upgrade_mode = apply and upgrade_interval_minutes = 5, both removed by the off PR; settings test failed first for production, then passed; README run procedure. Gates: 9103 passed, mypy Found 32 errors in 10 files, ruff and the make checks. Open: the apply report (AC #1) and the legacy delivery and toggle check (AC #2), both human after the deploy.
 <!-- SECTION:NOTES:END -->
