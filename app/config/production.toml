@@ -35,6 +35,10 @@ policy_group_id = "S0CHP1YRQNQ"
 # Incident legacy upgrade job: applied 2026-11-26, off until the rerun (features/incident/README.md, run procedure).
 upgrade_mode = "off"
 
+[webhooks]
+# Instance upgrade job: a dry run, off again after its apply (capabilities/webhooks/README.md, run procedure).
+upgrade_mode = "dry_run"
+
 [sre_ops]
 sre_ops_channel_id = "C0388M21LKZ"
 

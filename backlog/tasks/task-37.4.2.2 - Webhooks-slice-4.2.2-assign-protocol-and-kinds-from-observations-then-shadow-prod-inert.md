@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-01T15:42:00Z'
+updated_date: '2026-12-01T17:22:00Z'
 labels:
   - migration
   - webhooks
@@ -51,3 +52,9 @@ Planning note: the app has no OpenFeature dependency and configuration.md adds t
 - [ ] #10 In shadow, each delivery records, keyed by instance_ref, its Content-Type and, for SNS, the topic, and any reason the new route would refuse it (status and rule: media type, body cap, strict JSON, signature, topic); never payload values, and never the URL token (test)
 - [ ] #11 The ops note lists, per instance, the requests the new route would refuse and the topics learned, so a human can review them before cutover (review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-01 (TASK-37.4.1.1, human-approved): rerun the shape step (dry run, apply) before the assignment, so records the legacy create wrote since have an instance_ref; this task says how long its own apply window lasts (incident-management.md rule 3).
+<!-- SECTION:NOTES:END -->

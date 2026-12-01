@@ -4,6 +4,7 @@ title: 'Webhooks slice 4.2.1: record what each instance receives (prod, inert)'
 status: To Do
 assignee: []
 created_date: '2026-12-01T15:42:00Z'
+updated_date: '2026-12-01T17:22:00Z'
 labels:
   - migration
   - webhooks
@@ -31,3 +32,9 @@ The observe step (created 2026-12-01, human-approved; decisions/webhooks.md sect
 - [ ] #3 No payload value, URL token or sender address is recorded or logged (test)
 - [ ] #4 The TASK-36.2 pins pass unchanged (test)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-01 (TASK-37.4.1.1, human-approved): the observation writes by the record's own key, which the route holds, so it also works on a record without the upgraded shape.
+<!-- SECTION:NOTES:END -->

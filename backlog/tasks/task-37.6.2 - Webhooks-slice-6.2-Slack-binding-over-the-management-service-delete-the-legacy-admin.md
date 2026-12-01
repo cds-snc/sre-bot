@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-12-01T15:42:00Z'
+updated_date: '2026-12-01T17:22:00Z'
 labels:
   - migration
   - webhooks
@@ -62,4 +62,6 @@ Change notice: developer notice: management is in the API and Slack is one inter
 2026-11-27 (Lane B, TASK-37.2.2 planning; Lane A hand-off from TASK-145.7.10): AC added. The adapter's TODO already names this task (migration.md rule 7) and webhooks.md lists it as tolerated until TASK-37.6.2, which replaces the legacy admin surface that displays the count.
 
 2026-12-01 (TASK-37.4.1, human-approved): deleting the legacy create removes the last legacy writer of these records. Run the upgrade job once more, then delete it, its [webhooks] upgrade_* keys and its README procedure here, or in a follow-up once a run reports nothing pending.
+
+2026-12-01 (TASK-37.4.1.1, human-approved): its rerun ends with the mode off (incident-management.md rule 3).
 <!-- SECTION:NOTES:END -->

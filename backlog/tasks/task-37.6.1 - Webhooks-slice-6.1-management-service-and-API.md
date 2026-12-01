@@ -4,7 +4,7 @@ title: 'Webhooks slice 6.1: management service and API'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-12-01T15:42:00Z'
+updated_date: '2026-12-01T17:22:00Z'
 labels:
   - migration
   - webhooks
@@ -68,4 +68,6 @@ Change notice: developer notice, no action: a new authenticated /api/v1/webhooks
 2026-12-01 (TASK-37.4.1 evidence, human-approved): update also sets the optional topic_arns of an SNS instance, since most topics are learned from the TASK-37.4.2 shadow after the backfill.
 
 2026-12-01 (human-approved): the stored owner is optional (none means unclaimed, contact = the destination channel); create and update still require and set one, and update also sets protocol and topic_arns.
+
+2026-12-01 (TASK-37.4.1.1, human-approved): the API reads by instance_ref, so records without one are missing from it: rerun the upgrade job (dry run, apply, off) before it lists instances.
 <!-- SECTION:NOTES:END -->
