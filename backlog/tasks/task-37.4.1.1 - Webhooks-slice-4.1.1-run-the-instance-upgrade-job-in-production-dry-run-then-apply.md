@@ -3,10 +3,10 @@ id: TASK-37.4.1.1
 title: >-
   Webhooks slice 4.1.1: run the instance upgrade job in production (dry run,
   then apply)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-01T15:42:00Z'
-updated_date: '2026-12-01T20:01:00Z'
+updated_date: '2026-12-01T22:00:00Z'
 labels:
   - migration
   - webhooks
@@ -31,8 +31,8 @@ Production: prod data, inert for callers. Revert: a PR setting the mode to off. 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The dry-run and apply reports are recorded as counts in the notes, with zero blockers and nothing pending (human run)
-- [ ] #2 Legacy webhooks still deliver and toggle after the apply (check)
+- [x] #1 The dry-run and apply reports are recorded as counts in the notes, with zero blockers and nothing pending (human run)
+- [x] #2 Legacy webhooks still deliver and toggle after the apply (check)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -106,4 +106,16 @@ Precedent: TASK-145.7.8 (dry_run PR, report read, apply PR).
 2026-12-01 DynamoDB Local check (real DynamoDBRecordStore, a temporary table with the by_instance_ref index, dropped afterwards): dry run wrote nothing; apply upgraded 4 of 4 and kept every legacy attribute; the rerun wrote nothing; the index gained 4 entries; an upgraded record still reads as not provisioned; a changed record lost the guard and a deleted one was not recreated.
 
 2026-12-01 apply half implemented (TDD): production.toml upgrade_mode = apply and upgrade_interval_minutes = 5, both removed by the off PR; settings test failed first for production, then passed; README run procedure. Gates: 9103 passed, mypy Found 32 errors in 10 files, ruff and the make checks. Open: the apply report (AC #1) and the legacy delivery and toggle check (AC #2), both human after the deploy.
+
+2026-12-01 production apply report (human ran the README command; run at 21:47:09Z, image f960959f, #1928): mode apply, outcome succeeded, failures none, cap 1000, scanned 123, already_upgraded 0, to_upgrade 123, upgraded 123, guard_lost 0, pending 0, unreadable none, tenant_check success. One run, no throttling. Complete by incident-management.md rule 3. AC #1 checked; AC #2 (legacy delivery and toggle) waits on the human.
+
+2026-12-01 off half implemented (TDD): production.toml's [webhooks] table removed, every environment tested off; README records the run. Gates: 9232 passed, mypy 32 errors in 10 files (pre-existing), ruff and the make checks.
+
+2026-12-01 AC #2 (human): after the apply, a legacy webhook still delivered, and a test webhook was refused when switched off and delivered again when switched back on.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Webhook records upgraded in production: dry run clean, apply upgraded 123 of 123 in one run with nothing pending, mode off again. Reruns belong to TASK-37.4.2.2, 37.6.1 and 37.6.2.
+<!-- SECTION:FINAL_SUMMARY:END -->
