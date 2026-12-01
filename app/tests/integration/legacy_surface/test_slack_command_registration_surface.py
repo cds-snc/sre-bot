@@ -159,7 +159,7 @@ def test_sre_incident_subcommand_forwards_to_incident_helper(
 
     monkeypatch.setattr("modules.sre.platforms.slack.incident_helper.handle_incident_command", fake_handle_incident_command)
 
-    response = slack_command_harness.dispatch("sre", "incident list")
+    response = slack_command_harness.dispatch("sre", "incident products")
 
     assert response.status == 200
     assert only_response(slack_command_harness) == {
@@ -168,7 +168,7 @@ def test_sre_incident_subcommand_forwards_to_incident_helper(
         "response_type": "ephemeral",
     }
     assert len(helper_calls) == 1
-    assert helper_calls[0]["args"] == ["list"]
+    assert helper_calls[0]["args"] == ["products"]
     assert helper_calls[0]["body"]["user_id"] == USER_ID
     assert helper_calls[0]["body"]["channel_id"] == CHANNEL_ID
 

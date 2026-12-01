@@ -4,7 +4,7 @@ title: E4 Coordination foundations
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-12-01T16:46:00Z'
+updated_date: '2026-12-01T20:31:00Z'
 labels:
   - incident
 milestone: m-7
@@ -59,6 +59,14 @@ created: 2026-11-17T20:56:00Z
 ---
 
 2026-11-17 (human, TASK-145.8.3 OQ2): L6a ships the security flag as editable by anyone who passes the incident's command check (incident-management.md:40 reworded; "the coordinator" was undefined). Decide here, with the visibility policy, whether editing the flag (especially true -> false) is restricted and to whom, and define the coordinator role if one is needed.
+
+---
+
+created: 2026-12-01T20:31:00Z
+
+---
+
+2026-12-01 (TASK-145.12.2 program-scope assessment, proposed): AC #2 (incident list) and AC #4 (visibility) should name listing explicitly: every listing of incidents, over HTTP or in Slack, pages on an index query (cloud-portability.md contract 4; AIP-158: pagination at the outset) and enforces the visibility policy. /sre incident list and stale are proposed for retirement in TASK-145.12.2, so a Slack listing, if wanted, is built here over the HTTP one. Needs the human's AC edit.
 
 ---
 <!-- COMMENTS:END -->

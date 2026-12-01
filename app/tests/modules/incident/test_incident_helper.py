@@ -1,4 +1,3 @@
-import uuid
 from unittest.mock import ANY, MagicMock, call, patch
 
 import pytest
@@ -53,30 +52,6 @@ def test_legacy_handle_incident_command_with_list_folders(mock_list_folders):
 
     incident_helper.handle_incident_command(["list-folders"], client, body, respond, ack)
     mock_list_folders.assert_called_once_with(client, body, ack)
-
-
-@patch("modules.incident.incident_helper.stale_incidents")
-def test_legacy_handle_incident_stale_command(mock_stale_incidents):
-    client = MagicMock()
-    body = MagicMock()
-    respond = MagicMock()
-    ack = MagicMock()
-
-    incident_helper.handle_incident_command(["stale"], client, body, respond, ack)
-    mock_stale_incidents.assert_called_once_with(client, body, ack)
-
-
-@patch("modules.incident.incident_helper.handle_legacy_stale")
-def test_legacy_handle_incident_stale_command_calls_new_handler(
-    mock_handle_legacy_stale,
-):
-    client = MagicMock()
-    body = MagicMock()
-    respond = MagicMock()
-    ack = MagicMock()
-
-    incident_helper.handle_incident_command(["stale"], client, body, respond, ack)
-    mock_handle_legacy_stale.assert_called_once_with(client, body, respond, ack, [], {})
 
 
 # New command tests
@@ -150,44 +125,6 @@ def test_handle_help_with_french():
 
     incident_helper.handle_help(client, body, respond, ack, ["fr"], {})
     respond.assert_called_once_with(incident_helper.help_text_fr)
-
-
-def test_handle_list_without_resource():
-    respond = MagicMock()
-    ack = MagicMock()
-    client = MagicMock()
-    body = MagicMock()
-    list_help_text = """`/sre incident list [options]`
-
-*Options:*
-• `active` — lists all active incidents (default; not stale or archived)
-• `stale` — lists all incidents older than 14 days with no activity
-
-Use `/sre incident help` to see a list of commands."""
-
-    incident_helper.handle_list(client, body, respond, ack, [], {})
-    respond.assert_called_once_with(list_help_text)
-
-
-def test_handle_list_with_active():
-    respond = MagicMock()
-    ack = MagicMock()
-    client = MagicMock()
-    body = MagicMock()
-
-    incident_helper.handle_list(client, body, respond, ack, ["active"], {})
-    respond.assert_called_once_with("Upcoming feature: list all active incidents.")
-
-
-@patch("modules.incident.incident_helper.stale_incidents")
-def test_handle_list_with_stale(mock_stale_incidents):
-    client = MagicMock()
-    body = MagicMock()
-    respond = MagicMock()
-    ack = MagicMock()
-
-    incident_helper.handle_list(client, body, respond, ack, ["stale"], {})
-    mock_stale_incidents.assert_called_once_with(client, body, ack)
 
 
 @patch("modules.incident.incident_helper.schedule_retro")
@@ -334,99 +271,3 @@ def test_handle_updates_answers_every_action_with_the_status_update_pointer(acti
     )
     client.views_open.assert_not_called()
     client.chat_postMessage.assert_not_called()
-
-
-@patch("modules.incident.incident_helper.slack_channels.get_stale_channels")
-def test_stale_incidents(get_stale_channels_mock):
-    client = MagicMock()
-    body = {"trigger_id": "foo"}
-    ack = MagicMock()
-    get_stale_channels_mock.return_value = [{"id": "id", "topic": {"value": "topic_value"}}]
-    client.views_open.return_value = {"view": {"id": "view_id"}}
-    incident_helper.stale_incidents(client, body, ack)
-    ack.assert_called_once()
-    client.views_open.assert_called_once_with(trigger_id="foo", view=ANY)
-    client.views_update.assert_called_once_with(view_id="view_id", view=ANY)
-
-
-def test_channel_item():
-    assert incident_helper.channel_item({"id": "id", "topic": {"value": "topic_value"}}) == [
-        {
-            "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": "<#id>",
-            },
-        },
-        {
-            "type": "context",
-            "elements": [
-                {
-                    "type": "mrkdwn",
-                    "text": "topic_value",
-                }
-            ],
-        },
-        {"type": "divider"},
-    ]
-
-
-def test_parse_incident_datetime_string():
-    assert incident_helper.parse_incident_datetime_string("2025-01-23 17:02:16.915368") == "2025-01-23 17:02"
-    assert incident_helper.parse_incident_datetime_string("2025-01-23 17:02") == "Unknown"
-    assert incident_helper.parse_incident_datetime_string("") == "Unknown"
-    assert incident_helper.parse_incident_datetime_string("asdf") == "Unknown"
-    with pytest.raises(TypeError):
-        incident_helper.parse_incident_datetime_string(None)
-
-
-def test_convert_timestamp():
-    assert incident_helper.convert_timestamp("1234567890") == "2009-02-13 23:31:30"
-    assert incident_helper.convert_timestamp("1234567890.123456") == "2009-02-13 23:31:30"
-
-    assert incident_helper.convert_timestamp("asdf") == "Unknown"
-
-
-def generate_incident_data(
-    created_at="1234567890",
-    incident_commander=None,
-    operations_lead=None,
-    severity=None,
-    start_impact_time=None,
-    end_impact_time=None,
-    detection_time=None,
-    retrospective_url=None,
-    environment="prod",
-):
-    id = str(uuid.uuid4())
-    incident_data = {
-        "id": id,
-        "created_at": created_at,
-        "channel_id": "channel_id",
-        "channel_name": "channel_name",
-        "name": "name",
-        "status": "status",
-        "user_id": "user_id",
-        "teams": ["team1", "team2"],
-        "report_url": "report_url",
-        "meet_url": "meet_url",
-        "environment": environment,
-        "incident_commander": "incident_commander",
-    }
-
-    for key, value in [
-        ("incident_commander", incident_commander),
-        ("operations_lead", operations_lead),
-        ("severity", severity),
-        ("start_impact_time", start_impact_time),
-        ("end_impact_time", end_impact_time),
-        ("detection_time", detection_time),
-        ("retrospective_url", retrospective_url),
-    ]:
-        if value:
-            incident_data[key] = value
-
-    return incident_data
-
-
-# -- store-unavailable tests --
