@@ -4,7 +4,7 @@ title: E4 Coordination foundations
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-11-30T19:01:00Z'
+updated_date: '2026-12-01T15:21:00Z'
 labels:
   - incident
 milestone: m-7
@@ -30,7 +30,7 @@ The coordination ADR records the work model proposed in large-scale-incident-ana
 - [ ] #1 The coordination decisions are recorded in a new decisions/incident-coordination.md, with required riders to reliability.md, authorization.md, errors-and-http.md, and feature-packages.md.
 - [ ] #2 An incident HTTP API base exposes incident read/list operations with the repository error mapping and caller identity boundaries.
 - [ ] #3 Member and engagement persistence is available through typed contracts and fakes, with no cross-domain concrete infrastructure imports.
-- [ ] #4 A person-based roster supports role-derived and manually added members, and every incident read path enforces the visibility policy; authorization does not expand IdP or platform groups.
+- [ ] #4 A person-based roster supports role-derived and manually added members, and every incident read path, the AI reads included (summarize, draft, status-update drafting, wherever they are run from), enforces the visibility policy; authorization does not expand IdP or platform groups.
 - [ ] #5 Atomic multi-item writes and the outbox relay are usable by coordination through TASK-34, and targeted tests cover success, authorization, embargo visibility, and error mapping.
 - [ ] #6 The incident HTTP API routes pass the TASK-163 edge test with no terraform change (under /api/v1/, authenticated by get_current_user unless public by decision); if this is the first authenticated /api/v1 route live in production, deploy-checks post edge runs with a Backstage token (bad token 401 with WWW-Authenticate: Bearer, valid token outside 401/403); POST bodies over 8 KB are blocked by the WAF Common Rule Set outside /hook/, so the API sizes requests under it or the epic records a scope-down decision
 - [ ] #7 decisions/incident-coordination.md records D35–D38 (findings as optional records with an external reference and never a register, per-repository progress on action items, where action items live with the root incident id, incident-wide embargo with tracked disclosure dates) and adds no task or action-item record type beside the core/ one.
@@ -45,6 +45,8 @@ The coordination ADR records the work model proposed in large-scale-incident-ana
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-18 (human, TASK-145.7.9 OQ3): the HTTP declare route moved here from TASK-145.7.9, since this task owns the incident HTTP API base, caller identity and the edge test; needs TASK-131 (declared permissions). The declare service it calls is platform-neutral (TASK-145.7.9).
+
+2026-12-01 (human, TASK-145.9.4 assessment): AC #4 names the AI reads. Summarize, draft and status-update drafting read the primary conversation wherever they are run from; not reachable from another conversation while an incident has one.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

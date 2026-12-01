@@ -163,8 +163,8 @@ with the instructions when given, keeps the stage floor and strict parsing,
 and stores the result as the next draft. The modal shows a generating view
 only while the model runs.
 
-Security gate: before a model call, `generate_status_update_draft` reads the
-flag with `IncidentStore.read_security_flag` and refuses a security incident,
+Security gate: before a model call, `generate_status_update_draft` asks the
+incident core security guard, `check_security_confirmation`, which refuses a security incident,
 or one whose flag cannot be read, with
 `SECURITY_CONFIRMATION_REQUIRED` unless called with `security_confirmed=True`.
 A legacy incident stored without the flag reads as not a security incident.

@@ -4,7 +4,9 @@ Subdomains of the incident feature import this module and nothing else from
 ``core``: the interfaces every subdomain works on, their domain types, the
 functions that build or provide their implementations, and
 ``find_incident_for_conversation``, the command check every incident command
-applies first. ``IncidentStore`` reads the incident record and
+applies first. ``check_security_confirmation`` is the check every subdomain applies before
+incident content reaches a model, and ``render_transcript`` the one rendering of a
+transcript for it. ``IncidentStore`` reads the incident record and
 ``StatusUpdateStore`` and ``TimelineStore`` keep each public status update and each
 timeline entry as its own record under the incident id; entry points build them per
 service scope with ``build_incident_store``, ``build_status_update_store`` and
@@ -37,6 +39,7 @@ configured systems; the declare path's plugin calls it at startup.
 """
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
 from typing import Protocol, runtime_checkable
@@ -100,7 +103,9 @@ from features.incident.core.domain import (
     TimelineEntryKind,
     TranscriptMessage,
     VideoCallReference,
+    format_incident_time,
     incident_conversation_names,
+    render_transcript,
 )
 from features.incident.core.legacy_upgrade import LegacyUpgrade, RolesRead, UpgradeReport
 from features.incident.core.store import (
@@ -154,6 +159,7 @@ __all__ = [
     "ReportReference",
     "ScheduledMeeting",
     "SectionDraft",
+    "SecurityCheck",
     "SeverityChange",
     "StatusUpdate",
     "StatusUpdateOrigin",
@@ -174,8 +180,10 @@ __all__ = [
     "build_status_update_store",
     "build_timeline_store",
     "captured_entry_id",
+    "check_security_confirmation",
     "conversation_is_writable",
     "find_incident_for_conversation",
+    "format_incident_time",
     "get_calendar_availability",
     "get_incident_conversation",
     "get_incident_list_projection",
@@ -186,6 +194,7 @@ __all__ = [
     "get_video_call",
     "incident_conversation_names",
     "read_incident_roles",
+    "render_transcript",
     "resolve_new_incident_system",
     "slack_conversation_link",
     "slack_message_posted_at",
@@ -817,6 +826,34 @@ async def find_incident_for_conversation(store: IncidentStore, conversation: Con
     store failure is a classified error result, never an exception.
     """
     return await store.find_by_conversation(conversation)
+
+
+@dataclass(frozen=True)
+class SecurityCheck:
+    """Whether incident content may reach a model; the caller words and logs a refusal.
+
+    Attributes:
+        allowed: The responder confirmed, or the incident is not a security incident.
+        failed_read: The flag's failed read, when that is why the check refused.
+    """
+
+    allowed: bool
+    failed_read: OperationResult[bool] | None = None
+
+
+async def check_security_confirmation(incidents: IncidentStore, incident_id: str, *, confirmed: bool) -> SecurityCheck:
+    """Say whether the incident's content may reach a model without (or with) the responder's confirmation.
+
+    Confirmation is explicit consent, so the flag is not read when given. Otherwise
+    only a flag read as false allows: a security incident is refused, and so is a
+    flag that cannot be read (decisions/incident-management.md, the security guard).
+    """
+    if confirmed:
+        return SecurityCheck(allowed=True)
+    flag = await incidents.read_security_flag(incident_id)
+    if not flag.is_success:
+        return SecurityCheck(allowed=False, failed_read=flag)
+    return SecurityCheck(allowed=flag.data is False)
 
 
 async def conversation_is_writable(

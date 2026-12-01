@@ -12,7 +12,7 @@ incident dispatcher's unknown-command reply. That ``status-update`` stays
 registered is pinned by ``test_registered_command_tree_is_unchanged``.
 
 The legacy incident handler posts through the SRE platform module's own Web
-API client, so that client is replaced with the harness's fake. The incident
+API client (``legacy_sre_web_client_seam``), which is the harness's fake. The incident
 store lookups are replaced with recorders on the module attributes the legacy
 paths resolve at call time, so any store access would be recorded.
 """
@@ -23,9 +23,8 @@ from typing import Any
 import pytest
 
 from modules.incident import db_operations
-from modules.sre.platforms import slack as sre_slack
 
-from .conftest import RESPONSE_URL, SlackCommandHarness
+from .conftest import RESPONSE_URL, LegacyHandlerHarness, SlackCommandHarness
 
 pytestmark = pytest.mark.integration
 
@@ -61,9 +60,15 @@ class IncidentStore:
 
 
 @pytest.fixture
-def harness(slack_command_harness: SlackCommandHarness, monkeypatch: pytest.MonkeyPatch) -> SlackCommandHarness:
-    """The command harness with the legacy SRE handler posting through its fake Slack client."""
-    monkeypatch.setattr(sre_slack, "_web_client", lambda: slack_command_harness.client)
+def harness(
+    legacy_handler_harness: LegacyHandlerHarness, legacy_sre_web_client_seam: None, slack_command_harness: SlackCommandHarness
+) -> SlackCommandHarness:
+    """The command harness sharing one fake Slack client with the legacy SRE handler.
+
+    The command harness is built last, so its response_url capture is the active one.
+    """
+    slack_command_harness.client = legacy_handler_harness.client
+    slack_command_harness.provider._client = legacy_handler_harness.client
     return slack_command_harness
 
 
