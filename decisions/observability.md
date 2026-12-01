@@ -37,7 +37,7 @@ The pieces exist separately today — structlog is configured with UTC timestamp
 
 **Correlation:** one ASGI middleware, first in the stack: accept a valid inbound `traceparent`/`X-Request-ID`, else generate a UUIDv4; **bind it to `contextvars` as `request_id`** (one name, everywhere); echo `X-Request-ID` on responses; include it in problem-details bodies. Malformed inbound IDs are silently replaced (injection defense). Platform transports bind the same key at their inbound boundary; queue messages and outbox events carry it so consumers re-bind it. `request_id` is correlation only — it changes on every redelivered request and is **never** used as an idempotency key ([reliability.md](reliability.md)).
 
-The audit trail for security events (auth failures, dev-bypass use, authz denials) uses the same pipeline with a dedicated logger name — separable downstream without a second stack.
+The audit trail for security events (auth failures, dev-bypass use, authz denials) uses the same pipeline with a dedicated logger name — separable downstream without a second stack. A responder's consent to send a security incident's content to a model is one INFO event, `incident_security_confirmed` (`incident_id`, `user_id`, `action`, never content), logged by the incident core guard ([incident-management.md](incident-management.md)); TASK-191 decides its audit record.
 
 ## Consequences
 
@@ -68,3 +68,4 @@ Tickets: TASK-28 (middleware and logging pipeline), TASK-94 (CloudWatch alarms o
 - 2026-11-03: startup logging rule: one INFO event per lifespan phase with counts, per-item detail at DEBUG, configuration only in the generated summaries, library loggers at WARNING, a boot test bounding a ci boot (TASK-28.4, plan approved; holds once it merges). Sources: OpenTelemetry logs data model, OWASP Logging Cheat Sheet, Spring Boot logging, ASP.NET Core Generic Host, structlog standard-library guide.
 - 2026-11-17: rebuilt surfaces send legacy Sentinel events with minimal named fields, never request bodies, until TASK-122; the first is `incident_channel_archived` (`{incident_id, conversation_id, user_id, at}`, once per archive; TASK-145.8.5 OQ8, TASK-145.8.5.3, human).
 - 2026-11-19: AI writing source text and model output are logged as shape only, never as text or a preview; content capture would be opt-in and off by default (TASK-134, human, plan review). Sources: OpenTelemetry GenAI semantic conventions (https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-spans.md), OWASP Logging Cheat Sheet (https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html).
+- 2026-12-01: the security-incident consent event is named (TASK-145.9.4.2, human).

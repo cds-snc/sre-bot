@@ -3,7 +3,7 @@ id: doc-19
 title: Stack L2 handoff
 type: guide
 created_date: '2026-11-27T18:22:00Z'
-updated_date: '2026-12-01T14:00:00Z'
+updated_date: '2026-12-01T17:00:00Z'
 ---
 ## Stack
 
@@ -28,10 +28,10 @@ Bottom first. A layer is one task, one branch, one PR.
 | 18.L10b.2 | TASK-145.9.2.2 core ports (dark) | `stack-l2/task-145.9.2.2-capture-ports` | #1909 | merged | 2026-11-30 20:13 UTC (05f4a34f); task Done |
 | 18.L10b.3 | TASK-145.9.2.3 timeline capture cutover | `stack-l2/task-145.9.2.3-capture-cutover` | #1912 | merged | 2026-11-30 22:34 UTC (74c042a7), deployed; task Done |
 | 18.L10b.4 | TASK-145.9.2.4 nudge and ignore cutover | `stack-l2/task-145.9.2.4-nudge-cutover` | #1913 | in review | bottom open layer, base main, 867b54d8; its Copilot thread is resolved; needs an approval; merges on its own day, away from 16:00 UTC; Done ships with the PR |
-| 18.L10c | TASK-145.9.3 summarize moved into response (pure move, size exception) | `stack-l2/task-145.9.3-summarize-move` | #1920 | in review | top layer: stays open until 18.L10d.1 is submitted; three commits (rule 3 exception, then 7d455744 for the Copilot review); its two Copilot threads are still to resolve; Done ships with the PR |
+| 18.L10c | TASK-145.9.3 summarize moved into response (pure move, size exception) | `stack-l2/task-145.9.3-summarize-move` | #1920 | in review | 7d455744; checks green; its Copilot threads are resolved; merges after #1913; Done ships with the PR |
 | 18.L10d | TASK-145.9.4 coordinator of 18.L10d.1 to 18.L10d.3 | - | - | in progress | plan and two layers approved 2026-12-01; OQ1 (a), the button; ruling comment on the task |
-| 18.L10d.1 | TASK-145.9.4.1 core security guard and transcript rendering (no behaviour change) | `stack-l2/task-145.9.4.1-guard-rendering` | not submitted | ready | above #1920; gates green 2026-12-01; Done ships with the PR |
-| 18.L10d.2 | TASK-145.9.4.2 summarize: command check, confirmation button, reply languages, confirmation event in the core guard | `stack-l2/task-145.9.4.2-summarize-check` | - | plan approved | production cutover, its own quiet day; user announcement and screenshots; consent text in incident-management.md |
+| 18.L10d.1 | TASK-145.9.4.1 core security guard and transcript rendering (no behaviour change) | `stack-l2/task-145.9.4.1-guard-rendering` | #1921 | in review | 6bcd3420, above #1920; checks green, no review thread; merges after #1920 and once 18.L10d.2 is submitted; Done ships with the PR |
+| 18.L10d.2 | TASK-145.9.4.2 summarize: command check, confirmation button, reply languages, confirmation event in the core guard | `stack-l2/task-145.9.4.2-summarize-check` | - | ready | implemented 2026-12-01, gates green; not submitted yet; production cutover, its own quiet day; top layer until 18.L10d.3 is submitted; user announcement and change notice in the PR body; Done ships with the PR |
 | 18.L10d.3 | TASK-145.9.4.3 organisation switch for AI on security incidents | - | - | planned (outline) | after 18.L10d.2, before TASK-145.11; default confirm; straight after 18.L10d.2 and set to off if the security officer says not approved |
 | 18.L11 | TASK-145.12.2 list write-only; sheet import and dev incident commands deleted | `stack-l2/task-145.12.2-list-write-only` | - | planned (outline) | after 18.L10d in the stack |
 | 18.L11b | TASK-145.12.3 list rebuild job; fills column F; deletes the channel-id fallback | `stack-l2/task-145.12.3-list-rebuild` | - | planned (outline) | after 18.L11; confirm nobody edits the sheet by hand |
@@ -49,9 +49,9 @@ Bottom first. A layer is one task, one branch, one PR.
 
 ## Position
 
-- 2026-12-01, main 74c042a7: the open layers are #1913 (base main, 867b54d8) and #1920 (7d455744); both trial-merge clean. GitHub rebased them when #1912 merged; the patches are unchanged (git range-diff).
+- 2026-12-01, main 74c042a7: the open layers are #1913 (base main, 867b54d8), #1920 (7d455744) and #1921 (6bcd3420); all three and 18.L10d.2's tree trial-merge clean on main. #1888 conflicts with the 18.L10d.2 tree in 11 files, the same as before.
 - After a layer merges GitHub rebases the stack itself, leaving local branches stale with the same trees. `gh stack rebase` then stops with 'could not determine the previous base', so the rebase is plain git in two steps, pushed with `gh stack push`.
-- /workspace is on `stack-l2/task-145.9.4.1-guard-rendering`. This doc and doc-17 are uncommitted: this one ships with the 18.L10d.1 commit, doc-17 with the next Stack M commit.
+- /workspace is on `stack-l2/task-145.9.4.2-summarize-check`, above 6bcd3420 (#1921). This doc and doc-17 are uncommitted: this one ships with the 18.L10d.2 commit, doc-17 with the next Stack M commit.
 - The working copy of this doc starts from #1913's version, not main's. To move to a Stack L2 branch: copy it aside, `git restore` it, `git switch`, copy it back.
 - 2026-11-30: INVENTORY.md was repaired in the layers that broke it; no duplicated rows after the rebase onto 198f279f.
 - Attachment aliases: block and attachment actions share one id namespace, so the archive_channel aliases are carried by incident.response.archive_attachment and incident.response.ignore_attachment (TASK-145.13 deletes both, and the alert-button alias).
@@ -63,11 +63,10 @@ Bottom first. A layer is one task, one branch, one PR.
 
 ## Next actions
 
-1. **human**: commit and submit 18.L10d.1 (the block of 2026-12-01); resolve #1920's two threads (fixed in 7d455744).
-2. **human**: review of #1913, #1920, then 18.L10d.1. Merge #1913 on its own day, away from 16:00 UTC; #1920 after it, once 18.L10d.1 is submitted.
+1. **human**: commit and submit 18.L10d.2 (the block of 2026-12-01); then `gh stack add stack-l2/task-145.9.4.3-security-ai-switch`.
+2. **human**: review of #1913, #1920, #1921, then 18.L10d.2. Merge #1913 on its own day, away from 16:00 UTC; #1920 after it; #1921 after that, once 18.L10d.2 is submitted. 18.L10d.2 waits for 18.L10d.3 above it, then its own quiet day.
 3. **human**: ask the security officer whether the configured model is approved for security incidents (18.L10d.3).
-4. **human**: `gh stack add stack-l2/task-145.9.4.2-summarize-check`.
-5. **agent**: implement 18.L10d.2 (TASK-145.9.4 plan sections 4 and 5 with the 2026-12-01 rulings).
+4. **agent**: plan 18.L10d.3 (TASK-145.9.4.3) in full and stop for approval.
 
 ## Open decisions
 
@@ -77,5 +76,5 @@ Bottom first. A layer is one task, one branch, one PR.
 
 ## Planning queue
 
-- 18.L10d.2 is approved; 18.L10d.3 is an outline, plan in full at pickup.
+- 18.L10d.3 is an outline, plan in full at pickup.
 - Outline only, plan in full at pickup: 18.L11 (TASK-145.12.2), 18.L11b (TASK-145.12.3).

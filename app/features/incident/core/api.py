@@ -830,7 +830,7 @@ async def find_incident_for_conversation(store: IncidentStore, conversation: Con
 
 @dataclass(frozen=True)
 class SecurityCheck:
-    """Whether incident content may reach a model; the caller words and logs a refusal.
+    """Whether incident content may reach a model; the caller words and logs a refusal, the check logs a confirmation.
 
     Attributes:
         allowed: The responder confirmed, or the incident is not a security incident.
@@ -841,14 +841,26 @@ class SecurityCheck:
     failed_read: OperationResult[bool] | None = None
 
 
-async def check_security_confirmation(incidents: IncidentStore, incident_id: str, *, confirmed: bool) -> SecurityCheck:
+async def check_security_confirmation(
+    incidents: IncidentStore, incident_id: str, *, confirmed: bool, user_id: str, action: str
+) -> SecurityCheck:
     """Say whether the incident's content may reach a model without (or with) the responder's confirmation.
 
     Confirmation is explicit consent, so the flag is not read when given. Otherwise
     only a flag read as false allows: a security incident is refused, and so is a
     flag that cannot be read (decisions/incident-management.md, the security guard).
+    Each confirmed call is logged once, ``incident_security_confirmed``, with the incident,
+    who confirmed and for what, and never incident content.
+
+    Args:
+        incidents: Reads the security flag.
+        incident_id: The incident whose content would be sent.
+        confirmed: The responder confirmed this one request.
+        user_id: Platform user id of the responder asking.
+        action: What the content is sent for, for example ``summarize``.
     """
     if confirmed:
+        logger.info("incident_security_confirmed", incident_id=incident_id, user_id=user_id, action=action)
         return SecurityCheck(allowed=True)
     flag = await incidents.read_security_flag(incident_id)
     if not flag.is_success:

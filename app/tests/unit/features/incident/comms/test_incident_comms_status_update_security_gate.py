@@ -393,6 +393,23 @@ class TestSecurityGateLogging:
         assert event["incident_id"] == _INCIDENT
 
     @pytest.mark.asyncio
+    async def test_a_confirmed_fill_is_logged_once_with_the_incident_the_responder_and_the_action(self) -> None:
+        """The core guard's event, the same one every subdomain logs, with no message text in it."""
+        with capture_logs() as cap_logs:
+            await _draft(incidents=_CountingIncidents(security_incident=True), security_confirmed=True)
+
+        events = [log for log in cap_logs if log["event"] == "incident_security_confirmed"]
+        assert events == [
+            {
+                "event": "incident_security_confirmed",
+                "log_level": "info",
+                "incident_id": _INCIDENT,
+                "user_id": "U123",
+                "action": "status_update_draft",
+            }
+        ]
+
+    @pytest.mark.asyncio
     async def test_the_model_reads_one_author_and_text_line_per_message(self) -> None:
         """The prompt's transcript carries no times, so its text is the conversation alone."""
         ai_writer = _StubWriter()

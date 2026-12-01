@@ -77,6 +77,7 @@ from features.incident.core.api import (
 logger = structlog.get_logger()
 
 DRAFT_UNPARSEABLE_CODE = "DRAFT_UNPARSEABLE"
+_SECURITY_ACTION = "status_update_draft"
 
 
 async def start_status_update_draft(
@@ -349,7 +350,7 @@ async def generate_status_update_draft(
             store, record(carried, StatusUpdateOrigin.CARRIED_FORWARD, ()), StatusUpdateOutcomeKind.CARRIED_FORWARD, log
         )
 
-    refusal = await _security_gate(incidents, incident_id, security_confirmed, log)
+    refusal = await _security_gate(incidents, incident_id, security_confirmed, author, log)
     if refusal is not None:
         return refusal
 
@@ -411,6 +412,7 @@ async def _security_gate(
     incidents: IncidentStore,
     incident_id: str,
     security_confirmed: bool,
+    author: str,
     log: structlog.stdlib.BoundLogger,
 ) -> OperationResult[StatusUpdateDraftOutcome] | None:
     """Return a refusal unless the core security check lets drafting for this incident reach the model.
@@ -418,7 +420,9 @@ async def _security_gate(
     A security incident or an unreadable flag refuses with one code; the
     underlying read error is logged, never returned.
     """
-    check = await check_security_confirmation(incidents, incident_id, confirmed=security_confirmed)
+    check = await check_security_confirmation(
+        incidents, incident_id, confirmed=security_confirmed, user_id=author, action=_SECURITY_ACTION
+    )
     if check.allowed:
         return None
     if check.failed_read is None:
