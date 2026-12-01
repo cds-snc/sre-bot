@@ -12,6 +12,7 @@ rebuilds the legacy `modules/incident` surfaces one cutover at a time (TASK-145.
 | `/sre incident roles`, `roles show` | The command's generated help (the `roles show` stub is retired). | `entrypoints/slack_roles.py` |
 | `/sre incident close` and the stale notice's archive button | Closes the channel's incident and archives its channel: joins the channel, sets the status to Closed (the record, the report line, the list and a notice), posts the archived notice, archives the channel and sends one `incident_channel_archived` event. The button is `incident.response.archive` on a Block Kit notice; on an attachment notice already posted it is `archive_channel`, through the alias scoped to its `archive` value. Its texts are in the instance languages and order, since a button press names no locale (decisions/languages.md). | `entrypoints/slack_archive.py`, `service/archive.py`, `adapters/sentinel.py` |
 | `/sre incident show` and its update modal | Opens the information modal on the channel's incident (callback `incident.response.show`): the report and Meet links, the five roles, severity, status, security flag and times, each changeable field with an Update button (`incident.response.update_field.open`). The button pushes a field modal (callback `incident.response.update_field`): a select, or one date-and-time picker for a time. The submission writes the record, posts a notice in the instance languages to the incident channel and refreshes the information modal; the status field goes through `change_status`. | `entrypoints/slack_show.py`, `entrypoints/slack_show_views.py`, `service/fields.py` |
+| `/sre incident summarize [--since 2h] [--limit 100]` | Gives the invoker, privately, an AI-written catch-up summary of the channel. | `entrypoints/slack_summary.py`, `service/summary.py` |
 | `/sre incident status`, `status show` | The command's help. A bare valid status (`status Closed`, retired after 2025-11-01) answers a pointer to `status update` and changes nothing; TASK-145.13 deletes the pointer. | `entrypoints/slack.py` |
 
 ## Status changes
@@ -176,11 +177,89 @@ other emoji is only acknowledged.
   `incident_capture_notice_failed` and `incident_timeline_update_failed`.
 - Delivery is not durable: recover a missing entry from Slack and the document's version history.
 
+## Summarize
+
+`service/summary.py` holds `summarize_incident_conversation`, `service/prompt.py` its prompt;
+`entrypoints/slack_summary.py` is the command and `slack_summary_views.py` its replies (catalogue
+`incident_summary`).
+
+An AI-generated catch-up summary of the current
+channel, for someone jumping into an incident.
+
+### What it does
+
+Reads the incident conversation's transcript (recent channel history with
+author display names resolved, without this bot's own posts and Slack system
+events), builds a time-stamped transcript, and asks the
+AI writing capability's `AIWriter` (OpenAI, see
+`app/capabilities/ai_writing/`) to produce a concise, factual summary: what is
+happening, current status, actions taken, and next steps. The summary is
+returned **ephemerally** — only the person who ran
+the command sees it, so it never adds noise to the incident channel.
+
+### Keeping "current status" current
+
+An incident channel can span weeks, and an early message ("the WAF block is
+working") is often overtaken by a later one ("block PK at the WAF again").
+So the model is given:
+
+- a `Current time: YYYY-MM-DD HH:MM ZZZ` line above the transcript;
+- every transcript line prefixed with its time, `[YYYY-MM-DD HH:MM ZZZ]`, in
+  `[incident_core] time_zone` — the same format the draft uses (a message
+  without a time has no prefix);
+- instructions that later messages supersede earlier ones, that current status
+  comes from the latest messages and says when it was last confirmed, that
+  lifted or completed measures are past tense, and that unanswered questions
+  are named.
+
+### Usage
+
+```
+/sre incident summarize                      # since channel creation, up to 750 messages (defaults)
+/sre incident summarize --since 30m           # last 30 minutes
+/sre incident summarize --since 2h           # last 2 hours
+/sre incident summarize --since 90m --limit 100
+/sre incident summarize --since 1d --limit 300
+```
+
+- `--since` — how far back to summarize: `30m`, `2h`, `1d` (a bare number is
+  treated as hours). Omitted → the incident channel's creation time (falling
+  back to `summary_default_since_hours`, 24h, if the channel start
+  cannot be determined).
+- `--limit` — maximum messages to include. Omitted/invalid → default (750);
+  both capped at `summary_max_history_limit` (1000).
+
+### Settings
+
+`[incident_response]`: `summary_history_limit` (750), `summary_max_history_limit` (1000, the cap on
+`--limit` and on the default), `summary_default_since_hours` (24, when the channel's start is unknown) and
+`summary_max_output_tokens` (3000). The zone of the transcript and current-time lines is
+`[incident_core] time_zone` (`America/Toronto`); an unknown zone fails boot.
+
+AI writing is optional here: when it is not configured the reply says so, nothing is read and no
+model is called. The plugin declares no AI writing requirement.
+
+OpenAI credentials and the model are **not** configured here: the key and
+endpoint belong to the vendor client (`OPENAI__API_KEY`, `[openai.tenant]
+base_url`) in `app/integrations/openai/settings.py`, and the model to the AI
+writing capability (`[ai_writing] model`) in `app/capabilities/ai_writing/settings.py`.
+
+### Required Slack scopes
+
+The bot must be able to read channel history and look up users:
+
+- `channels:history` (public channels) / `groups:history` (private channels)
+- `users:read`
+
+The bot must be a member of the channel (or have `channels:history` via an
+appropriate install). After changing scopes, reinstall the app and restart the
+bot so the Web API client picks up the new token.
+
 ## Layout
 
 - `plugin.py`: the entry point `incident.response` (requirements, the new-incident policy
-  check, the status, roles, close and show commands, the archive button, the update modal, the
-  `incident_response` catalogue,
+  check, the status, roles, close, show and summarize commands, the archive button, the update modal, the
+  `incident_response` and `incident_summary` catalogues,
   the legacy upgrade job).
 - `entrypoints/slack.py`: the status commands and the registration; `entrypoints/slack_roles.py`:
   the roles command and modal; `entrypoints/slack_archive.py`: close and the archive button;
@@ -193,7 +272,8 @@ other emoji is only acknowledged.
   `assign_roles`; `service/archive.py`: `archive_incident`; `service/declare.py`: `declare`;
   `service/conversation.py`: `ensure_conversation`;
   `service/capture.py`: `capture_message` and `remove_message`;
-  `service/nudge.py`: `nudge_stale_incidents`.
+  `service/nudge.py`: `nudge_stale_incidents`;
+  `service/summary.py`: `summarize_incident_conversation`.
 - `interfaces.py`: `ArchiveEventSink` and `ArchivedEvent`, and `ResponseEventSink`,
   `adapters/sentinel.py` implements both; `AlertAcknowledgements`,
   `adapters/alert_acknowledgements.py` implements it;
@@ -201,6 +281,6 @@ other emoji is only acknowledged.
   `DeclareTexts`, the declare's words, which the cutover's entry points render.
 - `providers.py`: the core report, transcript reader, list projection, conversation, video call, placement schedule
   lookup and legacy roles reader, the on-call lookup, claims over the scope's conditional-write
-  store, the capture ports, the declare policy and ports, the alert acknowledgements, and the archive and declare
+  store, the AI writer, the summary policy, the capture ports, the declare policy and ports, the alert acknowledgements, and the archive and declare
   event sinks, the services use; tests substitute them here.
 - `settings.py`, `legacy_upgrade_job.py`: see the umbrella README.

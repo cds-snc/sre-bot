@@ -6,3 +6,4 @@ incident_summary:
   result.disclaimer: "This summary is AI-generated and AI can make mistakes, please review for accuracy."
   result.empty_history: "There's nothing to summarize yet in this channel."
   result.error: "\u274C Couldn't generate a summary right now. Please try again shortly."
+  result.unavailable: "Summaries aren't available: AI writing isn't set up for this bot."

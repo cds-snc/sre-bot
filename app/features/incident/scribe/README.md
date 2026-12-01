@@ -2,31 +2,29 @@
 
 The scribe subdomain of the incident umbrella
 ([`../README.md`](../README.md), `decisions/incident-management.md`):
-AI-assisted commands that work from an incident channel's transcript, read
+an AI-assisted command that works from an incident channel's transcript, read
 through `features/incident/core`.
 
 - `/sre incident draft` writes a filled-in copy of the incident report.
-- `/sre incident summarize` gives a responder joining the incident a catch-up
-  summary.
 
 ## At a glance
 
 Paths are relative to `app/features/incident/scribe/` unless they start with
 `core/` (`app/features/incident/core/`) or `tests/` (`app/tests/`).
 
-| | `/sre incident draft` | `/sre incident summarize` |
-| --- | --- | --- |
-| Slack handler | `handle_draft_command` in `entrypoints/slack.py` | `handle_summarize_command` in `entrypoints/slack.py` |
-| Service function | `draft_incident_document_from_conversation` → `draft_incident_document` in `service.py` | `summarize_incident_conversation` → `summarize_transcript` in `service.py` |
-| Interfaces | `IncidentStore`, `IncidentReport`, `IncidentTranscriptReader` (`core/api.py`); `AIWriter` (`capabilities/ai_writing/api.py`) | `IncidentTranscriptReader` (`core/api.py`); `AIWriter` (`capabilities/ai_writing/api.py`) |
-| Adapters | `core/adapters/google_docs.py` (read report, copy, fill copy), `core/adapters/slack.py` (transcript); the capability's OpenAI adapter | `core/adapters/slack.py` (transcript); the capability's OpenAI adapter |
-| Wiring | `entrypoints/slack.py` builds the `IncidentStore` per service scope (`core/api.py`: `build_incident_store`); `core/api.py`: `get_incident_report`, `get_incident_transcript_reader` | `core/api.py`: `get_incident_transcript_reader` |
-| Settings | `IncidentDraftSettings`, prefix `INCIDENT_DRAFT__` | `IncidentSummarySettings`, prefix `INCIDENT_SUMMARY__` |
-| Locale files | `locales/incident_draft.en-US.yml`, `locales/incident_draft.fr-FR.yml` | `locales/incident_summary.en-US.yml`, `locales/incident_summary.fr-FR.yml` |
-| Tests (`tests/unit/features/incident/scribe/`) | `test_incident_scribe_draft_{service,adapter,slack,settings,locales}.py`, `test_incident_scribe_conversation_draft.py`, `test_incident_scribe_draft_report_default.py`, `test_incident_scribe_requirements_report_ids.py` | `test_incident_scribe_summary_{service,slack,settings,locales}.py`, `test_incident_scribe_conversation_summarize.py` |
-| Details | [Reference: draft](#sre-incident-draft) | [Reference: summarize](#sre-incident-summarize) |
+| | `/sre incident draft` |
+| --- | --- |
+| Slack handler | `handle_draft_command` in `entrypoints/slack.py` |
+| Service function | `draft_incident_document_from_conversation` → `draft_incident_document` in `service.py` |
+| Interfaces | `IncidentStore`, `IncidentReport`, `IncidentTranscriptReader` (`core/api.py`); `AIWriter` (`capabilities/ai_writing/api.py`) |
+| Adapters | `core/adapters/google_docs.py` (read report, copy, fill copy), `core/adapters/slack.py` (transcript); the capability's OpenAI adapter |
+| Wiring | `entrypoints/slack.py` builds the `IncidentStore` per service scope (`core/api.py`: `build_incident_store`); `core/api.py`: `get_incident_report`, `get_incident_transcript_reader` |
+| Settings | `IncidentDraftSettings`, prefix `INCIDENT_DRAFT__` |
+| Locale files | `locales/incident_draft.en-US.yml`, `locales/incident_draft.fr-FR.yml` |
+| Tests (`tests/unit/features/incident/scribe/`) | `test_incident_scribe_draft_{service,adapter,slack,settings,locales}.py`, `test_incident_scribe_conversation_draft.py`, `test_incident_scribe_draft_report_default.py`, `test_incident_scribe_requirements_report_ids.py` |
+| Details | [Reference: draft](#sre-incident-draft) |
 
-Both use cases share `test_incident_scribe_plugin_registration.py`.
+The plugin's registration is covered by `test_incident_scribe_plugin_registration.py`.
 
 ## Architecture
 
@@ -36,7 +34,7 @@ Per `decisions/feature-packages.md`, `decisions/transport-slack.md` and
 ### Call path
 
 ```
-Slack  /sre incident draft | summarize
+Slack  /sre incident draft
   │
   ▼
 entrypoints/slack.py      parse args → typed values → one service call → OperationResult → render (slack_views.py, i18n)
@@ -47,7 +45,6 @@ service.py                platform-agnostic; no Slack, HTTP or Google SDK import
   ├─► IncidentTranscriptReader ── core/api.py ──► core/adapters/slack.py        (Slack history)
   ├─► AIWriter ──────────── capabilities/ai_writing/api.py            (AI writing)
   │
-  │   draft only:
   ├─► IncidentStore ──────────── core/api.py (built per service scope)          (the channel's incident and its report)
   └─► IncidentReport ─────────── core/api.py ──► core/adapters/google_docs.py   (Docs read, Drive copy, Docs fill)
 ```
@@ -60,15 +57,14 @@ service.py                platform-agnostic; no Slack, HTTP or Google SDK import
   `register_i18n_resources`. The plugin is loaded from the `incident.scribe`
   entry point under `[project.entry-points.sre_bot]` in `app/pyproject.toml`
   (`decisions/plugins.md`); no import-time side effects.
-- `entrypoints/slack.py` — the two five-step command handlers (`draft`,
-  `summarize`) registered under `sre.incident` by one `register`; the draft
-  handler opens one service scope, builds the incident store and the
+- `entrypoints/slack.py` — the five-step `draft` command handler, registered
+  under `sre.incident` by `register`; it opens one service scope, builds the incident store and the
   channel's conversation reference there, and posts the progress notice when
   the service signals the start; ephemeral responses; no `slack_sdk` import.
 - `entrypoints/slack_views.py` — the replies, notices and every translated
   string, reached through `core.api.translate` (no scribe module imports
   `infrastructure.i18n`). No Slack SDK import.
-- `service.py` — the draft and summarize use cases. It imports
+- `service.py` — the draft use case. It imports
   `features/incident/core` through `core/api.py` only. Empty history returns an
   `OperationResult` with `error_code="EMPTY_HISTORY"`.
 - `domain.py` — frozen values of the drafting use case: `DraftedDocument` and
@@ -119,15 +115,13 @@ service.py                platform-agnostic; no Slack, HTTP or Google SDK import
 
 ## Naming note
 
-The subdomain is `scribe`, but the two original use cases kept the names they
+The subdomain is `scribe`, but its use case kept the names it
 shipped with, so nothing deployed has to change:
 
-- Settings prefixes `INCIDENT_DRAFT__` and `INCIDENT_SUMMARY__` (and the
-  classes `IncidentDraftSettings`, `IncidentSummarySettings`) are environment
-  variable names already set in deployed configuration.
-- The `incident_draft` and `incident_summary` catalogues are the i18n key
-  prefixes the handlers look up (`DRAFT_DOMAIN`, `SUMMARY_DOMAIN` in
-  `entrypoints/slack_views.py`).
+- The settings prefix `INCIDENT_DRAFT__` (and the class `IncidentDraftSettings`)
+  is the environment variable names' prefix.
+- The `incident_draft` catalogue is the i18n key prefix the handler looks up
+  (`DRAFT_DOMAIN` in `entrypoints/slack_views.py`).
 - The `incident_draft::` named-range prefix (`core/adapters/google_docs.py`) is
   already written into existing draft documents.
 
@@ -434,80 +428,3 @@ the plugin declares them, so boot stops naming the one that is empty.
 #### Required Slack scopes
 
 `channels:history`/`groups:history`, `channels:read`/`groups:read`, `users:read`.
-
-### `/sre incident summarize`
-
-An AI-generated catch-up summary of the current
-channel, for someone jumping into an incident.
-
-#### What it does
-
-Reads the incident conversation's transcript (recent channel history with
-author display names resolved, without this bot's own posts and Slack system
-events), builds a time-stamped transcript, and asks the
-AI writing capability's `AIWriter` (OpenAI, see
-`app/capabilities/ai_writing/`) to produce a concise, factual summary: what is
-happening, current status, actions taken, and next steps. The summary is
-returned **ephemerally** — only the person who ran
-the command sees it, so it never adds noise to the incident channel.
-
-#### Keeping "current status" current
-
-An incident channel can span weeks, and an early message ("the WAF block is
-working") is often overtaken by a later one ("block PK at the WAF again").
-So the model is given:
-
-- a `Current time: YYYY-MM-DD HH:MM ZZZ` line above the transcript;
-- every transcript line prefixed with its time, `[YYYY-MM-DD HH:MM ZZZ]`, in
-  `INCIDENT_SUMMARY__TIMEZONE` — the same format the draft uses (a message
-  without a time has no prefix);
-- instructions that later messages supersede earlier ones, that current status
-  comes from the latest messages and says when it was last confirmed, that
-  lifted or completed measures are past tense, and that unanswered questions
-  are named.
-
-#### Usage
-
-```
-/sre incident summarize                      # since channel creation, up to 750 messages (defaults)
-/sre incident summarize --since 30m           # last 30 minutes
-/sre incident summarize --since 2h           # last 2 hours
-/sre incident summarize --since 90m --limit 100
-/sre incident summarize --since 1d --limit 300
-```
-
-- `--since` — how far back to summarize: `30m`, `2h`, `1d` (a bare number is
-  treated as hours). Omitted → the incident channel's creation time (falling
-  back to `INCIDENT_SUMMARY__DEFAULT_SINCE_HOURS`, 24h, if the channel start
-  cannot be determined).
-- `--limit` — maximum messages to include. Omitted/invalid → default (750);
-  capped at `INCIDENT_SUMMARY__MAX_HISTORY_LIMIT` (1000).
-
-#### Settings
-
-Feature-domain settings live in `settings.py` (`IncidentSummarySettings`); all
-have safe defaults:
-
-| Env var | Default | Meaning |
-| --- | --- | --- |
-| `INCIDENT_SUMMARY__DEFAULT_HISTORY_LIMIT` | `750` | Messages fetched when `--limit` is omitted |
-| `INCIDENT_SUMMARY__MAX_HISTORY_LIMIT` | `1000` | Hard cap on `--limit` |
-| `INCIDENT_SUMMARY__DEFAULT_SINCE_HOURS` | `24` | Fallback look-back window when `--since` is omitted and the channel start cannot be determined |
-| `INCIDENT_SUMMARY__TIMEZONE` | `America/Toronto` | Zone for the transcript line times and the current-time line; an unknown zone falls back to UTC |
-| `INCIDENT_SUMMARY__MAX_OUTPUT_TOKENS` | `3000` | Completion budget for one catch-up summary |
-
-OpenAI credentials and the model are **not** configured here: the key and
-endpoint belong to the vendor client (`OPENAI__API_KEY`, `[openai.tenant]
-base_url`) in `app/integrations/openai/settings.py`, and the model to the AI
-writing capability (`[ai_writing] model`) in `app/capabilities/ai_writing/settings.py`.
-
-#### Required Slack scopes
-
-The bot must be able to read channel history and look up users:
-
-- `channels:history` (public channels) / `groups:history` (private channels)
-- `users:read`
-
-The bot must be a member of the channel (or have `channels:history` via an
-appropriate install). After changing scopes, reinstall the app and restart the
-bot so the Web API client picks up the new token.

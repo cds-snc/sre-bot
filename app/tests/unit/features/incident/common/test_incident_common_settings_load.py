@@ -179,6 +179,25 @@ def test_an_environment_files_offered_severities_replace_the_base_files(tmp_path
     assert IncidentCoreSettings().offered_severities == (Severity.SEV2, Severity.SEV1)
 
 
+def test_the_time_zone_defaults_to_the_one_incident_times_were_rendered_in() -> None:
+    assert IncidentCoreSettings().time_zone == "America/Toronto"
+
+
+def test_the_time_zone_is_changed_in_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INCIDENT_CORE__TIME_ZONE", "America/Vancouver")
+
+    assert IncidentCoreSettings().time_zone == "America/Vancouver"
+
+
+@pytest.mark.parametrize("value", ["", "Mars/Olympus", "../etc/passwd", "ET", "America"])
+def test_a_time_zone_that_is_not_an_iana_name_fails_naming_the_key(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    """An unknown zone stops boot instead of rendering times in another one."""
+    monkeypatch.setenv("INCIDENT_CORE__TIME_ZONE", value)
+
+    with pytest.raises(ConfigurationError, match="time_zone"):
+        IncidentCoreSettings()
+
+
 def test_the_new_incident_policy_is_unset_by_default() -> None:
     """Unset resolves later to the only configured system, so most instances never set it."""
     assert IncidentCoreSettings().new_incident_system is None
@@ -214,6 +233,7 @@ def test_base_declares_the_tables_and_empty_document_ids() -> None:
         "conversation_name_attempts": 5,
         "dev_conversation_names": False,
         "offered_severities": [0, 1, 2, 3, 4],
+        "time_zone": "America/Toronto",
         "folder_id": "",
         "report_template_id": "",
         "list_sheet_id": "",

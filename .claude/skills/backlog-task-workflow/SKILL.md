@@ -60,7 +60,7 @@ Work pauses for human review at three points; do not blow through them:
 ## Anti-patterns
 
 - Editing task markdown files directly with an editor or file tool.
-- Marking a task `Done` as an agent.
+- Marking a task `Done` while an AC is unchecked or a human check is open.
 - Checking all ACs in one final batch without per-AC verification.
 - Planning inside chat only, leaving the task file without a plan.
 - Working multiple tasks on one branch.

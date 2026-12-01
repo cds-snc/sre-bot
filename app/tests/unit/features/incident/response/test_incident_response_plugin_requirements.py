@@ -31,6 +31,13 @@ def test_the_plugin_requires_the_handbook_id() -> None:
     assert Requirement("incident_response.handbook_id") in plugin.register_requirements()
 
 
+def test_the_plugin_requires_no_ai_writing() -> None:
+    """Summaries are optional: without a model the rest of the response plugin still boots."""
+    tables = {requirement.setting.split(".")[0] for requirement in plugin.register_requirements()}
+
+    assert tables.isdisjoint({"openai", "ai_writing"})
+
+
 def test_warmup_accepts_a_policy_naming_a_configured_system(monkeypatch: pytest.MonkeyPatch) -> None:
     use_policy(monkeypatch, WorkplaceSystem.GOOGLE)
 

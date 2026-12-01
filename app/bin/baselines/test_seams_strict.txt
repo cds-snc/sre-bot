@@ -44,12 +44,6 @@ tests/unit/features/incident/scribe/test_incident_scribe_conversation_draft.py::
 tests/unit/features/incident/scribe/test_incident_scribe_conversation_draft.py::features.incident.scribe.service.draft_incident_document
 tests/unit/features/incident/scribe/test_incident_scribe_conversation_draft.py::features.incident.scribe.service.get_incident_report
 tests/unit/features/incident/scribe/test_incident_scribe_conversation_draft.py::features.incident.scribe.service.get_incident_transcript_reader
-tests/unit/features/incident/scribe/test_incident_scribe_conversation_summarize.py::features.incident.scribe.service._now
-tests/unit/features/incident/scribe/test_incident_scribe_conversation_summarize.py::features.incident.scribe.service.get_incident_transcript_reader
-tests/unit/features/incident/scribe/test_incident_scribe_conversation_summarize.py::features.incident.scribe.service.summarize_transcript
 tests/unit/features/incident/scribe/test_incident_scribe_draft_report_default.py::features.incident.scribe.service.get_incident_report
 tests/unit/features/incident/scribe/test_incident_scribe_draft_slack.py::features.incident.scribe.entrypoints.slack.draft_incident_document_from_conversation
 tests/unit/features/incident/scribe/test_incident_scribe_draft_slack.py::features.incident.scribe.entrypoints.slack.handle_draft_command
-tests/unit/features/incident/scribe/test_incident_scribe_summary_service.py::features.incident.scribe.service._now
-tests/unit/features/incident/scribe/test_incident_scribe_summary_slack.py::features.incident.scribe.entrypoints.slack.handle_summarize_command
-tests/unit/features/incident/scribe/test_incident_scribe_summary_slack.py::features.incident.scribe.entrypoints.slack.summarize_incident_conversation

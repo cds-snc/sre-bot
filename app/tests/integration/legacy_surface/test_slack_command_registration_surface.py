@@ -9,23 +9,27 @@ different contract as long as the user-facing behaviour is unchanged.
 """
 
 from collections import Counter
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from capabilities.ai_writing.adapters.in_memory import InMemoryAIWriter
 from capabilities.oncall import providers as oncall_providers
 from capabilities.oncall.adapters.in_memory import InMemoryOnCallLookup
 from capabilities.oncall.api import ROTATIONS, Account, OnCallPerson, Rotation, Schedule, ScheduleReference, Shift
 from contracts.operations import OperationResult, OperationStatus
+from features.incident.response import plugin as incident_response_plugin
+from features.incident.response import providers as incident_response_providers
 from features.incident.scribe import service as incident_scribe_service
 from features.incident.scribe.domain import DraftedDocument
-from features.incident.scribe.service import EMPTY_HISTORY_CODE
 from packages.access.sync.interactions import slack as access_sync_slack
 from packages.access.sync.interactions.ingress import EnqueuedJob
 from packages.geolocate.platforms import slack as geolocate_slack
 from packages.rant.service import format_rant
+from tests.factories.i18n import load_plugin_catalogues, reset_translation_service
 from tests.factories.incident import seed_legacy_incident
 from tests.factories.slack_bolt import FakeSlackClient
 
@@ -425,33 +429,43 @@ def test_incident_draft_without_a_report_on_the_record_does_not_draft(
     assert drafter.calls == []
 
 
+# --- features/incident/response ----------------------------------------------
+
+
+@pytest.fixture
+def response_catalogues() -> Iterator[None]:
+    """The response catalogues, loaded as the lifespan does at startup, then an empty service again."""
+    load_plugin_catalogues(incident_response_plugin.register_i18n_resources)
+    yield
+    reset_translation_service()
+
+
+@pytest.mark.usefixtures("response_catalogues")
 def test_incident_summarize_returns_the_summary_ephemerally(
     incident_channel: SlackCommandHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """/sre incident summarize summarises the channel transcript once."""
-    summarizer = AsyncRecorder(OperationResult.success(data="The deploy was rolled back."))
-    monkeypatch.setattr(incident_scribe_service, "summarize_transcript", summarizer)
+    writer = InMemoryAIWriter(respond=lambda source, instructions: "The deploy was rolled back.")
+    monkeypatch.setattr(incident_response_providers, "ai_writer", lambda: writer)
 
     response = incident_channel.dispatch("sre", "incident summarize")
 
     assert response.status == 200
-    assert len(summarizer.calls) == 1
-    (transcript,) = summarizer.calls[0]["args"]
-    assert [message.text for message in transcript] == ["Rolled back the deploy"]
+    assert len(writer.calls) == 1
+    assert writer.calls[0].source.endswith("Grace: Rolled back the deploy")
     reply = only_response(incident_channel)
     assert reply["response_type"] == "ephemeral"
     assert reply["text"].startswith("🧾 AI-generated Incident summary\n\n")
     assert "The deploy was rolled back." in reply["text"]
 
 
+@pytest.mark.usefixtures("response_catalogues")
 def test_incident_summarize_with_empty_history_says_there_is_nothing_yet(
     incident_channel: SlackCommandHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The service's empty-history outcome is rendered as a notice, not an error."""
-    summarizer = AsyncRecorder(
-        OperationResult.error(OperationStatus.PERMANENT_ERROR, "no messages", error_code=EMPTY_HISTORY_CODE)
-    )
-    monkeypatch.setattr(incident_scribe_service, "summarize_transcript", summarizer)
+    """A channel without messages is answered with a notice, not an error."""
+    incident_channel.client.replies["conversations_history"] = {"ok": True, "messages": []}
+    monkeypatch.setattr(incident_response_providers, "ai_writer", InMemoryAIWriter)
 
     incident_channel.dispatch("sre", "incident summarize")
 

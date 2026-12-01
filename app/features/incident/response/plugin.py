@@ -61,7 +61,7 @@ def startup_warmup(logger: structlog.stdlib.BoundLogger, systems: ConfiguredSyst
 
 @hookimpl
 def register_slack_commands(registrar: SlackCommandRegistrar) -> None:
-    """Register the incident commands under ``/sre incident`` and ``/incident`` with the declare form, alert buttons and reaction listeners.
+    """Register the incident commands under ``/sre incident``, ``summarize`` included, and ``/incident`` with the declare form, alert buttons and reaction listeners.
 
     Args:
         registrar: Slack command registrar.
@@ -79,7 +79,8 @@ def register_webhook_consumers() -> tuple[EventConsumer, ...]:
 def register_i18n_resources(registry: I18nResourceRegistrar) -> None:
     """Register the incident response translation resource location.
 
-    The ``locales`` directory holds the ``incident_response`` catalogue.
+    The ``locales`` directory holds the ``incident_response`` and ``incident_summary``
+    catalogues; the loader reads every ``<domain>.<locale>.yml`` file under it.
 
     Args:
         registry: Registrar for translation resource specifications.

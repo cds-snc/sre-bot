@@ -14,8 +14,8 @@ TODO(TASK-145.13): delete the pointer with the legacy contract.
 ``register`` also registers the roles commands and modal (``slack_roles.py``), ``close``
 and the archive button (``slack_archive.py``), ``show`` with its update modal
 (``slack_show.py``), ``/incident`` with the declare form and the alert buttons
-(``slack_declare.py``), the floppy-disk reaction listeners (``slack_capture.py``) and
-the stale notice's ignore button (``slack_nudge.py``).
+(``slack_declare.py``), the floppy-disk reaction listeners (``slack_capture.py``),
+the stale notice's ignore button (``slack_nudge.py``) and ``summarize`` (``slack_summary.py``).
 
 A handler opens one service scope, builds the ``IncidentStore`` there from the
 resolved ``RecordStore`` and the configured systems, and runs the service in one
@@ -51,6 +51,7 @@ from features.incident.response.entrypoints.slack_declare import register_declar
 from features.incident.response.entrypoints.slack_nudge import register_stale_notice
 from features.incident.response.entrypoints.slack_roles import register_roles
 from features.incident.response.entrypoints.slack_show import register_show
+from features.incident.response.entrypoints.slack_summary import register_summary
 from features.incident.response.service.status import StageOutcome, StageResult, StatusChange, change_status
 
 logger = structlog.get_logger()
@@ -115,6 +116,7 @@ def register(registrar: SlackCommandRegistrar) -> None:
     register_declare(registrar, scopes)
     register_capture(registrar, scopes)
     register_stale_notice(registrar, scopes)
+    register_summary(registrar, scopes)
 
 
 def handle_status_command(payload: CommandPayload, scopes: ServiceScopeOpener) -> CommandResponse:

@@ -39,6 +39,10 @@ class IncidentResponseSettings(ConfigurationSlice):
         stale_nudge_schedule: UTC time (HH:MM) the stale nudge runs at each day.
         stale_after_days: days without a person's post that make an open incident stale.
         stale_nudge_lease_ttl_seconds: lease one nudge run holds, sized to the job's longest run.
+        summary_history_limit: messages a summary reads when no limit is asked for.
+        summary_max_history_limit: most messages a summary reads, whatever is asked for.
+        summary_default_since_hours: hours it reads back when the conversation's start is unknown.
+        summary_max_output_tokens: completion budget of one summary.
         upgrade_mode: the incident legacy upgrade job's mode; off registers nothing.
         upgrade_interval_minutes: minutes between two runs of the upgrade job.
         upgrade_lease_ttl_seconds: lease one run holds, sized to the job's longest run.
@@ -75,6 +79,14 @@ class IncidentResponseSettings(ConfigurationSlice):
     upgrade_lease_ttl_seconds: int = Field(
         default=900, ge=1, description="Seconds one upgrade run holds its lease; longer than the job's longest run."
     )
+    summary_history_limit: int = Field(default=750, ge=1, description="Messages a summary reads when no limit is asked for.")
+    summary_max_history_limit: int = Field(
+        default=1000, ge=1, description="Most messages a summary reads, whatever is asked for."
+    )
+    summary_default_since_hours: int = Field(
+        default=24, ge=1, description="Hours a summary reads back when the conversation's start is unknown."
+    )
+    summary_max_output_tokens: int = Field(default=3000, ge=1, description="Completion budget of one summary.")
     handbook_id: str = env_only("Google Docs id of the incident management handbook.", "codespaces", default="")
     notify_management_placement_id: str = env_only(
         "Drive folder id of the report placement whose incidents invite the Notify management group.",

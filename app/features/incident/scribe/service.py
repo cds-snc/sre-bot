@@ -1,4 +1,4 @@
-"""Platform-agnostic incident scribe logic: drafting and summarizing.
+"""Platform-agnostic incident scribe logic: drafting.
 
 Drafting: the incident document created at channel creation is a template:
 each heading is followed by guidance describing what belongs in that section.
@@ -14,11 +14,6 @@ handler calls: it resolves the conversation to its incident with the incident
 core command check, takes the report the record references, reads the
 conversation's transcript through the incident core ``IncidentTranscriptReader``
 and drafts from it.
-
-Summarizing: ``summarize_incident_conversation`` reads the conversation's
-transcript through the same ``IncidentTranscriptReader`` and delegates to the
-``AIWriter`` to produce a catch-up summary for a responder joining
-an incident channel.
 
 This module is deliberately free of Slack, HTTP, and Google SDK imports: it
 consumes domain values and Protocols and returns an ``OperationResult`` so any
@@ -58,12 +53,7 @@ from features.incident.core.api import (
     get_incident_transcript_reader,
 )
 from features.incident.scribe.domain import AI_AUTHOR, DraftedDocument
-from features.incident.scribe.settings import (
-    IncidentDraftSettings,
-    IncidentSummarySettings,
-    get_incident_draft_settings,
-    get_incident_summary_settings,
-)
+from features.incident.scribe.settings import IncidentDraftSettings, get_incident_draft_settings
 
 logger = structlog.get_logger()
 
@@ -684,167 +674,3 @@ def _is_list_heading(heading: str) -> bool:
     """Whether a section's content should render as a bulleted list."""
     lowered = heading.lower()
     return any(marker in lowered for marker in _LIST_HEADING_MARKERS)
-
-
-# Incident-response content prompt owned by this feature; the Slack mrkdwn
-# rules below are always appended to it, and a caller's extra guidance after both.
-_CONTENT_INSTRUCTIONS = (
-    "You are an incident-response assistant. Summarize the following chat "
-    "transcript from an incident channel so that a responder joining now can "
-    "quickly catch up. Be brief and high-signal -- aim for a summary readable "
-    "in under 30 seconds. Cover, each in at most 1-2 short sentences: what is "
-    "happening, current status, and key actions taken. End with next steps as "
-    "short bullets. Prefer fewer, denser bullets over long chronological logs. "
-    "Do not invent details that are not in the transcript.\n\n"
-    "The current time is given above the transcript, and each transcript line "
-    "that has a time begins with it in square brackets. An incident can span "
-    "days or weeks. Later messages supersede earlier ones: describe the current "
-    "status from the most recent messages only, and say when that state was "
-    "last confirmed, for example as of Sep 25. A measure, fix or plan that a "
-    "later message shows was lifted, completed, changed or overtaken is written "
-    "in the past tense under actions taken, never as current status or a next "
-    "step. Words such as today, tomorrow or being tested are relative to the "
-    "time of the message that says them. If the channel has been quiet for a long time "
-    "before the current time, say when the last activity was. Name any open "
-    "question in the transcript that no later message answers."
-)
-
-# Slack renders its own "mrkdwn", not standard/GitHub Markdown: headers (``#``)
-# and ``**bold**`` show up as literal text. Steer the model toward Slack-safe
-# formatting so the ephemeral summary renders correctly.
-_SUMMARY_FORMAT_INSTRUCTIONS = (
-    "Format the summary using Slack mrkdwn, NOT standard Markdown. "
-    "Rules: use *single asterisks* for bold (never **double**); use _underscores_ "
-    "for italics; do NOT use Markdown headings (#, ##, ###) -- make section titles "
-    "a bold line instead (e.g. *Current status*); start bullet lines with '• '; "
-    "separate sections with a blank line. Keep links as plain URLs."
-)
-
-
-async def summarize_incident_conversation(
-    conversation: ConversationReference,
-    *,
-    since: timedelta | None = None,
-    limit: int | None = None,
-    instructions: str | None = None,
-    reader: IncidentTranscriptReader | None = None,
-) -> OperationResult[str]:
-    """Summarize what has been said in an incident conversation.
-
-    Args:
-        conversation: The incident conversation to summarize.
-        since: How far back to read. When omitted the summary covers the whole
-            incident, from the conversation's start, falling back to the
-            configured default window when the start is unknown.
-        limit: Maximum number of messages to read. Missing or not positive
-            means the configured default; larger values are capped.
-        instructions: Optional extra guidance passed on to
-            ``summarize_transcript``.
-        reader: Optional ``IncidentTranscriptReader``; defaults to the incident
-            core's process singleton. Injected in tests.
-
-    Returns:
-        The ``OperationResult`` of ``summarize_transcript`` for the messages
-        read, including its ``EMPTY_HISTORY`` error when nothing was read or
-        the read failed.
-    """
-    settings = get_incident_summary_settings()
-    reader = reader or get_incident_transcript_reader()
-
-    start = await _resolve_summary_window_start(reader, conversation, since, settings)
-    read = await reader.read_transcript(
-        conversation,
-        since=start,
-        limit=_resolve_summary_limit(limit, settings),
-        exclude_own_and_system_messages=True,
-    )
-    # A failed read summarizes nothing, which is today's empty-history reply.
-    messages = read.data if read.is_success and read.data is not None else ()
-
-    return await summarize_transcript(messages, instructions=instructions)
-
-
-async def summarize_transcript(
-    messages: Sequence[TranscriptMessage],
-    *,
-    instructions: str | None = None,
-    summarizer: AIWriter | None = None,
-) -> OperationResult[str]:
-    """Summarize a chronological sequence of channel messages.
-
-    Args:
-        messages: Chronologically ordered messages to summarize.
-        instructions: Optional extra guidance appended after this feature's
-            incident-content prompt and its Slack mrkdwn formatting rules
-            before being sent to the ``AIWriter``.
-        summarizer: Optional ``AIWriter``; defaults to the capability's process
-            writer. Injected in tests.
-
-    Returns:
-        ``OperationResult`` carrying the summary text on success, a permanent
-        error with ``EMPTY_HISTORY`` when there is nothing to summarize, or the
-        summarizer's classified error otherwise.
-    """
-    log = logger.bind(operation="summarize_transcript", message_count=len(messages))
-
-    if not messages:
-        log.info("incident_summary_empty_history")
-        return OperationResult.permanent_error(
-            message="No channel history to summarize",
-            error_code=EMPTY_HISTORY_CODE,
-        )
-
-    settings = get_incident_summary_settings()
-    transcript = _build_summary_payload(messages, settings.TIMEZONE)
-    summarizer = summarizer or get_ai_writer()
-    full_instructions = f"{_CONTENT_INSTRUCTIONS}\n\n{_SUMMARY_FORMAT_INSTRUCTIONS}"
-    if instructions:
-        full_instructions = f"{full_instructions}\n\n{instructions}"
-    result = await summarizer.write(transcript, instructions=full_instructions, max_output_tokens=settings.MAX_OUTPUT_TOKENS)
-
-    if result.is_success:
-        log.info("incident_summary_generated")
-    else:
-        log.warning(
-            "incident_summary_failed",
-            status=result.status,
-            error=result.message,
-        )
-    return result
-
-
-def _build_summary_payload(messages: Sequence[TranscriptMessage], tzname: str) -> str:
-    """Render the current time, then the messages as time-stamped lines in the given order.
-
-    The current time and the per-line times let the model tell what is current
-    from what a later message superseded.
-    """
-    transcript = "\n".join(_transcript_line(message, tzname) for message in messages)
-    return f"Current time: {_format_time(_now(), tzname)}\n\nIncident channel transcript:\n{transcript}"
-
-
-def _resolve_summary_limit(limit: int | None, settings: IncidentSummarySettings) -> int:
-    """Turn the requested limit into a safe, capped message count."""
-    if limit is None or limit <= 0:
-        return settings.DEFAULT_HISTORY_LIMIT
-    return min(limit, settings.MAX_HISTORY_LIMIT)
-
-
-async def _resolve_summary_window_start(
-    reader: IncidentTranscriptReader,
-    conversation: ConversationReference,
-    since: timedelta | None,
-    settings: IncidentSummarySettings,
-) -> datetime:
-    """Return the start of the window to summarize.
-
-    An explicit ``since`` is measured from now. Without one the window starts
-    when the conversation did, and falls back to the configured default window
-    when the reader cannot say or the lookup fails.
-    """
-    if since is not None:
-        return _now() - since
-    started = await reader.conversation_started_at(conversation)
-    if started.is_success and started.data is not None:
-        return started.data
-    return _now() - timedelta(hours=settings.DEFAULT_SINCE_HOURS)

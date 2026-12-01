@@ -1,7 +1,6 @@
 """Feature settings for the incident scribe subdomain.
 
-Feature-domain configuration (how much channel history feeds a draft or a
-summary) lives with the consuming feature -- vendor transport concerns (OpenAI
+Feature-domain configuration (how much channel history feeds a draft) lives with the consuming feature -- vendor transport concerns (OpenAI
 key/model/timeout, Google credentials) stay in their respective integration
 settings. All fields carry safe defaults so the package works with no
 environment configuration.
@@ -44,32 +43,3 @@ class IncidentDraftSettings(BaseSettings):
 def get_incident_draft_settings() -> IncidentDraftSettings:
     """Return the process-wide ``IncidentDraftSettings`` singleton."""
     return IncidentDraftSettings()
-
-
-class IncidentSummarySettings(BaseSettings):
-    """History-bounding settings for the ``/sre incident summarize`` command."""
-
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        case_sensitive=True,
-        extra="ignore",
-    )
-
-    DEFAULT_HISTORY_LIMIT: int = Field(default=750, alias="INCIDENT_SUMMARY__DEFAULT_HISTORY_LIMIT")
-    MAX_HISTORY_LIMIT: int = Field(default=1000, alias="INCIDENT_SUMMARY__MAX_HISTORY_LIMIT")
-    DEFAULT_SINCE_HOURS: int = Field(default=24, alias="INCIDENT_SUMMARY__DEFAULT_SINCE_HOURS")
-
-    # Transcript lines and the "current time" anchor are stamped in this zone,
-    # matching the draft's ET convention. Without times the model cannot tell a
-    # day-one measure from one that was lifted a week later.
-    TIMEZONE: str = Field(default="America/Toronto", alias="INCIDENT_SUMMARY__TIMEZONE")
-
-    # Completion budget of one catch-up summary: a few Slack paragraphs, far less
-    # than the draft's multi-section JSON.
-    MAX_OUTPUT_TOKENS: int = Field(default=3000, alias="INCIDENT_SUMMARY__MAX_OUTPUT_TOKENS")
-
-
-@lru_cache(maxsize=1)
-def get_incident_summary_settings() -> IncidentSummarySettings:
-    """Return the process-wide ``IncidentSummarySettings`` singleton."""
-    return IncidentSummarySettings()
