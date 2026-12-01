@@ -5,16 +5,26 @@ startup-driven and side effect free at import time: only decorated hookimpls
 are defined here (decisions/plugins.md).
 """
 
+from datetime import timedelta
 from pathlib import Path
 
+import structlog
+
+from capabilities.webhooks.entrypoints.instance_upgrade_job import run_instance_upgrade
 from capabilities.webhooks.hookspecs import WebhooksSpecs
 from capabilities.webhooks.schemas import sender_kinds_content_kind
 from capabilities.webhooks.service import WebhookExtensions, initialize_extensions
+from capabilities.webhooks.settings import UpgradeMode, get_webhooks_settings
 from contracts.content import ContentKindRegistrar
 from contracts.i18n.resources import I18nResourceRegistrar, I18nResourceSpec
 from contracts.plugins.extension_points import ExtensionPoint, ExtensionPointRegistrar
 from contracts.plugins.namespace import hookimpl
 from contracts.plugins.requirements import Requirement
+from contracts.scheduler.registry import BackgroundJobRegistry
+
+logger = structlog.get_logger()
+
+UPGRADE_JOB_NAME = "webhooks_instance_upgrade"
 
 
 @hookimpl
@@ -47,3 +57,25 @@ def register_i18n_resources(registry: I18nResourceRegistrar) -> None:
 def register_extension_points(registrar: ExtensionPointRegistrar) -> None:
     """Declare the event-consumer extension point; an empty point is valid (the poster serves)."""
     registrar.declare(ExtensionPoint(specs=WebhooksSpecs, provides=WebhookExtensions, initialize=initialize_extensions))
+
+
+@hookimpl
+def register_background_jobs(registry: BackgroundJobRegistry) -> None:
+    """Register the instance upgrade as a leased interval job unless its mode is off (TODO(TASK-37.6.2): delete)."""
+    settings = get_webhooks_settings()
+    if settings.upgrade_mode is UpgradeMode.OFF:
+        logger.debug("webhooks_instance_upgrade_not_registered", reason="upgrade_mode_off")
+        return
+
+    scopes = registry.service_scopes
+    apply = settings.upgrade_mode is UpgradeMode.APPLY
+
+    def webhooks_instance_upgrade() -> None:
+        run_instance_upgrade(scopes, apply=apply)
+
+    registry.register_interval(
+        job_name=UPGRADE_JOB_NAME,
+        every=timedelta(minutes=settings.upgrade_interval_minutes),
+        job=webhooks_instance_upgrade,
+        lease_ttl=timedelta(seconds=settings.upgrade_lease_ttl_seconds),
+    )

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-28 18:40
-updated_date: '2026-11-30T18:55:00Z'
+updated_date: '2026-12-01T15:42:00Z'
 labels:
   - migration
   - webhooks
@@ -58,6 +58,10 @@ Change notice: developer notice, action needed by a date: the dropped passthroug
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-30 hand-off from TASK-37.3.1 (plan v2 R1-R5, human-approved): the legacy api_key_detected.py deleted here leaves the [notify_api_key_leak] slice (features/notify_key_leak/settings.py) read by the feature and the configuration phase only.
+
+2026-12-01 (TASK-37.4.1 evidence, human-approved): no AccessRequest payload was seen in the export, so the legacy AccessRequest model is expected to be deleted with the legacy processing here and not ported; TASK-37.4.1's plan confirms it.
+
+2026-12-01 (human-approved): also removes TASK-37.4.2.1's observation writes with the legacy processing.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

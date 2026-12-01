@@ -69,7 +69,8 @@ async def test_a_provisioned_item_reads_as_its_instance_by_url_token_and_by_ref(
     "item",
     [
         pytest.param(_provisioned(instance_ref=None, protocol=None), id="legacy-only"),
-        pytest.param(_provisioned(owner=None), id="no-owner"),
+        pytest.param(_provisioned(owner="sre"), id="owner-not-a-map"),
+        pytest.param(_provisioned(owner={"team": "sre"}), id="owner-without-contact"),
         pytest.param(_provisioned(auth_tier="unknown"), id="unknown-tier"),
     ],
 )
@@ -77,6 +78,13 @@ async def test_an_item_that_is_not_a_readable_provisioned_instance_is_not_found(
     result = await _store(item).by_url_id("url-token-1")
 
     assert result.status is OperationStatus.NOT_FOUND
+
+
+async def test_an_instance_without_an_owner_is_unclaimed_and_readable() -> None:
+    result = await _store(_provisioned(owner=None)).by_url_id("url-token-1")
+
+    assert result.data is not None
+    assert result.data.owner is None
 
 
 async def test_the_legacy_active_flag_decides_the_state_until_a_state_is_stored() -> None:

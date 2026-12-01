@@ -1100,8 +1100,12 @@ class WebhookRecords:
         name: str = "pinned webhook",
         invocations: int = 0,
         acknowledgements: int = 0,
+        upgraded: bool = False,
     ) -> None:
-        """Add one webhook; ``hook_type=None`` stores a record without the attribute, as older webhooks are."""
+        """Add one webhook; ``hook_type=None`` stores a record without the attribute, as older webhooks are.
+
+        ``upgraded`` adds the attributes the instance upgrade job writes beside the legacy ones.
+        """
         item: dict[str, Any] = {
             "id": {"S": webhook_id},
             "channel": {"S": channel},
@@ -1114,6 +1118,14 @@ class WebhookRecords:
         }
         if hook_type is not None:
             item["hook_type"] = {"S": hook_type}
+        if upgraded:
+            destination = {"system": {"S": "slack"}, "tenant": {"S": "T-SLACK"}, "conversation_id": {"S": channel}}
+            item |= {
+                "instance_ref": {"S": f"ref-of-{name}"},
+                "auth_tier": {"S": "legacy"},
+                "destinations": {"L": [{"M": {**destination, "triage": {"BOOL": hook_type != "info"}}}]},
+                "record_version": {"N": "1"},
+            }
         self._client.items[webhook_id] = item
 
     def invocation_count(self, webhook_id: str = WEBHOOK_ID) -> int:

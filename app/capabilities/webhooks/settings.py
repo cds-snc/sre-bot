@@ -7,6 +7,7 @@ deadlines, leases, the inbox's retention and retry policy, and the SNS fetch bou
 instead of in code.
 """
 
+from enum import StrEnum
 from functools import lru_cache
 from typing import Self
 
@@ -15,6 +16,14 @@ from pydantic_settings import SettingsConfigDict
 
 from capabilities.webhooks.domain.limits import WebhookLimits
 from contracts.configuration import ConfigurationError, ConfigurationSlice, installed_configuration_files
+
+
+class UpgradeMode(StrEnum):
+    """What the webhook instance upgrade job does: nothing (not registered), report only, or write."""
+
+    OFF = "off"
+    DRY_RUN = "dry_run"
+    APPLY = "apply"
 
 
 class WebhooksSettings(ConfigurationSlice):
@@ -101,6 +110,15 @@ class WebhooksSettings(ConfigurationSlice):
         default=86400, ge=60, description="How long a fetched SNS certificate is kept."
     )
     sns_certificate_cache_size: int = Field(default=32, ge=1, description="Most SNS certificates kept at once.")
+    # TODO(TASK-37.6.2): the upgrade_* keys are deleted with the instance upgrade job.
+    upgrade_mode: UpgradeMode = Field(
+        default=UpgradeMode.OFF, description="Webhook instance upgrade job mode: off (not registered), dry_run or apply."
+    )
+    upgrade_interval_minutes: int = Field(default=30, ge=1, description="Minutes between two runs of the upgrade job.")
+    upgrade_lease_ttl_seconds: int = Field(
+        default=900, ge=1, description="Seconds one upgrade run holds its lease; longer than the job's longest run."
+    )
+    upgrade_max_items: int = Field(default=1000, ge=1, description="Most records one upgrade run reads; past it the run fails.")
 
     @model_validator(mode="after")
     def _bounds_fit(self) -> Self:
