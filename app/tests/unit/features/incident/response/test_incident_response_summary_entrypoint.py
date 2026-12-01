@@ -6,6 +6,7 @@ the AI writing capability's in-memory writer. Replies are read from the real cat
 which the directory's conftest loads. Assertions read the reply and what was read and written.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -15,7 +16,7 @@ from capabilities.ai_writing.adapters.in_memory import InMemoryAIWriter
 from contracts.operations import OperationResult
 from contracts.slack.models import CommandPayload, CommandResponse
 from features.incident.common.settings import get_incident_core_settings
-from features.incident.core.api import ConversationReference, TranscriptMessage
+from features.incident.core.api import CapturedMessage, ConversationReference, IncidentTranscriptReader, TranscriptMessage
 from features.incident.response import providers
 from features.incident.response.entrypoints.slack_summary import register_summary
 from features.incident.response.entrypoints.slack_summary_views import to_slack_mrkdwn
@@ -30,6 +31,8 @@ STARTED = datetime(2026, 2, 28, 9, 30, tzinfo=UTC)
 
 
 class _Reader:
+    """An ``IncidentTranscriptReader`` that records how its transcript was asked for."""
+
     def __init__(self) -> None:
         self.messages: tuple[TranscriptMessage, ...] = (TranscriptMessage(author="Ada", text="prod is down"),)
         self.reads: list[dict[str, Any]] = []
@@ -37,9 +40,25 @@ class _Reader:
     async def conversation_started_at(self, conversation: ConversationReference) -> OperationResult[datetime | None]:
         return OperationResult.success(STARTED)
 
-    async def read_transcript(self, conversation: ConversationReference, **asked: Any) -> OperationResult[Any]:
-        self.reads.append({"conversation": conversation, **asked})
+    async def read_transcript(
+        self,
+        conversation: ConversationReference,
+        *,
+        since: datetime,
+        limit: int,
+        exclude_own_and_system_messages: bool = False,
+    ) -> OperationResult[Sequence[TranscriptMessage]]:
+        self.reads.append({"conversation": conversation, "since": since, "limit": limit})
         return OperationResult.success(self.messages)
+
+    async def read_message(self, conversation: ConversationReference, message_id: str) -> OperationResult[CapturedMessage]:
+        raise NotImplementedError
+
+    async def read_permalink(self, conversation: ConversationReference, message_id: str) -> OperationResult[str]:
+        raise NotImplementedError
+
+    async def people_posted_since(self, conversation: ConversationReference, since: datetime) -> OperationResult[bool]:
+        raise NotImplementedError
 
 
 class _Surface:
@@ -66,6 +85,10 @@ class _Surface:
 @pytest.fixture
 def surface(monkeypatch: pytest.MonkeyPatch) -> _Surface:
     return _Surface(monkeypatch)
+
+
+def test_the_reader_double_satisfies_the_interface() -> None:
+    assert isinstance(_Reader(), IncidentTranscriptReader)
 
 
 def test_the_command_is_registered_under_sre_incident(surface: _Surface) -> None:

@@ -227,12 +227,12 @@ So the model is given:
   back to `summary_default_since_hours`, 24h, if the channel start
   cannot be determined).
 - `--limit` — maximum messages to include. Omitted/invalid → default (750);
-  capped at `summary_max_history_limit` (1000).
+  both capped at `summary_max_history_limit` (1000).
 
 ### Settings
 
 `[incident_response]`: `summary_history_limit` (750), `summary_max_history_limit` (1000, the cap on
-`--limit`), `summary_default_since_hours` (24, when the channel's start is unknown) and
+`--limit` and on the default), `summary_default_since_hours` (24, when the channel's start is unknown) and
 `summary_max_output_tokens` (3000). The zone of the transcript and current-time lines is
 `[incident_core] time_zone` (`America/Toronto`); an unknown zone fails boot.
 

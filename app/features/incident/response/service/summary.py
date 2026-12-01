@@ -62,7 +62,7 @@ async def summarize_incident_conversation(
             incident, from the conversation's start, falling back to the
             policy's default window when the start is unknown.
         limit: Maximum number of messages to read. Missing or not positive
-            means the policy's default; larger values are capped.
+            means the policy's default; either is capped at the policy's maximum.
 
     Returns:
         The summary text, a permanent error with ``AI_WRITING_UNAVAILABLE`` (nothing
@@ -125,10 +125,9 @@ def _format_time(moment: datetime | None, time_zone: str) -> str:
 
 
 def _bounded_limit(limit: int | None, policy: SummaryPolicy) -> int:
-    """Turn the requested limit into a safe, capped message count."""
-    if limit is None or limit <= 0:
-        return policy.history_limit
-    return min(limit, policy.max_history_limit)
+    """Turn the requested limit, or the default, into a message count no larger than the maximum."""
+    wanted = policy.history_limit if limit is None or limit <= 0 else limit
+    return min(wanted, policy.max_history_limit)
 
 
 async def _window_start(

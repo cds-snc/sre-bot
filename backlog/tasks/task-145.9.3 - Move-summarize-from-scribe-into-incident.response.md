@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@me'
 created_date: '2026-11-09T19:06:00Z'
-updated_date: '2026-11-30T22:16:00Z'
+updated_date: '2026-12-01T13:46:00Z'
 labels:
   - incident
   - features
@@ -111,6 +111,8 @@ OQ3 one PR of two commits (recommended) with a recorded size-gate rule 3 excepti
 Commit 1, the move: response/service/summary.py and prompt.py, entrypoints/slack_summary.py and slack_summary_views.py, the incident_summary catalogues; scribe holds draft only. The service takes its reader, writer, policy and current time as arguments; the unused instructions argument is deleted (no production caller). Views pass the catalogue key as the fallback. Pins: the writer and the reader are substituted through response providers and the response catalogues are loaded; one assertion reads the model's source instead of an internal function's argument. Seam baselines 47 -> 41 and 6 -> 5.
 Commit 2, N1: is_available() is asked before any read; result.unavailable in EN and FR; response declares no AI writing requirement. N2: four [incident_response] summary_* keys and [incident_core] time_zone (IANA, checked at boot); IncidentSummarySettings and the INCIDENT_SUMMARY__* names are gone. The startup configuration summary masks summary_max_output_tokens by its name (pinned, as openai.max_output_tokens was). ADRs: incident-management, plugins, plugin-architecture, configuration. The three stale lines about Done are fixed.
 Evidence: ruff clean; mypy 32 errors in 10 files (baseline, none in touched files); import contracts 16 kept; settings-key ownership, package shape (2 baselined), test seams (41 strict, 5 legacy), fake coverage, sdk typing, vendor contract, runtime imports, aws seam and content schemas OK; pytest tests --ignore=tests/smoke: 8788 passed (run with the #1913 nudge fix in the tree). app/.env.example was not read. No terraform, IAM or SSM change: deploy-checks not required.
+
+2026-12-01 (#1920 Copilot review): the default message limit is capped at summary_max_history_limit too, as the key promises; the entrypoint test's reader double implements the whole IncidentTranscriptReader. Both threads fixed.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

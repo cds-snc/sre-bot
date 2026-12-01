@@ -156,6 +156,16 @@ async def test_limit_defaults_when_missing_or_not_positive_and_is_capped(limit: 
     assert reader.reads[0]["limit"] == expected
 
 
+@pytest.mark.parametrize("limit", [None, 0, 150])
+async def test_a_default_above_the_maximum_is_capped_too(limit: int | None) -> None:
+    """The two bounds are set separately, so the maximum holds whichever of them the limit comes from."""
+    reader = FakeTranscriptReader()
+
+    await _summarize(reader, policy=replace(POLICY, history_limit=200, max_history_limit=100), limit=limit)
+
+    assert reader.reads[0]["limit"] == 100
+
+
 async def test_transcript_is_read_once_without_own_posts_or_system_events() -> None:
     reader = FakeTranscriptReader()
 
