@@ -21,7 +21,7 @@ from typing import Any
 
 import structlog
 
-from contracts.operations import ErrorCode, OperationResult
+from contracts.operations import ErrorCode
 from contracts.services import ServiceScopeOpener
 from contracts.slack.models import Argument, ArgumentType, CommandPayload, CommandResponse
 from contracts.slack.registrar import SlackCommandRegistrar
@@ -36,7 +36,7 @@ from features.incident.response.entrypoints.slack_summary_views import (
     summary_success_response,
     to_slack_mrkdwn,
 )
-from features.incident.response.service.summary import SummaryStop, summarize_incident_conversation
+from features.incident.response.service.summary import summarize_incident_conversation
 
 logger = structlog.get_logger()
 
@@ -49,10 +49,22 @@ _NOTICES: Mapping[str, str] = {
     ErrorCode.NOT_AN_INCIDENT: "result.not_an_incident",
     ErrorCode.AMBIGUOUS_INCIDENT_CONVERSATION: "result.ambiguous",
     ErrorCode.INCIDENT_RECORD_UNREADABLE: "result.unreadable",
+    ErrorCode.INCIDENT_LOOKUP_FAILED: "result.lookup_failed",
 }
 
+# The refusals a confirmation answers, by the catalogue key that asks for it.
+_CONFIRMATIONS: Mapping[str, str] = {
+    ErrorCode.SECURITY_CONFIRMATION_REQUIRED: "confirm.security",
+    ErrorCode.SECURITY_FLAG_UNREADABLE: "confirm.unreadable",
+}
+
+# The command check's refusals, logged here.
+_LOOKUP_REFUSALS = frozenset(
+    {ErrorCode.NOT_AN_INCIDENT, ErrorCode.AMBIGUOUS_INCIDENT_CONVERSATION, ErrorCode.INCIDENT_RECORD_UNREADABLE}
+)
+
 # The service logs these where they happen.
-_LOGGED_BY_SERVICE = frozenset({ErrorCode.EMPTY_HISTORY, ErrorCode.SECURITY_CONFIRMATION_REQUIRED})
+_LOGGED_BY_SERVICE = frozenset({ErrorCode.EMPTY_HISTORY, ErrorCode.INCIDENT_LOOKUP_FAILED, *_CONFIRMATIONS})
 
 
 @dataclass(frozen=True)
@@ -205,20 +217,14 @@ def _summarize(
         return summary_success_response(to_slack_mrkdwn(result.data or ""), languages)
     if result.error_code == ErrorCode.AI_WRITING_UNAVAILABLE:
         log.info("incident_summary_unavailable")
-    elif result.data == SummaryStop.INCIDENT_LOOKUP:
+    elif result.error_code in _LOOKUP_REFUSALS:
         log.warning("incident_summary_refused", operation_status=result.status.value, error_code=result.error_code)
     elif result.error_code not in _LOGGED_BY_SERVICE:
         log.warning("incident_summary_service_error", status=result.status, error=result.message)
-    if result.error_code == ErrorCode.SECURITY_CONFIRMATION_REQUIRED:
-        key = "confirm.unreadable" if result.data == SummaryStop.SECURITY_FLAG else "confirm.security"
-        return summary_confirm_response(key, languages, request.to_value())
-    return summary_notice_response(_notice_key(result), languages)
-
-
-def _notice_key(result: OperationResult[str]) -> str:
-    """The catalogue key of a failed outcome; any code a reply is not worded for is named by what failed."""
-    failed = "result.lookup_failed" if result.data == SummaryStop.INCIDENT_LOOKUP else "result.error"
-    return _NOTICES.get(result.error_code or "", failed)
+    code = result.error_code or ""
+    if code in _CONFIRMATIONS:
+        return summary_confirm_response(_CONFIRMATIONS[code], languages, request.to_value())
+    return summary_notice_response(_NOTICES.get(code, "result.error"), languages)
 
 
 def _parse_limit(raw: Any) -> int | None:

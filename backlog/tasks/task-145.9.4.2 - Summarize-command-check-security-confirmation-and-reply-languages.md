@@ -4,7 +4,7 @@ title: 'Summarize: command check, security confirmation and reply languages'
 status: Done
 assignee: []
 created_date: '2026-12-01T15:17:00Z'
-updated_date: '2026-12-01T16:07:00Z'
+updated_date: '2026-12-01T16:41:00Z'
 labels:
   - incident
   - features
@@ -39,6 +39,8 @@ Stack L2 row 18.L10d.2, a production cutover on its own quiet day. /sre incident
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-01: implemented on stack-l2/task-145.9.4.2-summarize-check above 6bcd3420 (#1921). A1, A2 and A5 verified: no test pins the response block-action ids, the provider passes blocks unchanged, the archive and nudge presses already take respond. About 310 added production lines (planned 260), under the gate. SummaryStop (an error result's data) lets the reply name a failed lookup or an unreadable flag, since the error code is the store's. A --since longer than the calendar, which raised an unhandled error, is now the whole incident; the button's value is bounded whatever is typed. For comms the guard still runs after the conversation read, which decides whether anything is new; the ADR says so only for summarize. AC #6: the announcement and screenshot list are in the PR body; no pin edited. Gates: ruff, mypy 32/10 (baseline, none in touched files), import contracts 16 kept, package shape, settings ownership, test seams 41/4, full pytest.
+
+2026-12-01 (human, OQ3 a on TASK-145.9.4.3): SummaryStop, data on an error result, conflicted with operation-result.md (data only on success, fidelity in error_code). Replaced in this layer by two codes: SECURITY_FLAG_UNREADABLE (same button, confirm.unreadable) and INCIDENT_LOOKUP_FAILED (the store's code is logged as read_error_code by incident_summary_lookup_failed). No reply changed; a failed lookup is logged by that event instead of incident_summary_refused.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

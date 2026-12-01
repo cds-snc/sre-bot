@@ -25,7 +25,7 @@ from features.incident.core.api import (
     IncidentTranscriptReader,
     TranscriptMessage,
 )
-from features.incident.response.service.summary import SummaryPolicy, SummaryStop, summarize_incident_conversation
+from features.incident.response.service.summary import SummaryPolicy, summarize_incident_conversation
 from tests.factories.incident import binding_on, declared_incident, incident_on, slack_conversation
 
 pytestmark = pytest.mark.unit
@@ -324,9 +324,8 @@ class TestCommandCheck:
             OperationResult[Incident].error(OperationStatus.NOT_FOUND, "none", error_code=ErrorCode.NOT_AN_INCIDENT),
             OperationResult[Incident].permanent_error("two", error_code=ErrorCode.AMBIGUOUS_INCIDENT_CONVERSATION),
             OperationResult[Incident].permanent_error("bad", error_code=ErrorCode.INCIDENT_RECORD_UNREADABLE),
-            OperationResult[Incident].transient_error("throttled", error_code="THROTTLED", retry_after=3),
         ],
-        ids=["not-an-incident", "ambiguous", "unreadable", "store-failure"],
+        ids=["not-an-incident", "ambiguous", "unreadable"],
     )
     async def test_a_refused_lookup_is_returned_classified_and_nothing_is_read_or_written(
         self, lookup: OperationResult[Incident]
@@ -335,9 +334,23 @@ class TestCommandCheck:
 
         result = await _summarize(reader, writer, incidents=incidents)
 
-        assert (result.status, result.error_code, result.retry_after) == (lookup.status, lookup.error_code, lookup.retry_after)
-        assert result.data is SummaryStop.INCIDENT_LOOKUP
+        assert (result.status, result.error_code, result.data) == (lookup.status, lookup.error_code, None)
         assert (reader.start_lookups, reader.reads, writer.calls, incidents.flag_reads) == ([], [], [], [])
+
+    async def test_a_failed_lookup_has_its_own_code_and_logs_the_stores(self) -> None:
+        """The store's code could also be the writer's, so the failed read is named and the store's code only logged."""
+        lookup = OperationResult[Incident].transient_error("throttled", error_code="THROTTLED", retry_after=3)
+        reader, writer, incidents = FakeTranscriptReader(), InMemoryAIWriter(), _Incidents(lookup=lookup)
+
+        with capture_logs() as logs:
+            result = await _summarize(reader, writer, incidents=incidents)
+
+        assert (result.status, result.error_code) == (OperationStatus.TRANSIENT_ERROR, ErrorCode.INCIDENT_LOOKUP_FAILED)
+        assert (result.retry_after, result.data) == (3, None)
+        assert (reader.start_lookups, reader.reads, writer.calls, incidents.flag_reads) == ([], [], [], [])
+        (event,) = logs
+        assert (event["event"], event["log_level"]) == ("incident_summary_lookup_failed", "warning")
+        assert (event["status"], event["read_error_code"]) == (OperationStatus.TRANSIENT_ERROR, "THROTTLED")
 
     async def test_the_records_conversation_is_read_not_the_one_the_command_ran_in(self) -> None:
         """Run from a secondary conversation, the summary is still of the incident's own."""
@@ -372,19 +385,22 @@ class TestSecurityConfirmation:
     UNREADABLE = OperationResult[bool].transient_error("throttled", error_code="THROTTLED")
 
     @pytest.mark.parametrize(
-        "incidents",
-        [_security_incidents(), _Incidents(flag=UNREADABLE), _Incidents(flag=OperationResult[bool].success(None))],
+        ("incidents", "code"),
+        [
+            (_security_incidents(), ErrorCode.SECURITY_CONFIRMATION_REQUIRED),
+            (_Incidents(flag=UNREADABLE), ErrorCode.SECURITY_FLAG_UNREADABLE),
+            (_Incidents(flag=OperationResult[bool].success(None)), ErrorCode.SECURITY_CONFIRMATION_REQUIRED),
+        ],
         ids=["security-incident", "unreadable-flag", "absent-flag"],
     )
-    async def test_it_is_refused_and_nothing_is_read_or_written_until_confirmed(self, incidents: _Incidents) -> None:
+    async def test_it_is_refused_and_nothing_is_read_or_written_until_confirmed(
+        self, incidents: _Incidents, code: ErrorCode
+    ) -> None:
         reader, writer = FakeTranscriptReader(), InMemoryAIWriter()
 
         result = await _summarize(reader, writer, incidents=incidents)
 
-        assert (result.status, result.error_code) == (
-            OperationStatus.PERMANENT_ERROR,
-            ErrorCode.SECURITY_CONFIRMATION_REQUIRED,
-        )
+        assert (result.status, result.error_code, result.data) == (OperationStatus.PERMANENT_ERROR, code, None)
         assert (reader.start_lookups, reader.reads, writer.calls) == ([], [], [])
 
     async def test_confirmed_it_reads_no_flag_and_writes_once(self) -> None:
@@ -429,9 +445,9 @@ class TestSecurityConfirmation:
 
         (event,) = [log for log in logs if log["event"].startswith("incident_s") and "security" in log["event"]]
         assert (event["event"], event["log_level"]) == ("incident_summary_security_flag_unreadable", "warning")
-        assert result.data is SummaryStop.SECURITY_FLAG
+        assert result.error_code == ErrorCode.SECURITY_FLAG_UNREADABLE
         assert (event["status"], event["read_error_code"]) == (OperationStatus.TRANSIENT_ERROR, "THROTTLED")
-        assert (event["incident_id"], event["error_code"]) == (INCIDENT_ID, ErrorCode.SECURITY_CONFIRMATION_REQUIRED)
+        assert (event["incident_id"], event["error_code"]) == (INCIDENT_ID, ErrorCode.SECURITY_FLAG_UNREADABLE)
 
     @pytest.mark.parametrize("confirmed", [True, False])
     async def test_no_log_holds_message_text(self, confirmed: bool) -> None:

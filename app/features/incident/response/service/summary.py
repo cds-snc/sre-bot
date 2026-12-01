@@ -10,12 +10,11 @@ incident core ``IncidentTranscriptReader`` and has the AI writing capability's
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from enum import StrEnum
 
 import structlog
 
 from capabilities.ai_writing.api import AIWriter
-from contracts.operations import ErrorCode, OperationResult, OperationStatus
+from contracts.operations import ErrorCode, OperationResult
 from features.incident.core.api import (
     ConversationReference,
     Incident,
@@ -33,12 +32,10 @@ logger = structlog.get_logger()
 
 _SECURITY_ACTION = "summarize"
 
-
-class SummaryStop(StrEnum):
-    """Which read failed before the conversation was read; an error result's data, since the code is the store's."""
-
-    INCIDENT_LOOKUP = "incident_lookup"
-    SECURITY_FLAG = "security_flag"
+# The command check's own refusals; any other lookup failure is the store's.
+_COMMAND_CHECK_REFUSALS = frozenset(
+    {ErrorCode.NOT_AN_INCIDENT, ErrorCode.AMBIGUOUS_INCIDENT_CONVERSATION, ErrorCode.INCIDENT_RECORD_UNREADABLE}
+)
 
 
 @dataclass(frozen=True)
@@ -94,10 +91,11 @@ async def summarize_incident_conversation(
     Returns:
         The summary text. Otherwise a permanent error with ``AI_WRITING_UNAVAILABLE``
         (nothing is looked up), the command check's classified refusal,
-        ``SECURITY_CONFIRMATION_REQUIRED`` (no conversation is read), ``EMPTY_HISTORY``
-        when the incident has no conversation, nothing was read or the read failed, or
-        the writer's classified error. A failed incident lookup and an unreadable security
-        flag are named by the error's data, a ``SummaryStop``.
+        ``INCIDENT_LOOKUP_FAILED`` with the store's status when the lookup itself failed,
+        ``SECURITY_CONFIRMATION_REQUIRED``, or ``SECURITY_FLAG_UNREADABLE`` when the flag
+        could not be read (a confirmation answers either, and no conversation is read),
+        ``EMPTY_HISTORY`` when the incident has no conversation, nothing was read or the
+        read failed, or the writer's classified error.
     """
     if not ai_writer.is_available():
         return OperationResult.permanent_error(
@@ -105,13 +103,7 @@ async def summarize_incident_conversation(
         )
     found = await find_incident_for_conversation(incidents, conversation)
     if not found.is_success or found.data is None:
-        return OperationResult.error(
-            found.status,
-            message=found.message or "the incident could not be resolved",
-            error_code=found.error_code,
-            retry_after=found.retry_after,
-            data=SummaryStop.INCIDENT_LOOKUP,
-        )
+        return _lookup_refusal(found)
     incident = found.data
     log = logger.bind(operation="summarize_transcript", incident_id=incident.id)
     refusal = await _security_refusal(incidents, incident, log, user_id=user_id, confirmed=security_confirmed)
@@ -135,34 +127,45 @@ async def summarize_incident_conversation(
     return result
 
 
+def _lookup_refusal(found: OperationResult[Incident]) -> OperationResult[str]:
+    """Return the command check's refusal, or ``INCIDENT_LOOKUP_FAILED`` for a store failure, whose code is logged."""
+    code = found.error_code
+    if code not in _COMMAND_CHECK_REFUSALS:
+        logger.warning("incident_summary_lookup_failed", status=found.status, read_error_code=code)
+        code = ErrorCode.INCIDENT_LOOKUP_FAILED
+    return OperationResult.error(
+        found.status,
+        message=found.message or "the incident could not be resolved",
+        error_code=code,
+        retry_after=found.retry_after,
+    )
+
+
 async def _security_refusal(
     incidents: IncidentStore, incident: Incident, log: structlog.stdlib.BoundLogger, *, user_id: str, confirmed: bool
 ) -> OperationResult[str] | None:
     """Return a refusal unless the core security check lets this incident reach the model.
 
-    A security incident and an unreadable flag refuse with one code; the read error is
-    logged, never returned.
+    An unreadable flag has its own code; the read error is logged, never returned.
     """
     check = await check_security_confirmation(
         incidents, incident.id, confirmed=confirmed, user_id=user_id, action=_SECURITY_ACTION
     )
     if check.allowed:
         return None
-    code = ErrorCode.SECURITY_CONFIRMATION_REQUIRED
     if check.failed_read is None:
+        code = ErrorCode.SECURITY_CONFIRMATION_REQUIRED
         log.info("incident_summary_security_confirmation_required", error_code=code)
     else:
+        code = ErrorCode.SECURITY_FLAG_UNREADABLE
         log.warning(
             "incident_summary_security_flag_unreadable",
             status=check.failed_read.status,
             read_error_code=check.failed_read.error_code,
             error_code=code,
         )
-    return OperationResult.error(
-        OperationStatus.PERMANENT_ERROR,
-        message="Summarizing this incident needs the responder's security confirmation",
-        error_code=code,
-        data=None if check.failed_read is None else SummaryStop.SECURITY_FLAG,
+    return OperationResult.permanent_error(
+        message="Summarizing this incident needs the responder's security confirmation", error_code=code
     )
 
 
