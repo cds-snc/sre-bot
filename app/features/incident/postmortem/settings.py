@@ -9,7 +9,6 @@ base.toml; an out-of-range value fails the slice at boot, naming the field.
 from datetime import time, timedelta
 from functools import lru_cache
 from typing import Self
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
@@ -28,8 +27,9 @@ class IncidentPostmortemSettings(ConfigurationSlice):
     model_config = SettingsConfigDict(toml_table_header=("incident_postmortem",), env_prefix="INCIDENT_POSTMORTEM__")
 
     calendar_id: str = env_only("Google Calendar id the retro meeting is booked on.", "codespaces", default="")
-    time_zone: str = Field(default="America/Toronto", description="IANA zone of the meeting window and the meeting.")
-    window_start: time = Field(default=time(13, 0), description="Local time the first meeting of a day may start.")
+    window_start: time = Field(
+        default=time(13, 0), description="Local time, in [incident_core] time_zone, the first meeting of a day may start."
+    )
     window_end: time = Field(default=time(15, 0), description="Local time the last meeting of a day must end by.")
     weekdays: tuple[int, ...] = Field(
         default=(1, 2, 3, 4, 5), description="ISO weekdays (1 Monday to 7 Sunday) a meeting may be on."
@@ -51,15 +51,6 @@ class IncidentPostmortemSettings(ConfigurationSlice):
         default=HolidayLookupFailure.PROCEED,
         description="When the holiday list cannot be read: proceed without holidays (and say so) or refuse to book.",
     )
-
-    @field_validator("time_zone")
-    @classmethod
-    def _known_zone(cls, value: str) -> str:
-        try:
-            ZoneInfo(value)
-        except (ZoneInfoNotFoundError, ValueError) as exc:
-            raise ValueError(f"{value!r} is not an IANA time zone") from exc
-        return value
 
     @field_validator("weekdays")
     @classmethod
@@ -85,10 +76,10 @@ class IncidentPostmortemSettings(ConfigurationSlice):
             raise ValueError("default_start_offset_days must not exceed max_start_offset_days")
         return self
 
-    def slot_policy(self) -> SlotPolicy:
-        """The search policy these settings describe."""
+    def slot_policy(self, *, time_zone: str) -> SlotPolicy:
+        """The search policy these settings describe, its window and meeting in ``time_zone`` (an IANA name)."""
         return SlotPolicy(
-            time_zone=self.time_zone,
+            time_zone=time_zone,
             window_start=self.window_start,
             window_end=self.window_end,
             weekdays=frozenset(self.weekdays),

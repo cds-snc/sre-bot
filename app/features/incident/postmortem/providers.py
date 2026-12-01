@@ -5,6 +5,7 @@ points name one place to substitute them (decisions/testing.md,
 provider substitution) and never import adapters.
 """
 
+from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.api import (
     CalendarAvailability,
     IncidentConversation,
@@ -56,5 +57,5 @@ def event_sink() -> PostmortemEventSink:
 
 
 def slot_policy() -> SlotPolicy:
-    """Return the meeting search policy of the [incident_postmortem] settings."""
-    return get_incident_postmortem_settings().slot_policy()
+    """Return the meeting search policy of the [incident_postmortem] settings, in the [incident_core] time zone."""
+    return get_incident_postmortem_settings().slot_policy(time_zone=get_incident_core_settings().time_zone)

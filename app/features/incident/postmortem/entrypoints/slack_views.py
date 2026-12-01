@@ -53,11 +53,11 @@ def build_schedule_view(
     required: Sequence[str],
     optional: Sequence[str],
     settings: IncidentPostmortemSettings,
+    policy: SlotPolicy,
     now: datetime,
     overview: AttendeeOverview | None = None,
 ) -> dict[str, Any]:
     """The schedule view, its pickers prefilled; ``overview`` adds the preview's warnings."""
-    policy = settings.slot_policy()
     blocks: list[dict[str, Any]] = [
         _section(_body("schedule.intro", languages)),
         _context(_body("schedule.rules", languages, **_rules(policy, now))),

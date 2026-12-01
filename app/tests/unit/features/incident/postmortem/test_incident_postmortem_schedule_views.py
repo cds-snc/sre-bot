@@ -52,7 +52,7 @@ FRENCH_FIRST = ("fr-FR", "en-US")
 
 def _policy() -> SlotPolicy:
     """The policy base.toml declares (the configuration files are installed per test)."""
-    return IncidentPostmortemSettings().slot_policy()
+    return IncidentPostmortemSettings().slot_policy(time_zone="America/Toronto")
 
 
 def _view(languages: tuple[str, ...], overview: AttendeeOverview | None = None) -> dict:
@@ -62,6 +62,7 @@ def _view(languages: tuple[str, ...], overview: AttendeeOverview | None = None) 
         required=("U0IC",),
         optional=("U0BO", "U0OPS"),
         settings=IncidentPostmortemSettings(),
+        policy=_policy(),
         now=NOW,
         overview=overview,
     )

@@ -17,7 +17,9 @@ from typing import Any
 import pytest
 
 from contracts.configuration import ConfigurationError, install_configuration_files, uninstall_configuration_files
+from features.incident.common.settings import get_incident_core_settings
 from features.incident.postmortem.domain import HolidayLookupFailure
+from features.incident.postmortem.providers import slot_policy
 from features.incident.postmortem.settings import IncidentPostmortemSettings, get_incident_postmortem_settings
 from server.configuration.loader import CONFIG_DIR
 
@@ -36,12 +38,13 @@ class _Files:
 def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setitem(IncidentPostmortemSettings.model_config, "env_file", None)
     get_incident_postmortem_settings.cache_clear()
+    get_incident_core_settings.cache_clear()
     yield
     get_incident_postmortem_settings.cache_clear()
+    get_incident_core_settings.cache_clear()
 
 
 _POLICY = {
-    "time_zone": "America/Toronto",
     "window_start": "13:00",
     "window_end": "15:00",
     "weekdays": [1, 2, 3, 4, 5],
@@ -68,7 +71,6 @@ def test_the_slice_defaults_mirror_base() -> None:
     defaults = {name: info.default for name, info in IncidentPostmortemSettings.model_fields.items() if name in _POLICY}
 
     assert defaults == {
-        "time_zone": "America/Toronto",
         "window_start": time(13, 0),
         "window_end": time(15, 0),
         "weekdays": (1, 2, 3, 4, 5),
@@ -90,6 +92,21 @@ def test_the_installed_files_load_the_policy() -> None:
     assert settings.holiday_lookup_failure is HolidayLookupFailure.PROCEED
 
 
+def test_the_search_policy_is_in_the_incident_feature_zone(tmp_path: Path) -> None:
+    """The meeting window and the meeting are in [incident_core] time_zone; this slice holds no zone of its own."""
+    base = tmp_path / "base.toml"
+    environment = tmp_path / "ci.toml"
+    base.write_text('[incident_core]\ntime_zone = "America/Vancouver"\n\n[incident_postmortem]\nsearch_days = 7\n')
+    environment.write_text("")
+    install_configuration_files(_Files("ci", (base, environment)))
+
+    policy = slot_policy()
+
+    assert policy.time_zone == "America/Vancouver"
+    assert policy.search_days == 7
+    assert "time_zone" not in IncidentPostmortemSettings.model_fields
+
+
 @pytest.mark.parametrize("environment", ["ci", "local", "production"])
 def test_no_environment_file_holds_an_id(environment: str) -> None:
     values = tomllib.loads((CONFIG_DIR / f"{environment}.toml").read_text(encoding="utf-8"))
@@ -100,7 +117,6 @@ def test_no_environment_file_holds_an_id(environment: str) -> None:
 @pytest.mark.parametrize(
     ("key", "value"),
     [
-        ("time_zone", '"Mars/Olympus"'),
         ("window_end", '"13:00"'),
         ("weekdays", "[]"),
         ("weekdays", "[1, 8]"),

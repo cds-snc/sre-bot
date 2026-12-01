@@ -3,10 +3,10 @@ id: TASK-145.10.3
 title: >-
   M2b Dark: postmortem availability model, service, views, catalogues and
   Sentinel adapter
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-20T22:04:00Z'
-updated_date: '2026-11-25T20:54:00Z'
+updated_date: '2026-12-01T19:09:00Z'
 labels:
   - incident
   - features
@@ -135,6 +135,8 @@ Gates (from app/): uv run ruff check . -> All checks passed!; make check-import-
 Named changes for M3's PR body: NC11-NC13 and the NC4/NC5 notes are on TASK-145.10.4 (comment 2026-11-25).
 
 2026-11-25 (human, after review of the first commit f7a4716d, PR #1888): task ids in code are removal markers only. Second commit: M2b's docstrings rewritten (history deleted, scope pointers stated as behaviour, removal points as TODO(TASK-145.10.4), TODO(TASK-83.10), TODO(TASK-118), TODO(TASK-122)); decisions/migration.md coexistence rule 7 + Checks + Changes; CLAUDE.md Mandatory Patterns 'Comments' bullet; python-quality-gates skill (freeze-guard list, task-id rule); guard app/bin/check_task_references.py (entries <path>:<task id> for .py files under app/, tests included; TOML owner comments stay under rule 3) with tests/unit/bin/test_bin_task_references_check.py, baseline bin/baselines/task_references.txt seeded at 97 mentions in 69 files, make check-task-references, CI step in ci_code.yml; freeze_guard.py consumer list. Gates: ruff clean; contracts 15 kept; ownership, shape, seams, fake coverage, task references OK; mypy 33/11 pre-existing, none in changed files; pytest 8332 passed.
+
+2026-12-01 (row 18b.1): rebased onto main 9d8d9f32 (#1926 carries the guard, so the guard files and the TASK-145.10.1 and TASK-193 files are main's). [incident_postmortem] time_zone dropped (human, 2026-11-30): slot_policy(time_zone=...) takes the zone, the provider passes [incident_core] time_zone, build_schedule_view takes the policy; a test pins that the zone follows [incident_core]. Baseline loses the five postmortem entries (94 to 89; nothing new, nothing stale). Gates on the rebased tree: ruff and format clean; contracts 16 kept; ownership, shape, seams, fake coverage, content schemas and task references OK; mypy 32 errors in 10 files, all pre-existing, none in postmortem; pytest 9227 passed, exit 0. The base.toml comment was rewrapped after that run.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -156,3 +158,9 @@ created: 2026-11-25T20:11:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Dark postmortem layer (M2b): availability model, schedule service, views, EN/FR catalogue, Sentinel sink, typed [incident_postmortem] policy in the incident feature's one zone; core members, account_emails and the meeting label. No production caller until TASK-145.10.4.
+<!-- SECTION:FINAL_SUMMARY:END -->
