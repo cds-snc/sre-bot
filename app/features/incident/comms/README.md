@@ -171,7 +171,10 @@ logs each confirmed call (`incident_security_confirmed`: the incident, the respo
 `status_update_draft`).
 A legacy incident stored without the flag reads as not a security incident.
 The form then comes back with a warning and a confirmation checkbox; pressing
-Draft with AI with the box checked confirms. A hand-written or saved draft and
+Draft with AI with the box checked confirms. With
+`[incident_core] security_incident_ai = "off"` the refusal is final
+(`SECURITY_INCIDENT_AI_OFF`): no checkbox, and a checked one changes nothing; a
+carry-forward, which calls no model, still works. A hand-written or saved draft and
 its approval need no confirmation. Any refusal or failure keeps the previous
 draft and re-renders the typed values with a notice.
 

@@ -3,10 +3,10 @@ id: TASK-145.9.4
 title: >-
   Core security guard, shared transcript rendering and the summarize command
   check
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-09T19:06:00Z'
-updated_date: '2026-12-01T15:21:00Z'
+updated_date: '2026-12-01T16:56:00Z'
 labels:
   - incident
   - features
@@ -28,8 +28,8 @@ Stack L L10d. One core security guard used by comms and summarize (comms behavio
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Security refusal, rendering and command-check tests pass (checks parent ACs #4, #9, #10, #12)
-- [ ] #2 ruff, mypy (no new errors in touched files), lint-imports, make check-package-shape, make check-test-seams and pytest tests --ignore=tests/smoke pass
+- [x] #1 Security refusal, rendering and command-check tests pass (checks parent ACs #4, #9, #10, #12)
+- [x] #2 ruff, mypy (no new errors in touched files), lint-imports, make check-package-shape, make check-test-seams and pytest tests --ignore=tests/smoke pass
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -131,3 +131,9 @@ created: 2026-12-01T15:21:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+One core security guard and one transcript renderer, summarize's command check and confirmation, and the organisation switch, as 18.L10d.1 to 18.L10d.3.
+<!-- SECTION:FINAL_SUMMARY:END -->

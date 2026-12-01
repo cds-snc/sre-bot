@@ -11,6 +11,7 @@ incident_summary:
   result.ambiguous: "More than one incident uses this channel, so I can't tell which one to summarize."
   result.unreadable: "This incident's record can't be read, so it was not summarized."
   result.lookup_failed: "The incidents database is temporarily unavailable. Please try again later."
+  result.security_off: "This incident is, or may be, a security incident, and AI isn't used for security incidents here, so it was not summarized."
   confirm.security: "This is a security incident. Summarizing it sends the incident channel's messages to the AI model. To continue, press Summarize anyway."
   confirm.unreadable: "I can't tell whether this is a security incident. Summarizing it sends the incident channel's messages to the AI model. To continue, press Summarize anyway."
   confirm.button: "Summarize anyway"

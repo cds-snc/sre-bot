@@ -9,4 +9,5 @@ incident_draft:
   result.unreadable: "Je n'ai pu lire aucune section du document d'incident."
   result.empty_history: "Il n'y a pas encore d'historique de canal à partir duquel rédiger."
   result.no_answers: "L'historique du canal n'a répondu à aucune des sections du document, donc aucune ébauche n'a été créée."
+  result.security_off: "Cet incident est, ou pourrait être, un incident de sécurité, et l'IA n'est pas utilisée ici pour les incidents de sécurité; aucune ébauche n'a donc été créée."
   result.error: "❌ Impossible de créer le document d'ébauche pour le moment. Veuillez réessayer sous peu."

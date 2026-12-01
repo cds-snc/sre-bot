@@ -137,6 +137,7 @@ def handle_draft_command(
             draft_incident_document_from_conversation(
                 incidents,
                 conversation,
+                user_id=payload.user_id,
                 limit=_parse_limit(parsed_args.get("--limit")),
                 on_started=_on_started,
             )

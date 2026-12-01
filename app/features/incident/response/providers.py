@@ -100,7 +100,7 @@ def ai_writer() -> AIWriter:
 
 
 def summary_policy() -> SummaryPolicy:
-    """Return the summary's history bounds, zone and completion budget, read now."""
+    """Return the summary's history bounds, zone, completion budget and AI rule, read now."""
     settings = get_incident_response_settings()
     return SummaryPolicy(
         history_limit=settings.summary_history_limit,
@@ -108,6 +108,7 @@ def summary_policy() -> SummaryPolicy:
         default_since=timedelta(hours=settings.summary_default_since_hours),
         time_zone=get_incident_core_settings().time_zone,
         max_output_tokens=settings.summary_max_output_tokens,
+        security_incident_ai=get_incident_core_settings().security_incident_ai,
     )
 
 

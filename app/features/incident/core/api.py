@@ -52,7 +52,7 @@ from contracts.languages import MultilingualText
 from contracts.operations.result import OperationResult
 from contracts.records import RecordStore
 from contracts.workplace import ConfiguredSystems, TenantVerifier, WorkplaceSystem
-from features.incident.common.settings import IncidentCoreSettings
+from features.incident.common.settings import IncidentCoreSettings, SecurityIncidentAI
 from features.incident.common.vocabulary import IncidentRole, IncidentStatus, StatusUpdateStage
 from features.incident.core.adapters.google_calendar import GoogleCalendarAvailability, GoogleCalendarMeetingScheduler
 from features.incident.core.adapters.google_docs import GoogleDocsIncidentReport
@@ -856,21 +856,30 @@ class SecurityCheck:
     Attributes:
         allowed: The responder confirmed, or the incident is not a security incident.
         failed_read: The flag's failed read, when that is why the check refused.
+        switched_off: The organisation's rule refused, so no confirmation may be offered.
     """
 
     allowed: bool
     failed_read: OperationResult[bool] | None = None
+    switched_off: bool = False
 
 
 async def check_security_confirmation(
-    incidents: IncidentStore, incident_id: str, *, confirmed: bool, user_id: str, action: str
+    incidents: IncidentStore,
+    incident_id: str,
+    *,
+    confirmed: bool,
+    user_id: str,
+    action: str,
+    security_incident_ai: SecurityIncidentAI,
 ) -> SecurityCheck:
     """Say whether the incident's content may reach a model without (or with) the responder's confirmation.
 
     Confirmation is explicit consent, so the flag is not read when given. Otherwise
     only a flag read as false allows: a security incident is refused, and so is a
     flag that cannot be read (decisions/incident-management.md, the security guard).
-    Each confirmed call is logged once, ``incident_security_confirmed``, with the incident,
+    Under the ``off`` rule a confirmation changes nothing: the flag is read, and a
+    refusal is ``switched_off``. Each confirmed call is logged once, ``incident_security_confirmed``, with the incident,
     who confirmed and for what, and never incident content.
 
     Args:
@@ -879,14 +888,18 @@ async def check_security_confirmation(
         confirmed: The responder confirmed this one request.
         user_id: Platform user id of the responder asking.
         action: What the content is sent for, for example ``summarize``.
+        security_incident_ai: The organisation's rule, ``[incident_core] security_incident_ai``.
     """
-    if confirmed:
+    switched_off = security_incident_ai is SecurityIncidentAI.OFF
+    if confirmed and not switched_off:
         logger.info("incident_security_confirmed", incident_id=incident_id, user_id=user_id, action=action)
         return SecurityCheck(allowed=True)
     flag = await incidents.read_security_flag(incident_id)
     if not flag.is_success:
-        return SecurityCheck(allowed=False, failed_read=flag)
-    return SecurityCheck(allowed=flag.data is False)
+        return SecurityCheck(allowed=False, failed_read=flag, switched_off=switched_off)
+    if flag.data is False:
+        return SecurityCheck(allowed=True)
+    return SecurityCheck(allowed=False, switched_off=switched_off)
 
 
 async def conversation_is_writable(

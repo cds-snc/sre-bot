@@ -49,6 +49,7 @@ _TEXT_FIELDS = ("affected_service", "impact", "current_action", "workaround")
 _GENERATE_FAILURE_KEYS = MappingProxyType(
     {
         ErrorCode.SECURITY_CONFIRMATION_REQUIRED: "generate_security",
+        ErrorCode.SECURITY_INCIDENT_AI_OFF: "generate_security_off",
         ErrorCode.AI_WRITING_UNAVAILABLE: "generate_unavailable",
         ErrorCode.EMPTY_HISTORY: "generate_empty_history",
         DRAFT_UNPARSEABLE_CODE: "generate_unparseable",
@@ -488,7 +489,7 @@ def generate_notice(key: str, locale: str) -> str:
 
     ``key`` is one of ``generated_note``, ``generate_carried_forward``,
     ``generate_failed``, ``generate_unparseable``, ``generate_security``,
-    ``generate_unavailable`` or ``generate_empty_history``.
+    ``generate_security_off``, ``generate_unavailable`` or ``generate_empty_history``.
     """
     return status_t(key, locale, key)
 

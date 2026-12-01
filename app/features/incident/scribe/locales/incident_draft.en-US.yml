@@ -9,4 +9,5 @@ incident_draft:
   result.unreadable: "I couldn't read any sections from the incident document."
   result.empty_history: "There's no channel history to draft from yet."
   result.no_answers: "The channel history didn't answer any of the document's sections, so no draft was created."
+  result.security_off: "This incident is, or may be, a security incident, and AI isn't used for security incidents here, so no draft was created."
   result.error: "❌ Couldn't create the draft document right now. Please try again shortly."

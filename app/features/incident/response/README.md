@@ -200,6 +200,10 @@ then with the result. The button's value holds only the window, the limit and th
 again as untrusted (anything unreadable is the default); the channel and the user are Slack's,
 and the command check runs again. A legacy incident stored without the flag is not a security incident.
 
+With `[incident_core] security_incident_ai = "off"` the same refusal has no button, and a press of
+an older button is refused and replaced by the notice (`SECURITY_INCIDENT_AI_OFF`,
+`incident_summary_security_ai_off`).
+
 Reads the transcript of the record's conversation, whichever channel of the incident the command
 ran in (recent channel history with
 author display names resolved, without this bot's own posts and Slack system

@@ -16,9 +16,11 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from structlog.testing import capture_logs
 
-from contracts.operations import OperationResult, OperationStatus
+from contracts.operations import ErrorCode, OperationResult, OperationStatus
 from contracts.workplace import WorkplaceSystem
+from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.adapters.in_memory import InMemoryIncidentReport, InMemoryIncidentStore
 from features.incident.core.api import (
     CapturedMessage,
@@ -116,12 +118,22 @@ class FakeTranscriptReader:
 class RecordingIncidentStore(InMemoryIncidentStore):
     """In-memory incident store recording each conversation lookup in a shared event list."""
 
-    def __init__(self, events: list[str], *, report: ReportReference | None = _REPORT, seeded: bool = True) -> None:
+    def __init__(
+        self, events: list[str], *, report: ReportReference | None = _REPORT, seeded: bool = True, security: bool = False
+    ) -> None:
         super().__init__()
         self._events = events
         self.lookups: list[ConversationReference] = []
         if seeded:
-            self.seed(replace(incident_on("C123", "inc-1"), report=report, conversation=_RECORDED_CONVERSATION))
+            self.seed(
+                replace(
+                    incident_on("C123", "inc-1", security_incident=security), report=report, conversation=_RECORDED_CONVERSATION
+                )
+            )
+
+    async def read_security_flag(self, incident_id: str) -> OperationResult[bool]:
+        self._events.append("read_security_flag")
+        return await super().read_security_flag(incident_id)
 
     async def find_by_conversation(self, conversation: ConversationReference) -> OperationResult:
         self._events.append("find_incident")
@@ -170,7 +182,9 @@ class TestReportDocument:
         """The incident's report reference and the messages read are passed on positionally and untouched."""
         store = RecordingIncidentStore(events)
 
-        result = await draft_incident_document_from_conversation(store, _CONVERSATION, reader=FakeTranscriptReader(events))
+        result = await draft_incident_document_from_conversation(
+            store, _CONVERSATION, user_id="U9", reader=FakeTranscriptReader(events)
+        )
 
         assert store.lookups == [_CONVERSATION]
         draft.assert_awaited_once_with(_REPORT, _MESSAGES)
@@ -188,7 +202,11 @@ class TestReportDocument:
         reader = FakeTranscriptReader(events)
 
         result = await draft_incident_document_from_conversation(
-            RecordingIncidentStore(events, **store_args), _CONVERSATION, on_started=lambda: started.append(1), reader=reader
+            RecordingIncidentStore(events, **store_args),
+            _CONVERSATION,
+            user_id="U9",
+            on_started=lambda: started.append(1),
+            reader=reader,
         )
 
         assert result.status == OperationStatus.PERMANENT_ERROR
@@ -203,7 +221,9 @@ class TestReportDocument:
         store = MagicMock()
         store.find_by_conversation = AsyncMock(return_value=failure)
 
-        result = await draft_incident_document_from_conversation(store, _CONVERSATION, reader=FakeTranscriptReader(events))
+        result = await draft_incident_document_from_conversation(
+            store, _CONVERSATION, user_id="U9", reader=FakeTranscriptReader(events)
+        )
 
         assert result.status is OperationStatus.TRANSIENT_ERROR
         assert result.error_code == "STORE"
@@ -219,6 +239,7 @@ class TestStartSignal:
         await draft_incident_document_from_conversation(
             RecordingIncidentStore(events),
             _CONVERSATION,
+            user_id="U9",
             on_started=lambda: events.append("on_started"),
             reader=FakeTranscriptReader(events),
         )
@@ -228,7 +249,7 @@ class TestStartSignal:
     async def test_on_started_may_be_omitted(self, draft: AsyncMock, events: list[str]) -> None:
         """A caller with nothing to signal still gets its draft."""
         result = await draft_incident_document_from_conversation(
-            RecordingIncidentStore(events), _CONVERSATION, reader=FakeTranscriptReader(events)
+            RecordingIncidentStore(events), _CONVERSATION, user_id="U9", reader=FakeTranscriptReader(events)
         )
 
         assert result.is_success
@@ -239,7 +260,9 @@ class TestWindowAndLimit:
         """A draft covers the whole incident, from the conversation's start."""
         reader = FakeTranscriptReader(events)
 
-        await draft_incident_document_from_conversation(RecordingIncidentStore(events), _CONVERSATION, reader=reader)
+        await draft_incident_document_from_conversation(
+            RecordingIncidentStore(events), _CONVERSATION, user_id="U9", reader=reader
+        )
 
         assert reader.reads[0]["since"] == _STARTED
 
@@ -247,7 +270,9 @@ class TestWindowAndLimit:
         """When the reader cannot say when the conversation started, the configured default look-back applies."""
         reader = FakeTranscriptReader(events, started_at=None)
 
-        await draft_incident_document_from_conversation(RecordingIncidentStore(events), _CONVERSATION, reader=reader)
+        await draft_incident_document_from_conversation(
+            RecordingIncidentStore(events), _CONVERSATION, user_id="U9", reader=reader
+        )
 
         assert reader.reads[0]["since"] == _NOW - timedelta(hours=24)
 
@@ -261,7 +286,9 @@ class TestWindowAndLimit:
         """A missing, zero or negative limit means the default; a larger one is capped at the maximum."""
         reader = FakeTranscriptReader(events)
 
-        await draft_incident_document_from_conversation(RecordingIncidentStore(events), _CONVERSATION, limit=limit, reader=reader)
+        await draft_incident_document_from_conversation(
+            RecordingIncidentStore(events), _CONVERSATION, user_id="U9", limit=limit, reader=reader
+        )
 
         assert reader.reads[0]["limit"] == expected
 
@@ -269,7 +296,9 @@ class TestWindowAndLimit:
         """A classified failure of the start lookup is treated like an unknown start."""
         reader = FakeTranscriptReader(events, start_fails=True)
 
-        await draft_incident_document_from_conversation(RecordingIncidentStore(events), _CONVERSATION, reader=reader)
+        await draft_incident_document_from_conversation(
+            RecordingIncidentStore(events), _CONVERSATION, user_id="U9", reader=reader
+        )
 
         assert reader.reads[0]["since"] == _NOW - timedelta(hours=24)
 
@@ -279,7 +308,9 @@ class TestWindowAndLimit:
         """Drafts leave out the bot's own posts and system events: the read asks for them to be excluded."""
         reader = FakeTranscriptReader(events)
 
-        await draft_incident_document_from_conversation(RecordingIncidentStore(events), _CONVERSATION, reader=reader)
+        await draft_incident_document_from_conversation(
+            RecordingIncidentStore(events), _CONVERSATION, user_id="U9", reader=reader
+        )
 
         assert len(reader.reads) == 1
         assert reader.reads[0]["conversation"] == _RECORDED_CONVERSATION
@@ -292,7 +323,7 @@ class TestWindowAndLimit:
         reader = FakeTranscriptReader(events)
         monkeypatch.setattr(service, "get_incident_transcript_reader", lambda: reader)
 
-        await draft_incident_document_from_conversation(RecordingIncidentStore(events), _CONVERSATION)
+        await draft_incident_document_from_conversation(RecordingIncidentStore(events), _CONVERSATION, user_id="U9")
 
         assert len(reader.reads) == 1
 
@@ -312,7 +343,7 @@ class TestFailures:
         monkeypatch.setattr(service, "get_incident_report", _readable_report)
 
         result = await draft_incident_document_from_conversation(
-            RecordingIncidentStore(events), _CONVERSATION, reader=FakeTranscriptReader(events, messages=())
+            RecordingIncidentStore(events), _CONVERSATION, user_id="U9", reader=FakeTranscriptReader(events, messages=())
         )
 
         assert result.status == OperationStatus.PERMANENT_ERROR
@@ -323,7 +354,7 @@ class TestFailures:
         monkeypatch.setattr(service, "get_incident_report", _readable_report)
 
         result = await draft_incident_document_from_conversation(
-            RecordingIncidentStore(events), _CONVERSATION, reader=FakeTranscriptReader(events, read_fails=True)
+            RecordingIncidentStore(events), _CONVERSATION, user_id="U9", reader=FakeTranscriptReader(events, read_fails=True)
         )
 
         assert result.status == OperationStatus.PERMANENT_ERROR
@@ -335,7 +366,67 @@ class TestFailures:
         draft.return_value = error
 
         result = await draft_incident_document_from_conversation(
-            RecordingIncidentStore(events), _CONVERSATION, reader=FakeTranscriptReader(events)
+            RecordingIncidentStore(events), _CONVERSATION, user_id="U9", reader=FakeTranscriptReader(events)
         )
 
         assert result is error
+
+
+@pytest.fixture
+def switched_off(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The organisation's AI rule is off; the process settings are rebuilt before and after."""
+    monkeypatch.setenv("INCIDENT_CORE__SECURITY_INCIDENT_AI", "off")
+    get_incident_core_settings.cache_clear()
+    yield
+    get_incident_core_settings.cache_clear()
+
+
+class TestAISwitchedOffForSecurityIncidents:
+    async def _draft(self, store: RecordingIncidentStore, events: list[str]) -> OperationResult[DraftedDocument]:
+        return await draft_incident_document_from_conversation(
+            store,
+            _CONVERSATION,
+            user_id="U9",
+            on_started=lambda: events.append("on_started"),
+            reader=FakeTranscriptReader(events),
+        )
+
+    @pytest.mark.usefixtures("switched_off")
+    @pytest.mark.parametrize(
+        ("failure", "event", "level"),
+        [
+            (None, "incident_draft_security_ai_off", "info"),
+            (
+                OperationResult[bool].transient_error("throttled", "THROTTLED"),
+                "incident_draft_security_flag_unreadable",
+                "warning",
+            ),
+        ],
+        ids=["security-incident", "unreadable-flag"],
+    )
+    async def test_it_is_refused_before_anything_starts_or_is_read(
+        self, draft: AsyncMock, events: list[str], failure: OperationResult[bool] | None, event: str, level: str
+    ) -> None:
+        store = RecordingIncidentStore(events, security=True)
+        if failure is not None:
+            store.read_security_flag = AsyncMock(return_value=failure)
+
+        with capture_logs() as logs:
+            result = await self._draft(store, events)
+
+        assert (result.status, result.error_code) == (OperationStatus.PERMANENT_ERROR, ErrorCode.SECURITY_INCIDENT_AI_OFF)
+        assert [name for name in events if name != "read_security_flag"] == ["find_incident"]
+        draft.assert_not_awaited()
+        (logged,) = logs
+        assert (logged["event"], logged["log_level"]) == (event, level)
+        assert (logged["incident_id"], logged["error_code"]) == ("inc-1", ErrorCode.SECURITY_INCIDENT_AI_OFF)
+
+    @pytest.mark.usefixtures("switched_off")
+    async def test_an_incident_that_is_not_a_security_incident_is_drafted(self, draft: AsyncMock, events: list[str]) -> None:
+        assert (await self._draft(RecordingIncidentStore(events), events)).is_success
+        draft.assert_awaited_once()
+
+    async def test_with_the_default_rule_the_flag_is_not_read(self, draft: AsyncMock, events: list[str]) -> None:
+        assert (await self._draft(RecordingIncidentStore(events, security=True), events)).is_success
+        assert "read_security_flag" not in events
+        draft.assert_awaited_once()

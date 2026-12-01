@@ -4,6 +4,7 @@ Runs over the in-memory incident store and the real store over in-memory records
 ``_Incidents`` counts flag reads and can fail them. Only a successful read of false,
 or the responder's confirmation, allows the call. Each confirmed call, and no other, is
 logged once with the incident, the user and the action (structlog's ``capture_logs``).
+Under the off rule only a successful read of false allows, whatever was confirmed.
 """
 
 from typing import Any
@@ -15,6 +16,7 @@ from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
 from contracts.workplace import WorkplaceSystem
+from features.incident.common.settings import SecurityIncidentAI
 from features.incident.core.adapters.in_memory import InMemoryIncidentStore
 from features.incident.core.api import IncidentStore, SecurityCheck, check_security_confirmation
 from features.incident.core.store import incidents_table
@@ -43,8 +45,12 @@ class _Incidents(InMemoryIncidentStore):
         return self._failure if self._failure is not None else await super().read_security_flag(incident_id)
 
 
-async def _check(incidents: IncidentStore, *, confirmed: bool = False) -> SecurityCheck:
-    return await check_security_confirmation(incidents, INCIDENT_ID, confirmed=confirmed, user_id=USER_ID, action=ACTION)
+async def _check(
+    incidents: IncidentStore, *, confirmed: bool = False, rule: SecurityIncidentAI = SecurityIncidentAI.CONFIRM
+) -> SecurityCheck:
+    return await check_security_confirmation(
+        incidents, INCIDENT_ID, confirmed=confirmed, user_id=USER_ID, action=ACTION, security_incident_ai=rule
+    )
 
 
 def _stored(**overrides: Any) -> IncidentStore:
@@ -148,3 +154,60 @@ async def test_an_unconfirmed_call_logs_no_confirmation(security_incident: bool)
         await _check(_Incidents(security_incident=security_incident))
 
     assert logs == []
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+class TestSwitchedOff:
+    """The off rule: a confirmation changes nothing, the flag is always read and no consent is logged."""
+
+    async def test_an_incident_that_is_not_a_security_incident_is_allowed(self, confirmed: bool) -> None:
+        incidents = _Incidents()
+
+        assert await _check(incidents, confirmed=confirmed, rule=SecurityIncidentAI.OFF) == SecurityCheck(allowed=True)
+        assert incidents.reads == [INCIDENT_ID]
+
+    async def test_a_security_incident_is_refused_for_good(self, confirmed: bool) -> None:
+        incidents = _Incidents(security_incident=True)
+
+        check = await _check(incidents, confirmed=confirmed, rule=SecurityIncidentAI.OFF)
+
+        assert check == SecurityCheck(allowed=False, switched_off=True)
+        assert incidents.reads == [INCIDENT_ID]
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            OperationResult[bool].transient_error(message="throttled", error_code="THROTTLED"),
+            OperationResult[bool].permanent_error(message="unreadable", error_code=ErrorCode.INCIDENT_RECORD_UNREADABLE),
+            OperationResult[bool].error(OperationStatus.NOT_FOUND, message="gone", error_code=ErrorCode.NOT_AN_INCIDENT),
+        ],
+        ids=["transient", "unreadable", "not-found"],
+    )
+    async def test_a_flag_that_cannot_be_read_is_refused_for_good(self, failure: OperationResult[bool], confirmed: bool) -> None:
+        check = await _check(_Incidents(failure=failure), confirmed=confirmed, rule=SecurityIncidentAI.OFF)
+
+        assert (check.allowed, check.switched_off) == (False, True)
+        assert check.failed_read is failure
+
+    async def test_a_successful_read_without_a_flag_is_refused_for_good(self, confirmed: bool) -> None:
+        check = await _check(
+            _Incidents(failure=OperationResult[bool].success(data=None)), confirmed=confirmed, rule=SecurityIncidentAI.OFF
+        )
+
+        assert check == SecurityCheck(allowed=False, switched_off=True)
+
+    async def test_the_real_store_answers_the_same(self, confirmed: bool) -> None:
+        """A legacy item stored without the flag is not a security incident; one stored with it is."""
+        off = SecurityIncidentAI.OFF
+
+        assert await _check(_stored(), confirmed=confirmed, rule=off) == SecurityCheck(allowed=True)
+        assert await _check(_stored(security_incident=True), confirmed=confirmed, rule=off) == SecurityCheck(
+            allowed=False, switched_off=True
+        )
+
+    @pytest.mark.parametrize("security_incident", [True, False])
+    async def test_no_consent_is_logged(self, security_incident: bool, confirmed: bool) -> None:
+        with capture_logs() as logs:
+            await _check(_Incidents(security_incident=security_incident), confirmed=confirmed, rule=SecurityIncidentAI.OFF)
+
+        assert logs == []

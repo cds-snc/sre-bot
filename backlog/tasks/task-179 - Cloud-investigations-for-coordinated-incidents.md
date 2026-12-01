@@ -4,7 +4,7 @@ title: Cloud investigations for coordinated incidents
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:59:00Z'
-updated_date: '2026-11-03T19:02:00Z'
+updated_date: '2026-12-01T16:46:00Z'
 labels:
   - incident
   - investigations
@@ -32,4 +32,5 @@ Cloud investigations are a downstream, nice-to-have sibling to TASK-165. Start w
 - [ ] #3 The first provider is AWS DevOps Agent only where account coverage and security approval exist; future providers remain out of scope until their APIs and controls are assessed.
 - [ ] #4 Agents cannot mutate cloud resources, and findings are never relayed or published as-is without human review.
 - [ ] #5 An incident can optionally reference an investigation and relay permitted milestones across its bound surfaces without weakening embargo or membership checks.
+- [ ] #6 decisions/investigations.md states how an incident's security flag and [incident_core] security_incident_ai apply to a cloud investigation started from an incident (the incident core guard covers content sent to a model; large-scale-incident-analysis.md rules unclassified information only)
 <!-- AC:END -->

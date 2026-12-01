@@ -12,7 +12,7 @@ ai_writer.
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -23,6 +23,7 @@ from structlog.testing import capture_logs
 from contracts.operations import OperationResult, OperationStatus
 from contracts.operations.codes import ErrorCode
 from contracts.workplace import WorkplaceSystem
+from features.incident.common.settings import get_incident_core_settings
 from features.incident.comms.domain import NoNewInformationWording, StatusUpdateDraftOutcome, StatusUpdateEdit
 from features.incident.comms.service.draft import generate_status_update_draft
 from features.incident.core.adapters.in_memory import InMemoryIncidentStore, InMemoryStatusUpdateStore
@@ -417,3 +418,65 @@ class TestSecurityGateLogging:
         await _draft(reader=_StubReader([_human("5xx rising", 20), _human("rolling back", 10, "Bob")]), ai_writer=ai_writer)
 
         assert ai_writer.calls[0].endswith("Transcript:\nAda: 5xx rising\nBob: rolling back")
+
+
+@pytest.fixture
+def switched_off(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The organisation's AI rule is off; the process settings are rebuilt before and after."""
+    monkeypatch.setenv("INCIDENT_CORE__SECURITY_INCIDENT_AI", "off")
+    get_incident_core_settings.cache_clear()
+    yield
+    get_incident_core_settings.cache_clear()
+
+
+@pytest.mark.usefixtures("switched_off")
+@pytest.mark.parametrize("confirmed", [True, False])
+class TestSecurityGateSwitchedOff:
+    """The off rule: a checked box from before the switch changes nothing, and a fill without a model still works."""
+
+    @pytest.mark.parametrize(
+        ("incidents", "event", "level"),
+        [
+            (_CountingIncidents(security_incident=True), "incident_status_update_security_ai_off", "info"),
+            (
+                _CountingIncidents(failure=OperationResult[bool].transient_error("store error", "STORE_ERROR")),
+                "incident_status_update_security_flag_unreadable",
+                "warning",
+            ),
+        ],
+        ids=["security-incident", "unreadable-flag"],
+    )
+    async def test_it_is_refused_with_no_model_call_and_the_draft_kept(
+        self, incidents: _CountingIncidents, event: str, level: str, confirmed: bool
+    ) -> None:
+        store, ai_writer = await _pending_store(), _StubWriter()
+
+        with capture_logs() as cap_logs:
+            result = await _draft(store=store, incidents=incidents, ai_writer=ai_writer, security_confirmed=confirmed)
+
+        assert (result.status, result.error_code) == (OperationStatus.PERMANENT_ERROR, ErrorCode.SECURITY_INCIDENT_AI_OFF)
+        assert ai_writer.calls == []
+        assert (await store.list_for_incident(_INCIDENT)).data == (_PENDING,)
+        [logged] = [log for log in cap_logs if "security" in log["event"]]
+        assert (logged["event"], logged["log_level"]) == (event, level)
+        assert (logged["incident_id"], logged["error_code"]) == (_INCIDENT, ErrorCode.SECURITY_INCIDENT_AI_OFF)
+
+    async def test_an_incident_that_is_not_a_security_incident_is_drafted(self, confirmed: bool) -> None:
+        ai_writer = _StubWriter()
+
+        assert (await _draft(ai_writer=ai_writer, security_confirmed=confirmed)).is_success
+        assert len(ai_writer.calls) == 1
+
+    async def test_a_carry_forward_still_works_and_reads_no_flag(self, confirmed: bool) -> None:
+        store = await _pending_store(_record(1, StatusUpdateState.APPROVED), replace(_PENDING, sequence=2))
+        incidents = _CountingIncidents(security_incident=True)
+
+        result = await _draft(
+            store=store,
+            reader=_StubReader([_human("before the approval", 90)]),
+            incidents=incidents,
+            security_confirmed=confirmed,
+        )
+
+        assert result.is_success
+        assert incidents.calls == []

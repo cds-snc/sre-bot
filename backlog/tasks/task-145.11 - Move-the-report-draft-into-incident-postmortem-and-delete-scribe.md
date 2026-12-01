@@ -4,7 +4,7 @@ title: Move the report draft into incident/postmortem and delete scribe
 status: To Do
 assignee: []
 created_date: 2026-10-09 16:43
-updated_date: '2026-12-01T15:21:00Z'
+updated_date: '2026-12-01T16:46:00Z'
 labels:
   - incident
   - features
@@ -112,6 +112,8 @@ A missed import breaks the draft command at boot; the lifespan test catches it. 
 2026-11-30 (human, TASK-145.9.3 approval): the draft settings (INCIDENT_DRAFT__*) become [incident_postmortem] keys, and the draft's zone is [incident_core] time_zone (configuration.md), checked at boot, so the UTC fallback goes.
 
 2026-12-01 (human, TASK-145.9.4 assessment): the confirmation is the button on the private refusal that summarize gets in TASK-145.9.4.2, reused; AC #4 reworded (it contradicted AC #8); the core renderer already replaced draft's copy (TASK-145.9.4.1); the organisation switch TASK-145.9.4.3 lands first.
+
+2026-12-01 (human, TASK-145.9.4.3): scribe draft already refuses a security incident or an unreadable flag when [incident_core] security_incident_ai is off (scribe/service.py _switched_off_refusal, TODO(TASK-145.11)). This task makes the guard call unconditional, adds the button of AC #8 (offered only when the check is not switched_off) and keeps user_id; delete the line in incident-management.md's tolerated list.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

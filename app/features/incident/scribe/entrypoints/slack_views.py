@@ -8,6 +8,7 @@ from typing import Any
 
 import structlog
 
+from contracts.operations import ErrorCode
 from contracts.slack.models import CommandPayload, CommandResponse
 from contracts.slack.reply import SlackReplySender
 from features.incident.core.api import translate as t
@@ -112,6 +113,9 @@ def render_error(
             "The channel history didn't answer any of the document's sections, so no draft was created.",
         )
         return CommandResponse(message=msg, ephemeral=True)
+    if error_code == ErrorCode.SECURITY_INCIDENT_AI_OFF:
+        key = f"{DRAFT_DOMAIN}.result.security_off"
+        return CommandResponse(message=t(key, locale, key), ephemeral=True)
 
     log.warning(
         "incident_draft_service_error",

@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from contracts.operations import OperationResult, OperationStatus
+from contracts.operations import ErrorCode, OperationResult, OperationStatus
 from contracts.slack.models import CommandPayload
 from features.incident.core.api import ConversationReference, IncidentStore
 from features.incident.scribe.domain import DraftedDocument
@@ -37,6 +37,7 @@ def _service(result: OperationResult[DraftedDocument], *, signal_start: bool = T
         incidents: IncidentStore,
         conversation: ConversationReference,
         *,
+        user_id: str,
         limit: int | None = None,
         on_started: Callable[[], None] | None = None,
     ) -> OperationResult[DraftedDocument]:
@@ -107,6 +108,33 @@ class TestHandleDraftCommand:
         incidents, conversation = mock_service.await_args.args
         assert isinstance(incidents, IncidentStore)
         assert conversation == slack_conversation("C123")
+        assert mock_service.await_args.kwargs["user_id"] == "U9"
+
+    @pytest.mark.parametrize(
+        ("locale", "expected"),
+        [
+            (
+                "en-US",
+                "This incident is, or may be, a security incident, and AI isn't used for security incidents here, "
+                "so no draft was created.",
+            ),
+            (
+                "fr-FR",
+                "Cet incident est, ou pourrait être, un incident de sécurité, et l'IA n'est pas utilisée ici pour les "
+                "incidents de sécurité; aucune ébauche n'a donc été créée.",
+            ),
+        ],
+    )
+    def test_ai_switched_off_for_security_incidents_says_so(self, locale: str, expected: str):
+        payload = CommandPayload(text="", user_id="U9", channel_id="C123", user_locale=locale)
+        result: OperationResult[DraftedDocument] = OperationResult.permanent_error(
+            message="x", error_code=ErrorCode.SECURITY_INCIDENT_AI_OFF
+        )
+
+        with patch(_DRAFT, new=_service(result, signal_start=False)):
+            response = handle_draft_command(payload, {}, FakeSlackReply(), incident_scopes())
+
+        assert (response.message, response.ephemeral) == (expected, True)
 
     def test_no_document_renders_the_notice(self):
         payload = CommandPayload(text="", user_id="U9", channel_id="C123")

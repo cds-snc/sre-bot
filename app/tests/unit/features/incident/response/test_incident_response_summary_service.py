@@ -17,6 +17,7 @@ from structlog.testing import capture_logs
 
 from capabilities.ai_writing.adapters.in_memory import InMemoryAIWriter, WritingCall
 from contracts.operations import ErrorCode, OperationResult, OperationStatus
+from features.incident.common.settings import SecurityIncidentAI
 from features.incident.core.adapters.in_memory import InMemoryIncidentStore
 from features.incident.core.api import (
     CapturedMessage,
@@ -45,6 +46,7 @@ POLICY = SummaryPolicy(
     default_since=timedelta(hours=24),
     time_zone="America/Toronto",
     max_output_tokens=3000,
+    security_incident_ai=SecurityIncidentAI.CONFIRM,
 )
 
 
@@ -461,3 +463,44 @@ class TestSecurityConfirmation:
 
         assert logs
         assert all("credentials leaked" not in str(value) for log in logs for value in log.values())
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+class TestSwitchedOff:
+    """The off rule: no confirmation answers the refusal, so a press from before the switch is refused too."""
+
+    OFF = replace(POLICY, security_incident_ai=SecurityIncidentAI.OFF)
+    UNREADABLE = OperationResult[bool].transient_error("throttled", error_code="THROTTLED")
+
+    @pytest.mark.parametrize(
+        ("flag", "event", "level"),
+        [
+            (None, "incident_summary_security_ai_off", "info"),
+            (UNREADABLE, "incident_summary_security_flag_unreadable", "warning"),
+        ],
+        ids=["security-incident", "unreadable-flag"],
+    )
+    async def test_it_is_refused_and_nothing_is_read_or_written(
+        self, flag: OperationResult[bool] | None, event: str, level: str, confirmed: bool
+    ) -> None:
+        reader, writer = FakeTranscriptReader(), InMemoryAIWriter()
+        incidents = _security_incidents() if flag is None else _Incidents(flag=flag)
+
+        with capture_logs() as logs:
+            result = await _summarize(reader, writer, incidents=incidents, policy=self.OFF, security_confirmed=confirmed)
+
+        assert (result.status, result.error_code, result.data) == (
+            OperationStatus.PERMANENT_ERROR,
+            ErrorCode.SECURITY_INCIDENT_AI_OFF,
+            None,
+        )
+        assert (reader.start_lookups, reader.reads, writer.calls) == ([], [], [])
+        (logged,) = logs
+        assert (logged["event"], logged["log_level"]) == (event, level)
+        assert (logged["incident_id"], logged["error_code"]) == (INCIDENT_ID, ErrorCode.SECURITY_INCIDENT_AI_OFF)
+
+    async def test_an_incident_that_is_not_a_security_incident_is_summarized(self, confirmed: bool) -> None:
+        writer = InMemoryAIWriter()
+
+        assert (await _summarize(writer=writer, policy=self.OFF, security_confirmed=confirmed)).is_success
+        assert len(writer.calls) == 1
