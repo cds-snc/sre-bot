@@ -4,7 +4,7 @@ title: E4 Coordination foundations
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-12-01T15:21:00Z'
+updated_date: '2026-12-01T16:46:00Z'
 labels:
   - incident
 milestone: m-7
@@ -47,6 +47,8 @@ The coordination ADR records the work model proposed in large-scale-incident-ana
 2026-11-18 (human, TASK-145.7.9 OQ3): the HTTP declare route moved here from TASK-145.7.9, since this task owns the incident HTTP API base, caller identity and the edge test; needs TASK-131 (declared permissions). The declare service it calls is platform-neutral (TASK-145.7.9).
 
 2026-12-01 (human, TASK-145.9.4 assessment): AC #4 names the AI reads. Summarize, draft and status-update drafting read the primary conversation wherever they are run from; not reachable from another conversation while an incident has one.
+
+2026-12-01 (human, TASK-145.9.4.3): the API maps the AI refusals as two kinds: SECURITY_CONFIRMATION_REQUIRED and SECURITY_FLAG_UNREADABLE ask for the confirmation field, SECURITY_INCIDENT_AI_OFF is final (never retried with the field). The HTTP status is decided here; the result status is PERMANENT_ERROR.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

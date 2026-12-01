@@ -16,7 +16,7 @@ import pytest
 
 from contracts.configuration import ConfigurationError, install_configuration_files, uninstall_configuration_files
 from contracts.workplace import WorkplaceSystem
-from features.incident.common.settings import IncidentCoreSettings, get_incident_core_settings
+from features.incident.common.settings import IncidentCoreSettings, SecurityIncidentAI, get_incident_core_settings
 from features.incident.common.vocabulary import Severity
 from server.configuration.loader import CONFIG_DIR
 
@@ -198,6 +198,47 @@ def test_a_time_zone_that_is_not_an_iana_name_fails_naming_the_key(monkeypatch: 
         IncidentCoreSettings()
 
 
+def test_ai_on_a_security_incident_needs_a_confirmation_by_default() -> None:
+    assert IncidentCoreSettings().security_incident_ai is SecurityIncidentAI.CONFIRM
+    assert IncidentCoreSettings.model_fields["security_incident_ai"].default is SecurityIncidentAI.CONFIRM
+
+
+def test_ai_on_a_security_incident_is_switched_off_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INCIDENT_CORE__SECURITY_INCIDENT_AI", "off")
+
+    assert IncidentCoreSettings().security_incident_ai is SecurityIncidentAI.OFF
+
+
+@pytest.mark.parametrize("value", ["", "Off", " off", "on", "true", "never"])
+def test_any_other_ai_rule_in_the_environment_fails_naming_the_key(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    """A mistyped off must stop boot, never fall back to the default."""
+    monkeypatch.setenv("INCIDENT_CORE__SECURITY_INCIDENT_AI", value)
+
+    with pytest.raises(ConfigurationError, match="(?i)security_incident_ai"):
+        IncidentCoreSettings()
+
+
+@pytest.mark.parametrize(
+    ("toml_value", "expected"),
+    [('"off"', SecurityIncidentAI.OFF), ('"confirm"', SecurityIncidentAI.CONFIRM), ("false", None), ("0", None), ('"OFF"', None)],
+)
+def test_the_ai_rule_in_a_file_is_one_of_the_two_words(
+    tmp_path: Path, toml_value: str, expected: SecurityIncidentAI | None
+) -> None:
+    """A boolean or a number is refused, not read as off."""
+    base = tmp_path / "base.toml"
+    environment = tmp_path / "ci.toml"
+    base.write_text(f"[incident_core]\nsecurity_incident_ai = {toml_value}\n")
+    environment.write_text("")
+    install_configuration_files(_Files("ci", (base, environment)))
+
+    if expected is not None:
+        assert IncidentCoreSettings().security_incident_ai is expected
+        return
+    with pytest.raises(ConfigurationError, match="security_incident_ai"):
+        IncidentCoreSettings()
+
+
 def test_the_new_incident_policy_is_unset_by_default() -> None:
     """Unset resolves later to the only configured system, so most instances never set it."""
     assert IncidentCoreSettings().new_incident_system is None
@@ -234,6 +275,7 @@ def test_base_declares_the_tables_and_empty_document_ids() -> None:
         "dev_conversation_names": False,
         "offered_severities": [0, 1, 2, 3, 4],
         "time_zone": "America/Toronto",
+        "security_incident_ai": "confirm",
         "folder_id": "",
         "report_template_id": "",
         "list_sheet_id": "",
@@ -244,13 +286,20 @@ def test_base_declares_the_tables_and_empty_document_ids() -> None:
 def test_no_environment_file_holds_a_table_or_a_document_id(environment: str) -> None:
     """No environment file names a table or an id: the defaults are the provisioned tables and ids come from the environment.
 
-    The new-incident policy and the dev conversation names are the [incident_core] keys an environment
-    sets: the first depends on which workplace systems that environment configures, the second on
-    whether its conversations must be told apart from production's.
+    The new-incident policy, the dev conversation names and the rule for AI on security incidents are the
+    [incident_core] keys an environment sets: the first depends on which workplace systems that environment
+    configures, the second on whether its conversations must be told apart from production's, the third on
+    the organisation's approval of the model. ci.toml holds no [incident_core] table.
     """
     values = tomllib.loads((CONFIG_DIR / f"{environment}.toml").read_text(encoding="utf-8"))
 
-    assert set(values.get("incident_core", {})) <= {"new_incident_system", "dev_conversation_names"}
+    assert set(values.get("incident_core", {})) <= {
+        "new_incident_system",
+        "dev_conversation_names",
+        "security_incident_ai",
+    }
+    if environment == "ci":
+        assert "incident_core" not in values
 
 
 @pytest.mark.parametrize("field", _DOCUMENT_IDS)

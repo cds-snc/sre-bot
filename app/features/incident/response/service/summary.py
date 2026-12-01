@@ -15,6 +15,7 @@ import structlog
 
 from capabilities.ai_writing.api import AIWriter
 from contracts.operations import ErrorCode, OperationResult
+from features.incident.common.settings import SecurityIncidentAI
 from features.incident.core.api import (
     ConversationReference,
     Incident,
@@ -40,7 +41,7 @@ _COMMAND_CHECK_REFUSALS = frozenset(
 
 @dataclass(frozen=True)
 class SummaryPolicy:
-    """How much history one summary reads, the zone its times are in and its completion budget.
+    """How much history one summary reads, its zone, its completion budget and the AI rule.
 
     Attributes:
         history_limit: Messages read when no limit is asked for.
@@ -48,6 +49,7 @@ class SummaryPolicy:
         default_since: How far back it reads when the conversation's start is unknown.
         time_zone: IANA name of the zone transcript times are rendered in.
         max_output_tokens: Completion budget of one summary.
+        security_incident_ai: The organisation's rule for AI on security incidents.
     """
 
     history_limit: int
@@ -55,6 +57,7 @@ class SummaryPolicy:
     default_since: timedelta
     time_zone: str
     max_output_tokens: int
+    security_incident_ai: SecurityIncidentAI
 
 
 async def summarize_incident_conversation(
@@ -86,7 +89,8 @@ async def summarize_incident_conversation(
         limit: Maximum number of messages to read. Missing or not positive
             means the policy's default; either is capped at the policy's maximum.
         security_confirmed: The responder confirmed sending this security
-            incident to the model; the flag is then not read.
+            incident to the model; the flag is then not read, unless the policy's
+            rule is off, which no confirmation answers.
 
     Returns:
         The summary text. Otherwise a permanent error with ``AI_WRITING_UNAVAILABLE``
@@ -94,6 +98,7 @@ async def summarize_incident_conversation(
         ``INCIDENT_LOOKUP_FAILED`` with the store's status when the lookup itself failed,
         ``SECURITY_CONFIRMATION_REQUIRED``, or ``SECURITY_FLAG_UNREADABLE`` when the flag
         could not be read (a confirmation answers either, and no conversation is read),
+        ``SECURITY_INCIDENT_AI_OFF`` for both under the off rule (final, nothing is read),
         ``EMPTY_HISTORY`` when the incident has no conversation, nothing was read or the
         read failed, or the writer's classified error.
     """
@@ -106,7 +111,9 @@ async def summarize_incident_conversation(
         return _lookup_refusal(found)
     incident = found.data
     log = logger.bind(operation="summarize_transcript", incident_id=incident.id)
-    refusal = await _security_refusal(incidents, incident, log, user_id=user_id, confirmed=security_confirmed)
+    refusal = await _security_refusal(
+        incidents, incident, log, user_id=user_id, confirmed=security_confirmed, rule=policy.security_incident_ai
+    )
     if refusal is not None:
         return refusal
     messages = await _read_messages(reader, incident.conversation, since, limit, policy, at)
@@ -142,31 +149,47 @@ def _lookup_refusal(found: OperationResult[Incident]) -> OperationResult[str]:
 
 
 async def _security_refusal(
-    incidents: IncidentStore, incident: Incident, log: structlog.stdlib.BoundLogger, *, user_id: str, confirmed: bool
+    incidents: IncidentStore,
+    incident: Incident,
+    log: structlog.stdlib.BoundLogger,
+    *,
+    user_id: str,
+    confirmed: bool,
+    rule: SecurityIncidentAI,
 ) -> OperationResult[str] | None:
     """Return a refusal unless the core security check lets this incident reach the model.
 
-    An unreadable flag has its own code; the read error is logged, never returned.
+    An unreadable flag has its own code, and the off rule one for both; the read error
+    is logged, never returned.
     """
     check = await check_security_confirmation(
-        incidents, incident.id, confirmed=confirmed, user_id=user_id, action=_SECURITY_ACTION
+        incidents,
+        incident.id,
+        confirmed=confirmed,
+        user_id=user_id,
+        action=_SECURITY_ACTION,
+        security_incident_ai=rule,
     )
     if check.allowed:
         return None
-    if check.failed_read is None:
-        code = ErrorCode.SECURITY_CONFIRMATION_REQUIRED
-        log.info("incident_summary_security_confirmation_required", error_code=code)
+    if check.switched_off:
+        code, message = ErrorCode.SECURITY_INCIDENT_AI_OFF, "AI is not used for security incidents"
     else:
-        code = ErrorCode.SECURITY_FLAG_UNREADABLE
+        code = ErrorCode.SECURITY_CONFIRMATION_REQUIRED if check.failed_read is None else ErrorCode.SECURITY_FLAG_UNREADABLE
+        message = "Summarizing this incident needs the responder's security confirmation"
+    if check.failed_read is None:
+        log.info(
+            "incident_summary_security_ai_off" if check.switched_off else "incident_summary_security_confirmation_required",
+            error_code=code,
+        )
+    else:
         log.warning(
             "incident_summary_security_flag_unreadable",
             status=check.failed_read.status,
             read_error_code=check.failed_read.error_code,
             error_code=code,
         )
-    return OperationResult.permanent_error(
-        message="Summarizing this incident needs the responder's security confirmation", error_code=code
-    )
+    return OperationResult.permanent_error(message=message, error_code=code)
 
 
 async def _read_messages(

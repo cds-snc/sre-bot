@@ -285,6 +285,17 @@ async def test_feature_unknown_key_in_the_table_fails_boot_naming_the_key(
             getter.cache_clear()
 
 
+async def test_a_mistyped_rule_for_ai_on_security_incidents_fails_boot_naming_the_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Any word but confirm and off stops the app, so a typing error never leaves the default in force."""
+    monkeypatch.setenv("INCIDENT_CORE__SECURITY_INCIDENT_AI", "disabled")
+    get_incident_core_settings.cache_clear()
+
+    try:
+        await _boot_fails_naming("(?i)security_incident_ai")
+    finally:
+        get_incident_core_settings.cache_clear()
+
+
 async def test_absent_vendor_entries_boot_without_a_network_call(monkeypatch: pytest.MonkeyPatch) -> None:
     connects: list[object] = []
     real_connect = socket.socket.connect

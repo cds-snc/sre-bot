@@ -11,6 +11,7 @@ incident_summary:
   result.ambiguous: "Plusieurs incidents utilisent ce canal; je ne peux donc pas savoir lequel résumer."
   result.unreadable: "Le dossier de cet incident est illisible; il n'a donc pas été résumé."
   result.lookup_failed: "La base de données des incidents est temporairement indisponible. Veuillez réessayer plus tard."
+  result.security_off: "Cet incident est, ou pourrait être, un incident de sécurité, et l'IA n'est pas utilisée ici pour les incidents de sécurité; il n'a donc pas été résumé."
   confirm.security: "Cet incident est un incident de sécurité. Le résumer envoie les messages du canal de l'incident au modèle d'IA. Pour continuer, appuyez sur Résumer quand même."
   confirm.unreadable: "Je ne peux pas savoir si cet incident est un incident de sécurité. Le résumer envoie les messages du canal de l'incident au modèle d'IA. Pour continuer, appuyez sur Résumer quand même."
   confirm.button: "Résumer quand même"

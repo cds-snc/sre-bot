@@ -37,7 +37,7 @@ from capabilities.ai_writing.api import (
     get_ai_writer,
 )
 from contracts.operations import ErrorCode, OperationResult, OperationStatus
-from features.incident.common.settings import get_incident_core_settings
+from features.incident.common.settings import SecurityIncidentAI, get_incident_core_settings
 from features.incident.core.api import (
     ConversationReference,
     DocumentField,
@@ -48,6 +48,7 @@ from features.incident.core.api import (
     ReportReference,
     SectionDraft,
     TranscriptMessage,
+    check_security_confirmation,
     find_incident_for_conversation,
     get_incident_report,
     get_incident_transcript_reader,
@@ -63,6 +64,7 @@ DOCUMENT_UNREADABLE_CODE = "DOCUMENT_UNREADABLE"
 EMPTY_HISTORY_CODE = "EMPTY_HISTORY"
 DRAFT_UNPARSEABLE_CODE = "DRAFT_UNPARSEABLE"
 NO_ANSWERS_CODE = "NO_ANSWERS"
+_SECURITY_ACTION = "draft"
 CREATE_FAILED_CODE = "CREATE_FAILED"
 
 _DRAFT_INSTRUCTIONS = """\
@@ -224,6 +226,7 @@ async def draft_incident_document_from_conversation(
     incidents: IncidentStore,
     conversation: ConversationReference,
     *,
+    user_id: str,
     limit: int | None = None,
     on_started: Callable[[], None] | None = None,
     reader: IncidentTranscriptReader | None = None,
@@ -237,6 +240,7 @@ async def draft_incident_document_from_conversation(
     Args:
         incidents: The incident store the caller built in its service scope.
         conversation: The conversation the command came from.
+        user_id: Platform user id of the responder asking.
         limit: Maximum number of messages to read. Missing or not positive
             means the configured default; larger values are capped.
         on_started: Called once when the report is known, before the slow work
@@ -248,8 +252,10 @@ async def draft_incident_document_from_conversation(
     Returns:
         The ``OperationResult`` of ``draft_incident_document`` for the report
         and the messages read; a permanent error with ``NO_DOCUMENT`` when the
-        conversation is no incident or its incident has no report; any other
-        incident lookup failure as classified.
+        conversation is no incident or its incident has no report, or with
+        ``SECURITY_INCIDENT_AI_OFF`` for a security incident when the organisation
+        switched AI off for them (nothing is read); any other incident lookup
+        failure as classified.
     """
     log = logger.bind(operation="draft_incident_document_from_conversation", conversation_id=conversation.vendor_id)
 
@@ -262,12 +268,17 @@ async def draft_incident_document_from_conversation(
             error_code=found.error_code,
             retry_after=found.retry_after,
         )
-    report = found.data.report if found.is_success and found.data is not None else None
-    if report is None:
+    incident = found.data if found.is_success else None
+    report = incident.report if incident is not None else None
+    if incident is None or report is None:
         return OperationResult.permanent_error(
             message="The conversation's incident has no report document",
             error_code=NO_DOCUMENT_CODE,
         )
+
+    refusal = await _switched_off_refusal(incidents, incident.id, user_id)
+    if refusal is not None:
+        return refusal
 
     if on_started is not None:
         on_started()
@@ -276,7 +287,7 @@ async def draft_incident_document_from_conversation(
     reader = reader or get_incident_transcript_reader()
     # The record's conversation is read, not the command's channel: the two are
     # the same today, and the record's stays right once several channels bind one incident.
-    recorded = found.data.conversation if found.data is not None else None
+    recorded = incident.conversation
     messages: Sequence[TranscriptMessage] = ()
     if recorded is not None:
         read = await reader.read_transcript(
@@ -289,6 +300,36 @@ async def draft_incident_document_from_conversation(
         messages = read.data if read.is_success and read.data is not None else ()
 
     return await draft_incident_document(report, messages)
+
+
+async def _switched_off_refusal(
+    incidents: IncidentStore, incident_id: str, user_id: str
+) -> OperationResult[DraftedDocument] | None:
+    """Return a refusal when the organisation switched AI off and this is, or may be, a security incident.
+
+    TODO(TASK-145.11): the check runs under either rule, with the responder's confirmation.
+    """
+    rule = get_incident_core_settings().security_incident_ai
+    if rule is not SecurityIncidentAI.OFF:
+        return None
+    check = await check_security_confirmation(
+        incidents, incident_id, confirmed=False, user_id=user_id, action=_SECURITY_ACTION, security_incident_ai=rule
+    )
+    if check.allowed:
+        return None
+    code = ErrorCode.SECURITY_INCIDENT_AI_OFF
+    log = logger.bind(operation="draft_incident_document_from_conversation", incident_id=incident_id, error_code=code)
+    if check.failed_read is None:
+        log.info("incident_draft_security_ai_off")
+    else:
+        log.warning(
+            "incident_draft_security_flag_unreadable",
+            status=check.failed_read.status,
+            read_error_code=check.failed_read.error_code,
+        )
+    return OperationResult.permanent_error(
+        message="AI is not used for security incidents, so no draft was created", error_code=code
+    )
 
 
 async def draft_incident_document(

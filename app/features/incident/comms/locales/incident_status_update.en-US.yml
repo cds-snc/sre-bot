@@ -58,6 +58,7 @@ incident_status_update:
   generate_failed: "Couldn't draft with AI right now, so your text was kept. Please try again shortly."
   generate_unparseable: "I couldn't turn the model's answer into a status update, so your text was kept. Please try again."
   generate_security: "This incident is, or may be, a security incident. Drafting with AI sends the incident channel and comms content to the AI model. To continue, check the box below, then press Draft with AI."
+  generate_security_off: "This incident is, or may be, a security incident, and AI isn't used for security incidents here. Write the update by hand; what you typed is kept."
   generate_unavailable: "AI drafting isn't available right now, so your text was kept. Write the update in the fields below."
   generate_empty_history: "There's no conversation from people to draft from yet, so your text was kept."
   security_confirm_title: "Security confirmation"

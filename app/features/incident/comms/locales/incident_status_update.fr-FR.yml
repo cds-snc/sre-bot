@@ -58,6 +58,7 @@ incident_status_update:
   generate_failed: "Impossible de rédiger avec l'IA pour le moment; votre texte a été conservé. Veuillez réessayer sous peu."
   generate_unparseable: "Je n'ai pas pu transformer la réponse du modèle en mise à jour de statut; votre texte a été conservé. Veuillez réessayer."
   generate_security: "Cet incident est, ou pourrait être, un incident de sécurité. La rédaction avec l'IA envoie le contenu du canal de l'incident et des communications au modèle d'IA. Pour continuer, cochez la case ci-dessous, puis appuyez sur Rédiger avec l'IA."
+  generate_security_off: "Cet incident est, ou pourrait être, un incident de sécurité, et l'IA n'est pas utilisée ici pour les incidents de sécurité. Rédigez la mise à jour à la main; ce que vous avez saisi est conservé."
   generate_unavailable: "La rédaction par IA n'est pas disponible pour le moment; votre texte a été conservé. Rédigez la mise à jour dans les champs ci-dessous."
   generate_empty_history: "Il n'y a pas encore de conversation à partir de laquelle rédiger; votre texte a été conservé."
   security_confirm_title: "Confirmation de sécurité"

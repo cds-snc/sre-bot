@@ -67,6 +67,10 @@ service.py                platform-agnostic; no Slack, HTTP or Google SDK import
 - `service.py` — the draft use case. It imports
   `features/incident/core` through `core/api.py` only. Empty history returns an
   `OperationResult` with `error_code="EMPTY_HISTORY"`.
+  With `[incident_core] security_incident_ai = "off"` a security incident, or one whose flag
+  cannot be read, is refused with `SECURITY_INCIDENT_AI_OFF` before anything is read
+  (`incident_draft_security_ai_off`); under `confirm` draft asks for no confirmation until
+  TASK-145.11.
 - `domain.py` — frozen values of the drafting use case: `DraftedDocument` and
   `AI_AUTHOR`. `TranscriptMessage` and the document section types
   (`DocumentSection`, heading + instructions; `SectionDraft`, `DocumentField`,

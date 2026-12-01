@@ -248,6 +248,10 @@ dev_conversation_names = false
 offered_severities = [0, 1, 2, 3, 4]
 # The IANA time zone incident times are rendered in (a summary's transcript and current time).
 time_zone = "America/Toronto"
+# Whether the content of a security incident (or of one whose flag cannot be read) may reach the AI
+# model: "confirm", each request on the responder's confirmation, or "off", never. "off" also refuses
+# the report draft, which asks for no confirmation under "confirm".
+security_incident_ai = "confirm"
 folder_id = ""
 report_template_id = ""
 list_sheet_id = ""

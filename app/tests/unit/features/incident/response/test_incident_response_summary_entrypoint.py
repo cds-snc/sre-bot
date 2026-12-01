@@ -7,7 +7,7 @@ which the directory's conftest loads. Assertions read the reply and what was rea
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -299,6 +299,58 @@ def test_an_unreadable_flag_is_refused_with_its_own_wording_and_the_same_button(
     (button,) = response.blocks[1]["elements"]
     assert button["action_id"] == "incident.response.summarize_confirm"
     assert (surface.reader.reads, surface.writer.calls) == ([], [])
+
+
+SECURITY_OFF = {
+    "en-US": (
+        "This incident is, or may be, a security incident, and AI isn't used for security incidents here, "
+        "so it was not summarized."
+    ),
+    "fr-FR": (
+        "Cet incident est, ou pourrait être, un incident de sécurité, et l'IA n'est pas utilisée ici pour les incidents "
+        "de sécurité; il n'a donc pas été résumé."
+    ),
+}
+
+
+@pytest.fixture
+def switched_off(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The organisation's AI rule is off; the process settings are rebuilt before and after."""
+    monkeypatch.setenv("INCIDENT_CORE__SECURITY_INCIDENT_AI", "off")
+    get_incident_core_settings.cache_clear()
+    yield
+    get_incident_core_settings.cache_clear()
+
+
+@pytest.mark.usefixtures("switched_off")
+@pytest.mark.parametrize("locale", ["en-US", "fr-FR"])
+@pytest.mark.parametrize("flag", ["security-incident", "unreadable"])
+def test_switched_off_it_is_refused_with_no_button(
+    surface: _Surface, monkeypatch: pytest.MonkeyPatch, flag: str, locale: str
+) -> None:
+    surface.make_security_incident()
+    if flag == "unreadable":
+        monkeypatch.setattr(
+            surface.records, "get", lambda *args, **kwargs: OperationResult.transient_error("throttled", "THROTTLED")
+        )
+
+    response = surface.summarize(locale=locale)
+
+    assert (response.message, response.blocks) == (SECURITY_OFF[locale], None)
+    assert (surface.reader.reads, surface.writer.calls) == ([], [])
+
+
+@pytest.mark.usefixtures("switched_off")
+def test_switched_off_without_a_named_locale_it_says_so_in_each_reply_language(monkeypatch: pytest.MonkeyPatch) -> None:
+    surface = _Surface(monkeypatch, languages=("fr-FR", "en-US"))
+    surface.make_security_incident()
+
+    assert surface.summarize(locale="").message == f"{SECURITY_OFF['fr-FR']}\n{SECURITY_OFF['en-US']}"
+
+
+@pytest.mark.usefixtures("switched_off")
+def test_switched_off_an_incident_that_is_not_a_security_incident_is_summarized(surface: _Surface) -> None:
+    assert "the summary body" in surface.summarize().message
 
 
 def test_a_button_without_arguments_carries_only_the_locale(surface: _Surface) -> None:

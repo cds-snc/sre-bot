@@ -7,7 +7,7 @@ providers return a transcript reader recording its reads and the in-memory AI wr
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -16,6 +16,7 @@ from structlog.testing import capture_logs
 
 from capabilities.ai_writing.adapters.in_memory import InMemoryAIWriter
 from contracts.operations import OperationResult
+from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.api import CapturedMessage, ConversationReference, TranscriptMessage
 from features.incident.response import providers
 from features.incident.response.entrypoints.slack_summary import register_summary
@@ -223,3 +224,34 @@ def test_a_model_failure_replaces_the_working_message_with_the_error(surface: _S
     surface.writer = InMemoryAIWriter(result=OperationResult.transient_error("boom", "SERVER_ERROR"))
 
     assert surface.press()[-1] == "❌ Couldn't generate a summary right now. Please try again shortly."
+
+
+@pytest.fixture
+def switched_off(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The organisation's AI rule is off; the process settings are rebuilt before and after."""
+    monkeypatch.setenv("INCIDENT_CORE__SECURITY_INCIDENT_AI", "off")
+    get_incident_core_settings.cache_clear()
+    yield
+    get_incident_core_settings.cache_clear()
+
+
+@pytest.mark.usefixtures("switched_off")
+def test_a_button_posted_before_the_switch_is_refused_and_goes(surface: _Surface) -> None:
+    """The confirmation no longer answers the refusal; the notice replaces the button and no consent is logged."""
+    with capture_logs() as logs:
+        texts = surface.press()
+
+    assert texts[-1] == (
+        "This incident is, or may be, a security incident, and AI isn't used for security incidents here, "
+        "so it was not summarized."
+    )
+    assert all(block["type"] != "actions" for response in surface.responses for block in response["blocks"])
+    assert (surface.reader.reads, surface.writer.calls) == ([], [])
+    assert all(log["event"] != "incident_security_confirmed" for log in logs)
+
+
+@pytest.mark.usefixtures("switched_off")
+def test_a_button_posted_before_the_switch_summarizes_an_incident_no_longer_flagged(surface: _Surface) -> None:
+    seed_legacy_incident(surface.records, "C123", incident_id="inc-1", security_incident=False)
+
+    assert "the summary body" in surface.press()[-1]

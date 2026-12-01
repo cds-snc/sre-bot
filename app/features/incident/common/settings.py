@@ -1,14 +1,15 @@
 """Incident core settings: the [incident_core] table of the configuration files.
 
 The record tables, the cap on a whole-table read of the incidents table, the
-severities offered for a new choice, the time zone, the new-incident system policy, and the incident
-Google document ids every subdomain shares. Vendor tenant ids stay in the vendor slices and reach the
+severities offered for a new choice, the time zone, the rule for AI on security incidents, the
+new-incident system policy, and the incident Google document ids every subdomain shares. Vendor tenant ids stay in the vendor slices and reach the
 incident feature through the configured-systems read. The document ids are non-public
 values (decisions/configuration.md): declared empty in base.toml, set only from the
 environment as INCIDENT_CORE__<FIELD>. An empty id does not fail boot; the legacy code
 fails at first use, and each rebuilt subdomain states the ids it needs when it registers.
 """
 
+from enum import StrEnum
 from functools import lru_cache
 from typing import Annotated
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -28,13 +29,20 @@ def _whole_number(value: object) -> object:
     return value
 
 
+class SecurityIncidentAI(StrEnum):
+    """Whether a security incident's content may reach a model: on the responder's confirmation, or never."""
+
+    CONFIRM = "confirm"
+    OFF = "off"
+
+
 class IncidentCoreSettings(ConfigurationSlice):
     """Table names of the incident record, the system that hosts new incidents, and the shared document ids.
 
     Keys of [incident_core]:
         incidents_table, timeline_table, status_updates_table, bindings_table, full_read_max_items,
         timeline_update_attempts, conversation_name_attempts, dev_conversation_names,
-        offered_severities, time_zone, new_incident_system (absent: unset).
+        offered_severities, time_zone, security_incident_ai, new_incident_system (absent: unset).
 
     Environment only (non-public values):
         INCIDENT_CORE__FOLDER_ID, INCIDENT_CORE__REPORT_TEMPLATE_ID, INCIDENT_CORE__LIST_SHEET_ID.
@@ -94,6 +102,13 @@ class IncidentCoreSettings(ConfigurationSlice):
     time_zone: str = Field(
         default="America/Toronto",
         description="IANA time zone incident times are rendered in, where the reader's own zone is not used.",
+    )
+    security_incident_ai: SecurityIncidentAI = Field(
+        default=SecurityIncidentAI.CONFIRM,
+        description=(
+            "Whether the content of a security incident, or of one whose flag cannot be read, may reach a model: "
+            "confirm (each request, on the responder's confirmation) or off (never)."
+        ),
     )
     new_incident_system: WorkplaceSystem | None = Field(
         default=None,

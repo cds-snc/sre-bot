@@ -5,7 +5,8 @@ reference, makes one call to ``summarize_incident_conversation`` and renders the
 outcome in the invoker's reply languages (decisions/languages.md); the command check,
 the security guard, the history fetch, the window and the prompt are the service's.
 
-A security incident is refused with a button. Its press (``incident.response.summarize_confirm``)
+A security incident is refused with a button, unless the organisation switched AI off for
+them: then with no button, and a press of an older one is refused too. Its press (``incident.response.summarize_confirm``)
 is the responder's consent to this one request: it replaces the refusal, button included,
 with a working notice, then with the outcome of the same call made confirmed. The button's
 value carries the window, the limit and the locale, read again as untrusted; the channel and
@@ -50,6 +51,7 @@ _NOTICES: Mapping[str, str] = {
     ErrorCode.AMBIGUOUS_INCIDENT_CONVERSATION: "result.ambiguous",
     ErrorCode.INCIDENT_RECORD_UNREADABLE: "result.unreadable",
     ErrorCode.INCIDENT_LOOKUP_FAILED: "result.lookup_failed",
+    ErrorCode.SECURITY_INCIDENT_AI_OFF: "result.security_off",
 }
 
 # The refusals a confirmation answers, by the catalogue key that asks for it.
@@ -64,7 +66,9 @@ _LOOKUP_REFUSALS = frozenset(
 )
 
 # The service logs these where they happen.
-_LOGGED_BY_SERVICE = frozenset({ErrorCode.EMPTY_HISTORY, ErrorCode.INCIDENT_LOOKUP_FAILED, *_CONFIRMATIONS})
+_LOGGED_BY_SERVICE = frozenset(
+    {ErrorCode.EMPTY_HISTORY, ErrorCode.INCIDENT_LOOKUP_FAILED, ErrorCode.SECURITY_INCIDENT_AI_OFF, *_CONFIRMATIONS}
+)
 
 
 @dataclass(frozen=True)
