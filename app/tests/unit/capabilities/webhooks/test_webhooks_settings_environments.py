@@ -29,5 +29,6 @@ def test_an_environment_without_a_run_leaves_the_upgrade_job_off(environment: st
     assert _resolved(environment) == (UpgradeMode.OFF, 30, 900, 1000)
 
 
-def test_production_runs_the_upgrade_job_as_a_dry_run() -> None:
-    assert _resolved("production") == (UpgradeMode.DRY_RUN, 30, 900, 1000)
+def test_production_applies_the_upgrade_job_on_a_short_interval() -> None:
+    """The run's interval is shortened with its mode, so its report follows the deploy by minutes."""
+    assert _resolved("production") == (UpgradeMode.APPLY, 5, 900, 1000)

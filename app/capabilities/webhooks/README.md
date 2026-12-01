@@ -24,7 +24,8 @@ legacy path and the legacy on/off switch keeps working. It ships with `[webhooks
 
 - **Where it runs.** `[scheduler] enabled` must be true. One replica runs it every
   `upgrade_interval_minutes` (30) under a lease of `upgrade_lease_ttl_seconds` (900); the first run
-  is one interval after a task starts. `upgrade_max_items` (1000) caps the read.
+  is one interval after a task starts, so every deploy restarts the wait: to read a report sooner, the
+  pull request that sets the mode also lowers the interval. `upgrade_max_items` (1000) caps the read.
 - **Dry run, then apply, per environment.** A pull request sets the mode in that environment's file
   (production: `config/production.toml`, shipped by the deploy workflow, never a console change).
   Read the report before the second pull request sets `apply`:
