@@ -15,7 +15,8 @@ Backlog doc-2 (Delivery Sequence and Stacked Pull Requests) says which stacks ex
 - Git and `gh stack` write operations are run by the human. The agent prints the exact commands to run, in order, and runs read-only checks itself (`git status`, `git log`, `gh stack view`, `gh pr view`). The agent runs a write command only when the human asks for that specific command.
 - Branch names are `<stack>/<task-id>-<slug>`, for example `stack-a/task-18-import-linter`. A planning layer is `<stack>/plan`.
 - Review is requested once two layers are stacked, and at least two stacked PRs stay open before any closes: a lone PR is not a stack, and a layer merges only when a higher layer is already submitted (human, 2026-10-14).
-- Keep the top layer open while more layers are planned. If the latest layer merges or closes, `gh stack` treats the stack as finished and closes it, and new layers cannot be added. When a stack pauses for side PRs, its top PR stays open and unmerged until the next layer is added above it. Never print a merge command for the top layer of a stack that still has planned layers.
+- Keep the top layer open while more layers are planned. If the latest layer merges or closes, `gh stack` treats the stack as finished and closes it, and new layers cannot be added. When a stack pauses for side PRs, its top PR stays open and unmerged until the next layer is added above it. Never print a merge command for the top layer of a stack that still has planned layers, except under the dark-layer exception.
+- Dark-layer exception (human, 2026-12-01): a finished dark layer (nothing in production calls it) may merge alone, as the stack's only open layer, when work on the next layer is not about to start and the layer is approved before the next one is submitted. That closes the stack, and the next layer opens a new one from an up-to-date `main` (`gh stack init`). If the next layer is submitted first, it goes above and the ordinary rule applies.
 - If a lower layer needs a fix, change that layer (`gh stack checkout <branch>`, commit, then `gh stack rebase`). Never patch it from a higher layer.
 
 ## Handoff doc
@@ -43,7 +44,8 @@ Each stack has one doc under `backlog/docs/stacks/`, created with `backlog doc c
 3. Print the commands that put the human on the next layer's branch before the next session starts, in order:
    - if a lower layer merged: `gh stack sync` (or `gh stack rebase`), then `gh stack submit` to update the PR bases;
    - `gh stack checkout <top branch>` if the top of the stack is not checked out;
-   - `gh stack add <next-layer branch>`, which creates the next layer's branch on top of the stack and checks it out.
+   - `gh stack add <next-layer branch>`, which creates the next layer's branch on top of the stack and checks it out;
+   - if the stack closed under the dark-layer exception: `git switch main`, `git pull --ff-only`, then `gh stack init <next-layer branch>`, in place of the three commands above.
    Record these as **human** next actions in the handoff doc, and use the new branch as the expected position in the resume prompt.
 4. Rewrite the handoff doc so that someone with no memory of this session could continue.
 5. End the final message with a resume prompt in a fenced block:
