@@ -21,11 +21,6 @@ features/incident/core/store.py:TASK-145.5.7
 features/incident/core/store.py:TASK-145.7
 features/incident/core/store.py:TASK-145.8
 features/incident/core/store.py:TASK-145.9
-features/incident/postmortem/__init__.py:TASK-145.10
-features/incident/postmortem/adapters/public_holidays.py:TASK-145.10.1
-features/incident/postmortem/adapters/public_holidays.py:TASK-145.10.2
-features/incident/postmortem/domain.py:TASK-145.10.1
-features/incident/postmortem/domain.py:TASK-145.10.3
 features/incident/response/__init__.py:TASK-145.7
 features/incident/response/adapters/sentinel.py:TASK-171
 features/incident/response/service/conversation.py:TASK-165.11

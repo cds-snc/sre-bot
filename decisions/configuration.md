@@ -185,3 +185,4 @@ Tolerated until closed:
 - 2026-12-01: `draft` reads `[incident_core] time_zone` too; `INCIDENT_DRAFT__TIMEZONE` is gone (TASK-145.9.4.1, human).
 - 2026-11-27: `[notify]` gains `connect_retries` (default 2), as `[opsgenie]` and `[openai]` have (TASK-25.8).
 - 2026-11-30: `[notify_api_key_leak]` is owned by `features/notify_key_leak/settings.py` and gains `revoke_timeout_seconds`, `connect_retries`, `post_timeout_seconds` and `max_value_chars` (TASK-37.3.1).
+- 2026-11-25: `[incident_postmortem]` holds the retro meeting search policy (local window, weekdays, duration, step, search days, start offset default and maximum, `optional_quorum_percent`) and `holiday_lookup_failure` (`proceed` or `refuse`, default `proceed`) as typed keys with base.toml defaults, under the 2026-11-18 rule; the window's zone is `[incident_core] time_zone` (2026-11-30 rule) (TASK-145.10.3).
