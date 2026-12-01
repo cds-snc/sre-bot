@@ -17,15 +17,20 @@ on:
 permissions: {}
 
 # 175728472 is the GitHub user ID for Copilot (copilot-pull-request-reviewer[bot]).
-# Runs triggered by Copilot itself wait for "Approve and run". Runs triggered by a
-# person's review do not, so on a human review we export the PR's latest Copilot review.
+# Runs triggered by Copilot itself wait for "Approve and run", so they are not used.
+# Instead, a person's review triggers the export of the PR's latest Copilot review.
+# To export each Copilot review only once, only the FIRST non-Copilot review submitted
+# after that Copilot review exports it; every later review run is a no-op.
+# Use workflow_dispatch to export a specific review manually.
 
 jobs:
   export:
     name: Export Copilot review
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event.pull_request.head.repo.id == github.event.repository.id
+      (github.event.action == 'submitted' &&
+       github.event.review.user.id != 175728472 &&
+       github.event.pull_request.head.repo.id == github.event.repository.id)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -150,29 +155,48 @@ jobs:
               return comment.get("user", {}).get("id") == COPILOT_ID
           
           
-          def latest_copilot_review(event, fetch=api):
-              """On a non-Copilot review, export the most recent Copilot review on the PR."""
+          def review_order(review):
+              """Deterministic ordering: submission time, then review ID as a tie-breaker."""
+              return (review["submitted_at"], int(review["id"]))
+
+
+          def copilot_review_to_export(event, fetch=api):
+              """Return (event, reason). Exactly one human review per Copilot review exports it.
+
+              The run for the first non-Copilot review submitted after the PR's latest
+              Copilot review exports that Copilot review. Every other run returns None.
+              Because the rule is evaluated against the PR's full review list, concurrent
+              runs agree on which single run is responsible.
+              """
+              if event.get("action") != "submitted":
+                  return None, "only newly submitted reviews trigger an export"
+              current = event["review"]
+              if is_copilot(current):
+                  return None, "Copilot-triggered runs do not export; a person's review does"
               repo = event["repository"]
               pr = event["pull_request"]
               reviews = fetch(
                   f"repos/{repo['full_name']}/pulls/{int(pr['number'])}/reviews?per_page=100",
                   paginate=True,
               )
-              submitted = [
-                  r for r in reviews
-                  if is_copilot(r) and r.get("submitted_at") and r.get("state") != "PENDING"
-              ]
-              if not submitted:
-                  return None
-              latest = max(submitted, key=lambda r: r["submitted_at"])
-              return {"action": "submitted", "repository": repo, "pull_request": pr, "review": latest}
+              submitted = [r for r in reviews if r.get("submitted_at") and r.get("state") != "PENDING"]
+              copilot = [r for r in submitted if is_copilot(r)]
+              if not copilot:
+                  return None, "no submitted Copilot review on this pull request yet"
+              latest = max(copilot, key=review_order)
+              if review_order(current) <= review_order(latest):
+                  return None, "this review was submitted before the latest Copilot review"
+              after = [r for r in submitted if not is_copilot(r) and review_order(r) > review_order(latest)]
+              first = min(after, key=review_order)
+              if int(first["id"]) != int(current["id"]):
+                  return None, (f"Copilot review {latest['id']} is exported by the run for "
+                                f"review {first['id']}, the first review after it")
+              return {"action": "submitted", "repository": repo, "pull_request": pr, "review": latest}, ""
 
 
           def prepare_event(event, event_name, fetch=api):
               if event_name == "pull_request_review":
-                  if is_copilot(event.get("review") or {}):
-                      return event
-                  return latest_copilot_review(event, fetch)
+                  return copilot_review_to_export(event, fetch)
               if event_name != "workflow_dispatch":
                   raise ValueError("Unsupported workflow event")
               inputs = event.get("inputs") or {}
@@ -191,7 +215,7 @@ jobs:
               review = fetch(f"{pr_path}/reviews/{values['review_id']}")
               if review["id"] != values["review_id"] or not is_copilot(review):
                   raise ValueError("Selected review is not the expected Copilot review")
-              return {"action": "submitted", "repository": repo, "pull_request": pr, "review": review}
+              return {"action": "submitted", "repository": repo, "pull_request": pr, "review": review}, ""
           
           
           def collect(event, fetch=api):
@@ -311,9 +335,9 @@ jobs:
           
           if __name__ == "__main__":
               event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-              event = prepare_event(event, os.environ["GITHUB_EVENT_NAME"])
+              event, reason = prepare_event(event, os.environ["GITHUB_EVENT_NAME"])
               if event is None:
-                  print("No submitted Copilot review on this pull request yet; nothing to export.")
+                  print(f"Nothing to export: {reason}.")
                   with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                       output.write("exported=false\n")
                   raise SystemExit(0)
