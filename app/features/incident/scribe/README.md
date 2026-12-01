@@ -302,8 +302,8 @@ list sections; the model resolved the contradiction toward brevity and returned
 one or two timeline entries. Keep new rules in the block they belong to, and
 check a rule does not contradict one already stated elsewhere.
 
-Transcript lines are stamped `YYYY-MM-DD HH:MM ZZZ` in the configured zone
-(`INCIDENT_DRAFT__TIMEZONE`, default `America/Toronto`), and the prompt tells the
+Transcript lines are stamped `YYYY-MM-DD HH:MM ZZZ` in the incident feature's zone
+(`[incident_core] time_zone`, default `America/Toronto`), and the prompt tells the
 model to copy that stamp verbatim into each timeline entry. An incident can span
 days or a daylight-saving boundary, so a bare clock time is ambiguous; the zone
 abbreviation follows DST because the setting names a zone rather than an offset.

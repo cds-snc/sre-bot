@@ -53,7 +53,6 @@ from features.incident.comms.service.prompt import (
     INSTRUCTIONS,
     build_redraft_input,
     build_redraft_instructions,
-    build_transcript,
     normalize_instructions,
     parse_drafted_fields,
 )
@@ -69,8 +68,10 @@ from features.incident.core.api import (
     StatusUpdateStore,
     StatusUpdateText,
     TranscriptMessage,
+    check_security_confirmation,
     find_incident_for_conversation,
     get_incident_transcript_reader,
+    render_transcript,
 )
 
 logger = structlog.get_logger()
@@ -356,7 +357,7 @@ async def generate_status_update_draft(
         on_started()
     generated = await _generate_fields(
         ai_writer or _default_ai_writer(),
-        build_redraft_input(current, build_transcript(messages)),
+        build_redraft_input(current, render_transcript(messages)),
         build_redraft_instructions(guidance) if guidance else INSTRUCTIONS,
         settings,
         log,
@@ -412,26 +413,22 @@ async def _security_gate(
     security_confirmed: bool,
     log: structlog.stdlib.BoundLogger,
 ) -> OperationResult[StatusUpdateDraftOutcome] | None:
-    """Return a refusal unless drafting for this incident may reach the model.
+    """Return a refusal unless the core security check lets drafting for this incident reach the model.
 
-    Confirmation is explicit consent, so the flag is not read when given. A
-    security incident or an unreadable flag refuses with one code; the
-    underlying read error is logged, never returned. A legacy incident stored
-    without the flag reads as not a security incident.
+    A security incident or an unreadable flag refuses with one code; the
+    underlying read error is logged, never returned.
     """
-    if security_confirmed:
+    check = await check_security_confirmation(incidents, incident_id, confirmed=security_confirmed)
+    if check.allowed:
         return None
-    flag = await incidents.read_security_flag(incident_id)
-    if flag.is_success and flag.data is False:
-        return None
-    if flag.is_success:
+    if check.failed_read is None:
         log.info("incident_status_update_security_confirmation_required", error_code=ErrorCode.SECURITY_CONFIRMATION_REQUIRED)
         message = "Drafting this status update needs the responder's security confirmation"
     else:
         log.warning(
             "incident_status_update_security_flag_unreadable",
-            status=flag.status,
-            read_error_code=flag.error_code,
+            status=check.failed_read.status,
+            read_error_code=check.failed_read.error_code,
             error_code=ErrorCode.SECURITY_CONFIRMATION_REQUIRED,
         )
         message = "The incident's security flag could not be read, so drafting needs the responder's confirmation"

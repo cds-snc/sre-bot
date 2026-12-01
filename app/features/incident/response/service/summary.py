@@ -9,13 +9,18 @@ incident core ``IncidentTranscriptReader`` and has the AI writing capability's
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 import structlog
 
 from capabilities.ai_writing.api import AIWriter
 from contracts.operations import ErrorCode, OperationResult
-from features.incident.core.api import ConversationReference, IncidentTranscriptReader, TranscriptMessage
+from features.incident.core.api import (
+    ConversationReference,
+    IncidentTranscriptReader,
+    TranscriptMessage,
+    format_incident_time,
+    render_transcript,
+)
 from features.incident.response.service.prompt import CONTENT_INSTRUCTIONS, FORMAT_INSTRUCTIONS
 
 logger = structlog.get_logger()
@@ -104,24 +109,8 @@ def _source(messages: Sequence[TranscriptMessage], time_zone: str, at: datetime)
     The current time and the per-line times let the model tell what is current
     from what a later message superseded.
     """
-    transcript = "\n".join(_transcript_line(message, time_zone) for message in messages)
-    return f"Current time: {_format_time(at, time_zone)}\n\nIncident channel transcript:\n{transcript}"
-
-
-# TODO(TASK-145.9.4): the transcript rendering below moves into core, shared with comms.
-def _transcript_line(message: TranscriptMessage, time_zone: str) -> str:
-    """Render one transcript line, prefixed with its time when known."""
-    timestamp = _format_time(message.posted_at, time_zone)
-    if timestamp:
-        return f"[{timestamp}] {message.author}: {message.text}"
-    return f"{message.author}: {message.text}"
-
-
-def _format_time(moment: datetime | None, time_zone: str) -> str:
-    """Format a time as ``YYYY-MM-DD HH:MM ZZZ`` in ``time_zone``; empty for a message without a time."""
-    if moment is None:
-        return ""
-    return moment.astimezone(ZoneInfo(time_zone)).strftime("%Y-%m-%d %H:%M %Z")
+    transcript = render_transcript(messages, time_zone=time_zone)
+    return f"Current time: {format_incident_time(at, time_zone)}\n\nIncident channel transcript:\n{transcript}"
 
 
 def _bounded_limit(limit: int | None, policy: SummaryPolicy) -> int:

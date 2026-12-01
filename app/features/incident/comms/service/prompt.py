@@ -9,11 +9,10 @@ strict extractor, never its salvaging template fill.
 """
 
 import json
-from collections.abc import Sequence
 
 from capabilities.ai_writing.api import extract_json_object
 from features.incident.comms.domain import DraftedFields, StatusUpdateEdit
-from features.incident.core.api import StatusUpdateStage, StatusUpdateText, TranscriptMessage
+from features.incident.core.api import StatusUpdateStage, StatusUpdateText
 
 # A runaway field is cut rather than stored whole; a status update is a few sentences.
 MAX_FIELD_CHARS = 600
@@ -64,11 +63,6 @@ def build_redraft_input(current: StatusUpdateEdit, transcript: str) -> str:
         for field in _FIELDS:
             draft[f"{language}_{field}"] = getattr(text, field)
     return f"Current draft:\n{json.dumps(draft, ensure_ascii=False, indent=2)}\n\nTranscript:\n{transcript}"
-
-
-def build_transcript(messages: Sequence[TranscriptMessage]) -> str:
-    """Render messages as ``author: text`` lines in the given order."""
-    return "\n".join(f"{message.author}: {message.text}" for message in messages)
 
 
 def parse_drafted_fields(raw: str) -> DraftedFields | None:

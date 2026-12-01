@@ -1,4 +1,4 @@
-"""Tests for the status-update prompt: the transcript it sends and the strict parsing of the model's answer."""
+"""Tests for the status-update prompt: its rules and the strict parsing of the model's answer."""
 
 import json
 from typing import Any
@@ -9,10 +9,9 @@ from features.incident.comms.domain import DraftedFields
 from features.incident.comms.service.prompt import (
     INSTRUCTIONS,
     MAX_FIELD_CHARS,
-    build_transcript,
     parse_drafted_fields,
 )
-from features.incident.core.api import StatusUpdateStage, StatusUpdateText, TranscriptMessage
+from features.incident.core.api import StatusUpdateStage, StatusUpdateText
 
 pytestmark = pytest.mark.unit
 
@@ -94,15 +93,6 @@ class TestParseDraftedFields:
 
 
 class TestPrompt:
-    def test_the_transcript_is_one_author_and_text_line_per_message_in_order(self) -> None:
-        """The model reads the conversation as ``author: text`` lines, oldest first."""
-        messages = [
-            TranscriptMessage(author="Alertmanager", text="ALARM: 5xx", is_bot=True),
-            TranscriptMessage(author="Ada", text="rolling back"),
-        ]
-
-        assert build_transcript(messages) == "Alertmanager: ALARM: 5xx\nAda: rolling back"
-
     def test_the_instructions_name_every_key_and_every_stage(self) -> None:
         """The model is told the exact flat keys and the only stage values the parser accepts."""
         for key in _answer():

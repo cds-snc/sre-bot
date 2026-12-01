@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T22:05:00Z'
+updated_date: '2026-12-01T15:21:00Z'
 labels:
   - audit
   - observability
@@ -23,7 +24,7 @@ ordinal: 538000
 Created 2026-11-20 (human, TASK-145.10 OQ2): the Sentinel events the bot sends today carry little (legacy {event, message} envelope; few actions emit). TASK-122 moves the audit trail into a capability and TASK-25.7 fixes the transport; neither defines the content. TASK-171 (row Z2) rules whether the bot keeps writing to Sentinel and where.
 
 Scope (decision + catalogue, small code):
-- The catalogue of auditable actions: incident declare, severity/status/role changes, close/archive, postmortem meeting scheduled/rescheduled/cancelled, access grants and revocations, webhook receipts, plugin/admin actions; each with its event name.
+- The catalogue of auditable actions: incident declare, severity/status/role changes, close/archive, a responder's confirmation to send a security incident to the AI model (incident_security_confirmed, TASK-145.9.4.2), postmortem meeting scheduled/rescheduled/cancelled, access grants and revocations, webhook receipts, plugin/admin actions; each with its event name.
 - The record shape: actor, action, target (type and id, e.g. incident id), outcome, occurred-at time, request_id, source surface; never a request body or secret (OWASP Logging Cheat Sheet when/where/who/what; OWASP Logging Vocabulary).
 - observability.md amended (audit events section; replaces the interim minimal-fields rule at observability.md:20 once TASK-122 lands).
 - TASK-122's AuditEvent adopts the shape; TASK-25.7 sends it.

@@ -1,5 +1,6 @@
 """Domain types every incident subdomain works on."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime
 from enum import Enum, StrEnum
@@ -28,6 +29,31 @@ class TranscriptMessage:
     text: str
     posted_at: datetime | None = None
     is_bot: bool = False
+
+
+def render_transcript(messages: Sequence[TranscriptMessage], *, time_zone: str | None = None) -> str:
+    """Render messages for a model as ``author: text`` lines in the given order.
+
+    With ``time_zone`` (an IANA name) each line of a message whose time is known
+    starts with that time in brackets; without it no line carries a time.
+    """
+    return "\n".join(_transcript_line(message, time_zone) for message in messages)
+
+
+def format_incident_time(moment: datetime, time_zone: str) -> str:
+    """Format a time as ``YYYY-MM-DD HH:MM ZZZ`` in ``time_zone``, an IANA name.
+
+    The date and the zone's abbreviation are kept because an incident can span
+    days or a daylight-saving change.
+    """
+    return moment.astimezone(ZoneInfo(time_zone)).strftime("%Y-%m-%d %H:%M %Z")
+
+
+def _transcript_line(message: TranscriptMessage, time_zone: str | None) -> str:
+    line = f"{message.author}: {message.text}"
+    if time_zone is None or message.posted_at is None:
+        return line
+    return f"[{format_incident_time(message.posted_at, time_zone)}] {line}"
 
 
 class StatusUpdateState(StrEnum):

@@ -3,12 +3,12 @@ id: doc-19
 title: Stack L2 handoff
 type: guide
 created_date: '2026-11-27T18:22:00Z'
-updated_date: '2026-11-30T22:00:00Z'
+updated_date: '2026-12-01T14:00:00Z'
 ---
 ## Stack
 
 - Name: Stack L2, the remainder of Stack L (doc-16, finished at L6a on 2026-11-25): the declare cutover and its deletion layer, then timeline capture and the stale nudge, summarize, and the list sheet as a write-only projection. Trunk: `main`; `gh stack init` on main 3c196467 (#1897), 2026-11-27.
-- doc-2 line: "Legacy rebuild by surface"; doc-11 rows 18.L9b, 18.L9b.1, 18.L10b-18.L10d, 18.L11, 18.L11b, then 18.L12 (config PRs from main, not stacked). Side rows, each a single PR from main and not a layer, are in their own table below.
+- doc-2 line: "Legacy rebuild by surface"; doc-11 rows 18.L9b, 18.L9b.1, 18.L10b-18.L10d.3, 18.L11, 18.L11b, then 18.L12 (config PRs from main, not stacked). Side rows, each a single PR from main and not a layer, are in their own table below.
 - Program plan: TASK-145.7's plan (rules, PR table, domain gate) and the slice plans of 145.7.10, 145.9 and 145.12. Deletion-layer rule: decisions/migration.md step 5 (rides with 18.L9b).
 - Branches: `stack-l2/<task-id>-<slug>`; side PRs `task-<id>-<slug>` from an up-to-date `main`.
 - Planning: the agent plans each layer with the `implementation-planning` and `backlog-task-workflow` skills (directly or through the `task-planner` agent), writes it with `backlog task edit <id> --plan`, and stops for approval.
@@ -23,13 +23,16 @@ Bottom first. A layer is one task, one branch, one PR.
 | --- | --- | --- | --- | --- | --- |
 | 18.L9b | TASK-145.7.10 declare cutover: /incident, the form, locale toggle, alert buttons, SEV0 | `stack-l2/task-145.7.10-declare-cutover` | #1900 | merged | 2026-11-30 14:29 UTC (abeff06e), deployed; task Done |
 | 18.L9b.1 | TASK-145.7.10.1 delete the legacy declare, models/incidents.py, the L5r guard, dev add-incident/load-incidents | `stack-l2/task-145.7.10.1-delete-legacy-declare` | #1901 | merged | 2026-11-30 19:01 UTC (df36c1d7); the 7 days waived by the human; task Done, its task file ships with #1917 |
-| 18.L10b | TASK-145.9.2 coordinator of 18.L10b.1 to 18.L10b.4 | - | - | in review | plan approved 2026-11-30; Done ships with #1913 |
+| 18.L10b | TASK-145.9.2 coordinator of 18.L10b.1 to 18.L10b.4 | - | - | in review | plan approved 2026-11-30; Done ships with #1913; #1912 merged |
 | 18.L10b.1 | TASK-145.9.2.1 registrar event listeners (dark) | `stack-l2/task-145.9.2.1-slack-events` | #1908 | merged | 2026-11-30 19:16 UTC (8233799d); task Done |
 | 18.L10b.2 | TASK-145.9.2.2 core ports (dark) | `stack-l2/task-145.9.2.2-capture-ports` | #1909 | merged | 2026-11-30 20:13 UTC (05f4a34f); task Done |
-| 18.L10b.3 | TASK-145.9.2.3 timeline capture cutover | `stack-l2/task-145.9.2.3-capture-cutover` | #1912 | approved | bottom open layer, base main; rebased onto 90bf63d9, clean on 232ffb08; production: merges on its own day in a quiet window; Done ships with the PR |
-| 18.L10b.4 | TASK-145.9.2.4 nudge and ignore cutover | `stack-l2/task-145.9.2.4-nudge-cutover` | #1913 | in review | merges after #1912 once 18.L10c is submitted, on its own day, away from 16:00 UTC; Done ships with the PR |
-| 18.L10c | TASK-145.9.3 summarize moved into response (pure move, size exception) | `stack-l2/task-145.9.3-summarize-move` | - | ready | top layer: stays open until 18.L10d is submitted; two commits (rule 3 exception); Done ships with the PR |
-| 18.L10d | TASK-145.9.4 core security guard, transcript rendering, summarize command check | `stack-l2/task-145.9.4-guard-rendering` | - | planned (outline) | after 18.L10c |
+| 18.L10b.3 | TASK-145.9.2.3 timeline capture cutover | `stack-l2/task-145.9.2.3-capture-cutover` | #1912 | merged | 2026-11-30 22:34 UTC (74c042a7), deployed; task Done |
+| 18.L10b.4 | TASK-145.9.2.4 nudge and ignore cutover | `stack-l2/task-145.9.2.4-nudge-cutover` | #1913 | in review | bottom open layer, base main, 867b54d8; its Copilot thread is resolved; needs an approval; merges on its own day, away from 16:00 UTC; Done ships with the PR |
+| 18.L10c | TASK-145.9.3 summarize moved into response (pure move, size exception) | `stack-l2/task-145.9.3-summarize-move` | #1920 | in review | top layer: stays open until 18.L10d.1 is submitted; three commits (rule 3 exception, then 7d455744 for the Copilot review); its two Copilot threads are still to resolve; Done ships with the PR |
+| 18.L10d | TASK-145.9.4 coordinator of 18.L10d.1 to 18.L10d.3 | - | - | in progress | plan and two layers approved 2026-12-01; OQ1 (a), the button; ruling comment on the task |
+| 18.L10d.1 | TASK-145.9.4.1 core security guard and transcript rendering (no behaviour change) | `stack-l2/task-145.9.4.1-guard-rendering` | not submitted | ready | above #1920; gates green 2026-12-01; Done ships with the PR |
+| 18.L10d.2 | TASK-145.9.4.2 summarize: command check, confirmation button, reply languages, confirmation event in the core guard | `stack-l2/task-145.9.4.2-summarize-check` | - | plan approved | production cutover, its own quiet day; user announcement and screenshots; consent text in incident-management.md |
+| 18.L10d.3 | TASK-145.9.4.3 organisation switch for AI on security incidents | - | - | planned (outline) | after 18.L10d.2, before TASK-145.11; default confirm; straight after 18.L10d.2 and set to off if the security officer says not approved |
 | 18.L11 | TASK-145.12.2 list write-only; sheet import and dev incident commands deleted | `stack-l2/task-145.12.2-list-write-only` | - | planned (outline) | after 18.L10d in the stack |
 | 18.L11b | TASK-145.12.3 list rebuild job; fills column F; deletes the channel-id fallback | `stack-l2/task-145.12.3-list-rebuild` | - | planned (outline) | after 18.L11; confirm nobody edits the sheet by hand |
 
@@ -46,13 +49,13 @@ Bottom first. A layer is one task, one branch, one PR.
 
 ## Position
 
-- 2026-11-30, main 232ffb08: the open layers are #1912 (base main, 55832143) and #1913 (c418b0c4) above it, rebased and pushed; both trial-merge clean.
+- 2026-12-01, main 74c042a7: the open layers are #1913 (base main, 867b54d8) and #1920 (7d455744); both trial-merge clean. GitHub rebased them when #1912 merged; the patches are unchanged (git range-diff).
 - After a layer merges GitHub rebases the stack itself, leaving local branches stale with the same trees. `gh stack rebase` then stops with 'could not determine the previous base', so the rebase is plain git in two steps, pushed with `gh stack push`.
-- /workspace is on `stack-l2/task-145.9.3-summarize-move`. doc-17 is uncommitted: it ships with the next Stack M commit.
+- /workspace is on `stack-l2/task-145.9.4.1-guard-rendering`. This doc and doc-17 are uncommitted: this one ships with the 18.L10d.1 commit, doc-17 with the next Stack M commit.
 - The working copy of this doc starts from #1913's version, not main's. To move to a Stack L2 branch: copy it aside, `git restore` it, `git switch`, copy it back.
 - 2026-11-30: INVENTORY.md was repaired in the layers that broke it; no duplicated rows after the rebase onto 198f279f.
 - Attachment aliases: block and attachment actions share one id namespace, so the archive_channel aliases are carried by incident.response.archive_attachment and incident.response.ignore_attachment (TASK-145.13 deletes both, and the alert-button alias).
-- Baselines: mypy 32/10; import contracts 16 kept; test seams 41 strict / 5 legacy from 18.L10c up (47 / 6 below).
+- Baselines: mypy 32/10; import contracts 16 kept; test seams 41 strict / 4 legacy from 18.L10d.1 up (5 legacy in 18.L10c) (47 / 6 below).
 - Order coupling seen only in a targeted run: tests/modules/webhooks/ before test_webhook_route_payload_surface.py fails 4 payload pins; passes in the full suite's order (Lane B's area).
 - The upgrade job is off (#1895); no legacy writer is left. 18.L12 reruns it, with write capacity raised first or the on-demand billing task (reports on TASK-145.13).
 - Tooling: `gh stack sync` aborts a rebase on conflict; use `gh stack rebase`, resolve, `gh stack rebase --continue`. It refuses untracked files: exclude them through core.excludesFile for that shell, never stash them. Before any push or PR command, `gh pr list --head <branch> --state all`.
@@ -60,10 +63,11 @@ Bottom first. A layer is one task, one branch, one PR.
 
 ## Next actions
 
-1. **human**: run 18.L10c's closing commands (they also push the #1913 nudge fix); reviews of #1913 and 18.L10c.
-2. **human**: merge #1912 (approved) on its own day in a quiet window.
-3. **agent**: plan 18.L10d (TASK-145.9.4) in full, then stop for approval.
-4. **human**: once 18.L10c is submitted above #1913, merge #1913 on a day of its own.
+1. **human**: commit and submit 18.L10d.1 (the block of 2026-12-01); resolve #1920's two threads (fixed in 7d455744).
+2. **human**: review of #1913, #1920, then 18.L10d.1. Merge #1913 on its own day, away from 16:00 UTC; #1920 after it, once 18.L10d.1 is submitted.
+3. **human**: ask the security officer whether the configured model is approved for security incidents (18.L10d.3).
+4. **human**: `gh stack add stack-l2/task-145.9.4.2-summarize-check`.
+5. **agent**: implement 18.L10d.2 (TASK-145.9.4 plan sections 4 and 5 with the 2026-12-01 rulings).
 
 ## Open decisions
 
@@ -73,5 +77,5 @@ Bottom first. A layer is one task, one branch, one PR.
 
 ## Planning queue
 
-- Next: 18.L10d (TASK-145.9.4), outline (18.L10c implemented).
-- Outline only, plan in full at pickup: 18.L10d (TASK-145.9.4), 18.L11 (TASK-145.12.2), 18.L11b (TASK-145.12.3).
+- 18.L10d.2 is approved; 18.L10d.3 is an outline, plan in full at pickup.
+- Outline only, plan in full at pickup: 18.L11 (TASK-145.12.2), 18.L11b (TASK-145.12.3).

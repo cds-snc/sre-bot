@@ -26,7 +26,6 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 
@@ -38,6 +37,7 @@ from capabilities.ai_writing.api import (
     get_ai_writer,
 )
 from contracts.operations import ErrorCode, OperationResult, OperationStatus
+from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.api import (
     ConversationReference,
     DocumentField,
@@ -51,6 +51,7 @@ from features.incident.core.api import (
     find_incident_for_conversation,
     get_incident_report,
     get_incident_transcript_reader,
+    render_transcript,
 )
 from features.incident.scribe.domain import AI_AUTHOR, DraftedDocument
 from features.incident.scribe.settings import IncidentDraftSettings, get_incident_draft_settings
@@ -443,36 +444,8 @@ def _log_timeline_shape(log: Any, filled: FilledTemplate, drafts: Sequence[Secti
 
 def _build_source(messages: Sequence[TranscriptMessage]) -> str:
     """Render the transcript the template is filled from, one timed line per message."""
-    tzname = get_incident_draft_settings().TIMEZONE
-    transcript = "\n".join(_transcript_line(message, tzname) for message in messages)
+    transcript = render_transcript(messages, time_zone=get_incident_core_settings().time_zone)
     return f"Incident channel transcript:\n{transcript}"
-
-
-def _transcript_line(message: TranscriptMessage, tzname: str) -> str:
-    """Render one transcript line, prefixed with its time when known."""
-    timestamp = _format_time(message.posted_at, tzname)
-    if timestamp:
-        return f"[{timestamp}] {message.author}: {message.text}"
-    return f"{message.author}: {message.text}"
-
-
-def _format_time(posted_at: datetime | None, tzname: str) -> str:
-    """Format a message time as ``YYYY-MM-DD HH:MM ZZZ`` in the configured zone.
-
-    Responders read the report in local time, and an incident spanning days --
-    or a daylight-saving boundary -- is ambiguous without the date and zone.
-    Falls back to UTC when the zone name is unknown, and returns an empty string
-    for a message without a time; the transcript line then simply carries no time.
-    """
-    if posted_at is None:
-        return ""
-
-    moment = posted_at.astimezone(UTC)
-    try:
-        moment = moment.astimezone(ZoneInfo(tzname))
-    except ZoneInfoNotFoundError, ValueError:
-        logger.warning("incident_draft_unknown_timezone", timezone=tzname)
-    return moment.strftime("%Y-%m-%d %H:%M %Z")
 
 
 def _resolve_draft_limit(limit: int | None, settings: IncidentDraftSettings) -> int:
