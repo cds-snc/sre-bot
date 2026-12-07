@@ -7,6 +7,7 @@ real application needs Slack, Google and AWS configuration; the failure cases ru
 real create_app. Processes are stopped with SIGTERM and both streams are parsed.
 """
 
+import http.client
 import json
 import os
 import signal
@@ -71,10 +72,10 @@ def _run_to_exit(target: str, **overrides: str) -> subprocess.CompletedProcess[s
 
 
 @contextmanager
-def _serving(log_level: str) -> Iterator[tuple[int, subprocess.Popen[str]]]:
+def _serving(log_level: str, factory: str = "serving") -> Iterator[tuple[int, subprocess.Popen[str]]]:
     port = _free_port()
     process = subprocess.Popen(  # noqa: S603
-        _command(f"{FACTORIES}:serving", port),
+        _command(f"{FACTORIES}:{factory}", port),
         cwd=APP_DIR,
         env=_environment(LAUNCH_LOG_LEVEL=log_level),
         stdout=subprocess.PIPE,
@@ -173,3 +174,22 @@ def test_a_type_error_in_the_factory_logs_app_factory_failed_and_uvicorns_messag
     assert "TypeError: factory argument" in events[0]["exception"]
     uvicorn_lines = [event for event in events if event["logger"] == "uvicorn.error"]
     assert any("Error loading ASGI app factory" in line["event"] for line in uvicorn_lines)
+
+
+def test_access_and_route_lines_carry_the_request_id_echoed_to_the_caller() -> None:
+    """Behind the request_id middleware, uvicorn's access line and a route's log line carry the id the
+    response echoes: uvicorn logs the access line inside the request's own send, where the id is bound."""
+    with _serving("INFO", factory="correlated") as (port, process):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            connection.request("GET", "/logged", headers={"X-Request-ID": "launch-1"})
+            echoed = connection.getresponse().getheader("X-Request-ID")
+        finally:
+            connection.close()
+        events, _returncode = _stop(process)
+
+    assert echoed == "launch-1"
+    (route_line,) = [event for event in events if event["event"] == "inside_route"]
+    assert route_line["request_id"] == "launch-1"
+    (access_line,) = [line for line in _access_lines(events) if "/logged" in line["event"]]
+    assert access_line["request_id"] == "launch-1"

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-01T15:42:00Z'
-updated_date: '2026-12-01T17:22:00Z'
+updated_date: '2026-12-07T16:37:00Z'
 labels:
   - migration
   - webhooks
@@ -57,4 +57,6 @@ Planning note: the app has no OpenFeature dependency and configuration.md adds t
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-01 (TASK-37.4.1.1, human-approved): rerun the shape step (dry run, apply) before the assignment, so records the legacy create wrote since have an instance_ref; this task says how long its own apply window lasts (incident-management.md rule 3).
+
+2026-12-07 (TASK-37.6.1 plan v2, human-approved): the assignment step bumps the instance revision (every writer of an admin-visible attribute does, TASK-37.6.1.1), and an aws_sns assignment sets auth_tier enforce (auth_tier applies only to protocols that can arrive unsigned).
 <!-- SECTION:NOTES:END -->

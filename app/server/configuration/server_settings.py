@@ -9,7 +9,7 @@ from contracts.configuration import ConfigurationSlice
 
 
 class ServerSettings(ConfigurationSlice):
-    """Public address, startup-message channel and request body cap of the host."""
+    """Public address, startup-message channel, request body cap and inbound request id cap of the host."""
 
     model_config = SettingsConfigDict(toml_table_header=("server",), env_prefix="SERVER__")
 
@@ -17,6 +17,12 @@ class ServerSettings(ConfigurationSlice):
     sre_test_channel_id: str = ""
     max_body_bytes: int = Field(
         default=524_288, ge=1, description="Largest request body on any route, in bytes; a route may cap lower."
+    )
+    request_id_max_chars: int = Field(
+        default=128,
+        ge=16,
+        le=255,
+        description="Longest inbound X-Request-ID kept as the request id; a longer one is replaced.",
     )
 
 

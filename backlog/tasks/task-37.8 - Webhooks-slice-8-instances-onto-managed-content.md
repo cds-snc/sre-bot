@@ -4,7 +4,7 @@ title: 'Webhooks slice 8: instances onto managed content'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-11-27T16:47:00Z'
+updated_date: '2026-12-07T16:37:00Z'
 labels:
   - migration
   - webhooks
@@ -52,4 +52,6 @@ Change notice: none expected unless the admin flow changes visibly; confirm at p
 Dependency to add when it lands: the first of TASK-166, TASK-165 or the TASK-146 re-cut that builds the managed-content version store (TASK-168 packet section 7.2). Add it with backlog task edit 37.8 --dep TASK-37.6.1,<that task> once known.
 
 2026-11-27 (TASK-37.2.2 planning, human-approved Q3a): a non-public value in a managed record is sealed through the platform field-encryption contract (TASK-197.2) with the record's identity as context, per organisation-content.md.
+
+2026-12-07 (TASK-37.6.1 plan v2, human-approved): the instance revision introduced by TASK-37.6.1.1 (1 at create, absent read as 0, bumped by every writer) is adopted as the managed-content version number, so the ETag's meaning does not change; record_version stays the schema marker. Define the kill switch over state.
 <!-- SECTION:NOTES:END -->

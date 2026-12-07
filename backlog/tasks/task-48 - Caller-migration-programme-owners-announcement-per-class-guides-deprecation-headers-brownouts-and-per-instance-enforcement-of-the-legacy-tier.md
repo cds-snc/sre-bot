@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-24 13:59
-updated_date: '2026-12-01T15:42:00Z'
+updated_date: '2026-12-07T16:37:00Z'
 labels:
   - security
   - webhooks
@@ -67,6 +67,8 @@ Change notice: a series: the announcement with the sunset date, per-class guides
 2026-12-01 (TASK-37.4.1 evidence, human-approved): who sends what is mostly unknown. Instances have 23 distinct creators (who may have moved on) and post to 65 channels, so the channel is the better first contact, and whoever answers confirms ownership. 50 of 105 active instances had no matched traffic in the export; that is not proof they are dead (rare senders). Generic user agents (curl, Python, axios, blank) are the only signature for 30 of 55 instances. Of the 3 SNS subscriptions seen, none has a DLQ; items 6 (publishers) and 7 (DLQs) of the packet's evidence list moved here. The migration asks a team for nothing before this task.
 
 2026-12-01 (human-approved): an unclaimed instance has no owner attribute; AC #1 ends when every instance has one, set through WebhookAdmin.
+
+2026-12-07 (TASK-37.6.1 plan v2, human-approved): AC #1's legacy-tier population excludes provider-signed instances (auth_tier enforce). sunset_at and expires_at are added by this task (and the inactivity rule), not by TASK-37.6.1, which stores nothing no one reads.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

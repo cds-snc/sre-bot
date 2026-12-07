@@ -1,0 +1,42 @@
+---
+id: TASK-131.2
+title: >-
+  Directory membership check, decision lifetime and the webhooks:admin role in
+  production
+status: To Do
+assignee: []
+created_date: '2026-12-07T16:36:00Z'
+labels:
+  - security
+  - authorization
+  - phase-4
+dependencies:
+  - TASK-131.1
+parent_task_id: TASK-131
+priority: high
+ordinal: 569000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Carved out of TASK-131 on 2026-12-07 (TASK-37.6.1 plan v2 R1, human-approved), row 22.6g. Lights /api/v1/webhooks.
+
+Scope:
+- The Google Directory members.hasMember adapter behind TASK-131.1's membership port, one role at a time, stopping at the first yes.
+- Verdict cache per (identity, role) for the decision lifetime (default 15 min, 5-60, a setting); privileged permissions always re-check; absolute ceiling 8 h.
+- IdP unreachable after a verdict lapses: privileged and state-changing actions refused; non-privileged reads keep the last verdict up to 15 more minutes with an alert and an audit entry.
+- Interim (human, 2026-12-07, R1-D1): the identity checked is the IdP-asserted email until TASK-83 resolves people; authorization.md gains the tolerated line.
+- The production [authorization] role for webhooks:admin (group reference in production configuration only).
+
+Human step before deploy: rerun the instance upgrade job (dry run, apply, off) so every instance has an instance_ref; lower the interval in the PR that sets a mode and hold deploying merges until its report is read (TASK-204).
+Production: prod. Revert: one revert closes the API again. Change notice: follow-up naming who holds webhooks:admin.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A permission check asks the IdP only for the groups of the role that permission needs and reuses the answer within the lifetime (test with a fake Directory client)
+- [ ] #2 A privileged permission always re-checks; with the IdP failing, privileged and state-changing actions are refused and a non-privileged read is allowed only within the grace period (tests)
+- [ ] #3 The interim email identity is recorded as tolerated in authorization.md until TASK-83 (review)
+- [ ] #4 Production configuration grants webhooks:admin to one role; a caller outside it gets 403 (smoke)
+<!-- AC:END -->

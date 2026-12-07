@@ -5,8 +5,8 @@ title: >-
   role-to-group configuration, decision lifetime and fail-closed IdP checks
 status: To Do
 assignee: []
-created_date: '2026-09-25 19:43'
-updated_date: '2026-10-15 17:50'
+created_date: 2026-09-25 19:43
+updated_date: '2026-12-07T16:37:00Z'
 labels:
   - architecture
   - security
@@ -21,7 +21,7 @@ references:
   - decisions/authorization.md
   - decisions/security.md
   - decisions/people-and-accounts.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1676'
+  - https://github.com/cds-snc/sre-bot/issues/1676
 priority: high
 ordinal: 279000
 ---
@@ -60,4 +60,6 @@ The task-planner must decompose this under the single-PR size gate. A likely spl
 2026-09-25 correction (authorization.md amended):
 - Membership is checked with Directory members.hasMember, one role at a time: the role's groups are tried until the first yes, and the answer is cached per (person, role) for the lifetime. No Cloud Identity API and no group labels.
 - Verdicts are capped by the grant's expires_at in the bot's own grant record, never by an IdP expiry field.
+
+2026-12-07 (TASK-37.6.1 plan v2, human-approved): split into TASK-131.1 (contract, declaration hookspec, deny-by-default policy, role map with machine principals, membership port; row 22.6c) and TASK-131.2 (Directory hasMember, lifetime, IdP-outage rule, production role; row 22.6g), both taken by Lane B. Moving the Backstage access routes off scopes stays here. Interim until TASK-83: membership is checked by the IdP-asserted email.
 <!-- SECTION:NOTES:END -->

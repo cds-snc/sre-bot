@@ -88,7 +88,19 @@ def test_fields_have_no_alias() -> None:
     for field in ServerSettings.model_fields.values():
         assert field.alias is None
         assert field.validation_alias is None
-    assert set(ServerSettings.model_fields) == {"public_base_url", "sre_test_channel_id", "max_body_bytes"}
+    assert set(ServerSettings.model_fields) == {
+        "public_base_url",
+        "sre_test_channel_id",
+        "max_body_bytes",
+        "request_id_max_chars",
+    }
+
+
+@pytest.mark.parametrize("value", [15, 256])
+def test_request_id_max_chars_outside_its_bounds_is_refused(value: int) -> None:
+    """The inbound request id cap is bounded to 16 to 255 characters."""
+    with pytest.raises(Exception, match="request_id_max_chars"):
+        ServerSettings(request_id_max_chars=value)
 
 
 def test_build_host_info_maps_identity_and_server() -> None:

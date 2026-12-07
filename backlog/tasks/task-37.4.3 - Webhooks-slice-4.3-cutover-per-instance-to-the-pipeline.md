@@ -4,7 +4,7 @@ title: 'Webhooks slice 4.3: cutover per instance to the pipeline'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:48:00Z'
-updated_date: '2026-12-01T15:17:00Z'
+updated_date: '2026-12-07T16:37:00Z'
 labels:
   - migration
   - webhooks
@@ -72,4 +72,6 @@ Change notice: developer notice, no action needed: redelivered SNS messages post
 2026-11-30 hand-off from TASK-37.3.1 (plan v2 R1-R5, human-approved): dead-letter alarm and runbook line added as an AC.
 
 2026-12-01 (TASK-37.4.1 evidence, human-approved): the cutover must not require any sender to change, since many senders cannot be named. AC #7's unexpected Content-Type is judged against the types seen in shadow. An instance whose topic_arns is unset has no topic allowlist (as today; the SNS signature is still verified) until the learned topics are set.
+
+2026-12-07 (TASK-37.6.1 plan v2, human-approved): instances WebhookAdmin creates (TASK-37.6.1.3, row 22.8b, after this task) start in pipeline: they have no legacy sender to prove parity against. Store the matched sender kind id on the inbox item so the control plane's delivery list can show it (it reaches logs only today). The replay this task's runbook (AC #13) relies on ships in TASK-37.6.1.1/37.6.1.2 before this task.
 <!-- SECTION:NOTES:END -->

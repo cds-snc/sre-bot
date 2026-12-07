@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-24 13:59
-updated_date: '2026-11-27T16:47:00Z'
+updated_date: '2026-12-07T16:37:00Z'
 labels:
   - security
   - webhooks
@@ -62,6 +62,8 @@ Change notice: developer notice: signing is available, with a guide and snippets
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-27 (TASK-37.2.2 planning, human-approved Q3a): secrets at rest use the platform field-encryption contract (TASK-197.2, Tink envelope AEAD, cloud-neutral) with encryption context instance_ref; the 'AWS Database Encryption SDK or direct KMS, chosen at planning' choice is settled there, so AC #4 consumes that contract and builds no KMS code of its own.
+
+2026-12-07 (TASK-37.6.1 plan v2, human-approved): rotate the secret and set auth_tier move here from TASK-37.6.1. Add an AC: issue a first secret to an existing legacy instance on the same URL (TASK-48 phase 5). auth_tier applies only to protocols that can arrive unsigned (legacy_slack_json, standard_webhooks); a provider-signed protocol is always enforce. The leak response for a legacy URL is disable, then a replacement instance (webhooks.md section 7). Restate the revert blast radius: after TASK-37.6.2 deletes the legacy create, a revert of this task leaves no create for senders that are not SNS.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

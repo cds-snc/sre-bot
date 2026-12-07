@@ -6,16 +6,14 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-12-01T17:22:00Z'
+updated_date: '2026-12-07T16:37:00Z'
 labels:
   - migration
   - webhooks
   - phase-4
 milestone: m-4
 dependencies:
-  - TASK-37.5
-  - TASK-37.6.1
-  - TASK-36.1.4
+  - TASK-47
 references:
   - decisions/webhooks.md
   - decisions/transport-slack.md
@@ -64,4 +62,6 @@ Change notice: developer notice: management is in the API and Slack is one inter
 2026-12-01 (TASK-37.4.1, human-approved): deleting the legacy create removes the last legacy writer of these records. Run the upgrade job once more, then delete it, its [webhooks] upgrade_* keys and its README procedure here, or in a follow-up once a run reports nothing pending.
 
 2026-12-01 (TASK-37.4.1.1, human-approved): its rerun ends with the mode off (incident-management.md rule 3).
+
+2026-12-07 (TASK-37.6.1 plan v2, human-approved): waits TASK-47 (row 22.13), so a create exists for senders that are not SNS once the legacy create is deleted. Named changes gain: the Slack create issues only signed instances (kind b, user announcement); reveal is rebuilt over WebhookAdmin, audited, for the legacy tier (AC #4's reveal half moved here from 37.6.1); the legacy toggle (which writes state and bumps revision since TASK-37.6.1.1) and its TODO(TASK-37.6.2) readers are deleted; state the revert target (a reverted legacy toggle would write state, which readers prefer). Until this task the unpermissioned legacy toggle can re-enable an instance WebhookAdmin disabled (named risk).
 <!-- SECTION:NOTES:END -->

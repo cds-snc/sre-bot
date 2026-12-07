@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T22:05:00Z'
-updated_date: '2026-12-01T15:21:00Z'
+updated_date: '2026-12-07T16:37:00Z'
 labels:
   - audit
   - observability
@@ -38,6 +38,12 @@ Sources: https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
 - [ ] #2 TASK-122's AuditEvent and TASK-25.7's sink are re-scoped against the catalogue (comments on both)
 - [ ] #3 Every existing emitter (legacy log_to_sentinel callers, response/ and postmortem/ Sentinel adapters) is mapped to a catalogue entry or marked for removal
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07 (TASK-37.6.1 plan v2, human-approved): the record shape is carved out as TASK-191.1 (row 22.6d, no wait on TASK-171); the emitter catalogue (which bot actions are audited, and the Sentinel sink) stays here behind TASK-171.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

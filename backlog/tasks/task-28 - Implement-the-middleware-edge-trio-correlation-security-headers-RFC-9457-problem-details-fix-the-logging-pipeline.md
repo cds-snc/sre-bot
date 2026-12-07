@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-07 19:56
-updated_date: '2026-11-30T16:26:00Z'
+updated_date: '2026-12-07T17:11:00Z'
 labels:
   - infrastructure
   - phase-4
@@ -55,6 +55,10 @@ Steps:
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-09-15: step 1 (correlation middleware and the correlation_id to request_id rename) carved out into TASK-28.3. Step 4 (logging pipeline) is TASK-28.2. Steps 2 (security headers) and 3 (RFC 9457) remain here.
+
+2026-12-07 (TASK-37.6.1 plan v2, human-approved): step 3's contract part is carved out as TASK-28.5 (row 22.6c): problem_for and OperationFailed in contracts/ with one host handler. The app-wide 422 and 500 handlers and the security headers stay here.
+
+2026-12-07 (TASK-28.3 hand-offs): (a) the uncaught-exception 500 handler sets X-Request-ID and the problem body's request_id from structlog's contextvars; TASK-28.3 leaves the binding in place when an exception escapes so that the handler, which Starlette runs in its outermost ServerErrorMiddleware, can read it. (b) Binding request_id at the Slack transport boundary (observability.md: platform transports bind the same key) is not done by TASK-28.3 and stays here.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
