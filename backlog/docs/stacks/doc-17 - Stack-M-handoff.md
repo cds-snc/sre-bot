@@ -3,7 +3,7 @@ id: doc-17
 title: Stack M handoff
 type: guide
 created_date: '2026-11-20T21:03:00Z'
-updated_date: '2026-11-30T20:40:00Z'
+updated_date: '2026-12-07T17:20:00Z'
 ---
 ## Stack
 
@@ -23,27 +23,29 @@ updated_date: '2026-11-30T20:40:00Z'
 | --- | --- | --- | --- | --- | --- |
 | M1 | TASK-145.10.1 verbatim move dissolving features/incident/scheduling/ | `stack-m/task-145.10.1-dissolve-scheduling` | #1884 | merged | merged 2026-11-25 17:26Z as 8696f5c7; TASK-145.10.1 Done (task-file edit rides with M2b's commit) |
 | M2a | TASK-145.10.2 core MeetingScheduler + CalendarAvailability ports, Google Calendar adapters, fakes; integrations/canada_holidays, HolidayCalendar port, adapter, fake | `stack-m/task-145.10.2-meeting-scheduler-port` | #1885 | merged | TASK-145.10.2 stays In Progress on its two human checks (below) |
-| M2b | TASK-145.10.3 postmortem availability model, settings, schedule service, views, EN/FR catalogue, Sentinel sink; core members/account_emails and MeetingRequest label | `stack-m/task-145.10.3-availability-model` | #1888 | in review | only open layer, base main; rebased onto main 9d8d9f32 on 2026-12-01; reads `[incident_core] time_zone`; may merge alone if approved before M3 is submitted (dark-layer exception), else M3 goes above it; TASK-145.10.3 Done ships with it |
-| M3 | TASK-145.10.4 cutover; plugin.py with entry point incident.postmortem; legacy deleted (AC #6); NC1-NC13 in the PR body | `stack-m/task-145.10.4-cutover` | - | planned (outline) | plan in full at pickup; hand-offs in its 2026-11-25 comments (plugin.py calls entrypoints/texts.register_catalogue; preview wiring via dispatch_action; pins :136/:159/:175/:187); TASK-145.10 AC #7 (show displays the meeting link) placed here at planning; human checks before merge (below) |
+| M2b | TASK-145.10.3 postmortem availability model, settings, schedule service, views, EN/FR catalogue, Sentinel sink; core members/account_emails and MeetingRequest label | `stack-m/task-145.10.3-availability-model` | #1888 | merged | merged alone 2026-12-01 20:25Z as a989ff77 (squash of the PR's four commits) under the dark-layer exception, which closed the first Stack M; TASK-145.10.3 Done on main |
+| M3a | TASK-145.10.4.1 dark: EnabledPlugins host value, the schedule handlers (unregistered), dispatch_action previews, the show meeting link | `stack-m/task-145.10.4.1-schedule-handlers` | - | ready | bottom of the new Stack M from main ed9d1256 (gh stack init 2026-12-07); implemented 2026-12-07, gates green (9317 passed); Done ships with its PR; ~514 production lines, rule-1 dark exception in the PR body; merges once M3b is submitted above it |
+| M3b | TASK-145.10.4.2 cutover: plugin.py, entry point incident.postmortem, the nudge reads EnabledPlugins, legacy retro flow and archive_channel_action deleted, NC1-NC14 | `stack-m/task-145.10.4.2-cutover` | - | plan approved | plan: TASK-145.10.4 section 2 (M3b); production-changing; merges alone in a quiet window once M4a is submitted above it; human checks before merge (below) |
 | M4a | TASK-145.10.5 core incident-role check (IC, ops lead, postmortem owner; fallback declared_by); incident-management.md rule | `stack-m/task-145.10.5-...` | - | planned (outline) | dark until M4b |
 | M4b | TASK-145.10.6 meeting lifecycle: claim before booking, scheduled view (Reschedule, Cancel, Close; Recreate when missing), reschedule (events.patch), cancel, follow-up after the end, timeline kinds, audit | `stack-m/task-145.10.6-...` | - | planned (outline) | "missing" wording changed 2026-11-25 (recreated by the next schedule, M2b rule); confirm a clear-reference store operation at pickup; A1 result decides a "same time" option |
 | M5 | TASK-145.11 report draft into postmortem, scribe deleted | - | - | planned (outline) | waits on 145.9 (Stack L rows 18.L10b-L10d), 134 merged; re-plan at pickup |
 
 ## Position
 
-- 2026-12-01, main 9d8d9f32: #1888 is rebased (three commits: the layer, its docstrings, the zone key dropped) and is the only open layer. #1924 (Stack L2) conflicts with it in app/features/incident/README.md (the `core/` and `common/` rows): the second of the two to merge keeps both sides.
-- Uncommitted work: none.
+- 2026-12-07, main ed9d1256: Stack M has no open PR. /workspace is on `stack-m/task-145.10.4.1-schedule-handlers` (gh stack init from main) with M3a implemented in the working tree (uncommitted); tmp/task-145.10.4.1/commit.zsh sets TASK-145.10.4.1 Done, commits M3a with the planning edits (this doc, TASK-145.10.4, .4.1, .4.2, 145.10, 145.13, 147.7, 189) and submits it.
+- Uncommitted work: M3a and the planning edits above.
 - Background agents: none.
 
 ## Next actions
 
-1. **human**: record on TASK-145.10.2 the TASK-86 past-retro-event check and the live create/get/patch/delete on the dev calendar (A1, A2, A4). The agent then closes it.
-2. **human**: request #1888's review. Row 18b.0 (the guard, TASK-145.10.3.1) merged as #1926.
-3. **agent**: plan M3 (TASK-145.10.4) after 18.L11, in full, then stop for approval. It goes above #1888 if that is still open, else it opens a new stack from main.
+1. **human**: record on TASK-145.10.2 the TASK-86 past-retro-event check and the live create/get/patch/delete on the dev calendar (A1, A2, A4), best before M3's plan is approved. The agent then closes TASK-145.10.2.
+2. **human**: run tmp/task-145.10.4.1/commit.zsh (commit, submit M3a), then `gh stack add stack-m/task-145.10.4.2-cutover`.
+3. **agent**: implement M3b (TDD; the pin renames first), gates, ACs; the human commits and submits.
+4. **agent**: plan M4a (TASK-145.10.5) above M3b; M3a merges once M3b is submitted, M3b once M4a is submitted.
 
 ## Open decisions
 
-Ruling 2026-12-01 (human): the task-id guard is split out of #1888 as its own PR from main (row 18b.0); the rest is rebased once #1923 has merged and reviewed at once (row 18b.1); it may merge alone if approved before M3 is submitted, M3 then opens a new stack; M3 is planned right after 18.L11. No other decision open. Rulings: TASK-145.10 comment of 2026-11-20; M2a OQ1-OQ6 approved as revised 2026-11-25 (TASK-145.10.2); M2b plan approved as written 2026-11-25 (TASK-145.10.3 comment), with the human's rulings: every policy, tuning and bound value a typed [incident_postmortem] setting (holiday_lookup_failure proceed|refuse, default proceed); an existing meeting is shown and booking refused (modify = M4b); a meeting deleted outside the bot is recreated by the next schedule (key <incident_id>:postmortem:after:<deleted id>).
+M3 (TASK-145.10.4) plan, 2026-12-07, **approved** (human, as recommended: the split and OQ1 (a)): the split by production impact (2026-11-16 ruling) into M3a TASK-145.10.4.1 (dark: EnabledPlugins host value, the schedule handlers unregistered, dispatch_action, the show link) and M3b TASK-145.10.4.2 (the cutover: plugin.py, entry point, nudge wiring, deletions), 145.10.4 the coordinator; OQ1 the host value EnabledPlugins (recommended) over a common/ contribution point, which waits on the plugins.md :47 vs incident-management.md :56 conflict (proposed owner TASK-147.7). archive_channel_action is deleted in M3b (dead-code rule; TASK-145.13 keeps only the scoped aliases). Ruling 2026-12-01 (human): the task-id guard split out as #1926 (merged); #1888 merged alone (dark-layer exception), so M3 opens a new stack from main; M3 is taken right after 18.L11. Rulings: TASK-145.10 comment of 2026-11-20; M2a OQ1-OQ6 approved as revised 2026-11-25 (TASK-145.10.2); M2b plan approved as written 2026-11-25 (TASK-145.10.3 comment), with the human's rulings: every policy, tuning and bound value a typed [incident_postmortem] setting (holiday_lookup_failure proceed|refuse, default proceed); an existing meeting is shown and booking refused (modify = M4b); a meeting deleted outside the bot is recreated by the next schedule (key <incident_id>:postmortem:after:<deleted id>).
 Pending human checks:
 - Still open after #1885 merged: TASK-86 past-retro-event check; one live create/get/patch/delete on the dev calendar (A1, A2, A4).
 - TASK-183 checklist: the delegated Workspace user owns "SRE - IFS Group Calendar"; people's sharing reduced to "See all event details".
@@ -51,6 +53,6 @@ Pending human checks:
 
 ## Planning queue
 
-- 145.10.4 (M3): outline; plan in full at pickup on M2b's tree. AC #6 deletes the legacy calendar/holiday code and requires the [canada_holidays] tenant at boot; TASK-145.10 AC #7 placed here; PR body lists NC1-NC13; creates plugin.py and the entry point.
+- 145.10.4.2 (M3b): plan approved 2026-12-07 (TASK-145.10.4 section 2); its PR body lists NC1-NC14.
 - 145.10.5 (M4a), 145.10.6 (M4b): outlines; plan in full at pickup.
 - 145.11 (M5): outline; re-plan at pickup after 145.9.4 merges.

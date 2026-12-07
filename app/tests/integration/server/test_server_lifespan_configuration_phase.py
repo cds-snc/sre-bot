@@ -19,6 +19,7 @@ import svcs
 from fastapi import FastAPI
 
 from contracts.configuration import ConfigurationError, HostInfo, installed_configuration_files
+from contracts.plugins.enablement import EnabledPlugins
 from features.notify_key_leak.settings import get_notify_api_key_leak_settings
 from infrastructure.logging.settings import LoggingSettings, get_logging_settings
 from server.configuration import CONFIG_DIR as REAL_CONFIG_DIR
@@ -128,6 +129,21 @@ async def test_lifespan_registers_host_info_in_the_service_registry(_config_dir:
         async with build_lifespan(configuration)(app):
             container = svcs.Container(app.state.svcs_registry)
             assert container.get(HostInfo) is configuration.host_info
+
+
+async def test_lifespan_registers_the_loaded_plugins_as_the_enabled_plugins(_config_dir: Path) -> None:
+    """Features resolve which plugins run from the registry: the value plugin loading returned."""
+    (_config_dir / "ci.toml").write_text("", encoding="utf-8")
+    configuration = load_host_configuration()
+    loaded = EnabledPlugins(names=frozenset({"incident.response"}))
+
+    with ExitStack() as stack:
+        _stub_later_phases(stack)
+        stack.enter_context(patch("server.lifespan.load_plugins", return_value=loaded))
+        app = FastAPI()
+        async with build_lifespan(configuration)(app):
+            container = svcs.Container(app.state.svcs_registry)
+            assert container.get(EnabledPlugins) is loaded
 
 
 async def test_an_installed_entry_point_without_an_enablement_key_fails_boot_naming_it(

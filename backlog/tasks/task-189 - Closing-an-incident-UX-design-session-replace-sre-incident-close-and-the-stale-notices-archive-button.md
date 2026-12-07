@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T13:43:00Z'
-updated_date: '2026-12-01T20:31:00Z'
+updated_date: '2026-12-07T16:36:00Z'
 labels:
   - incident
   - ux
@@ -69,6 +69,14 @@ created: 2026-12-01T20:31:00Z
 ---
 
 2026-12-01 (TASK-145.12.2 program-scope assessment, proposed): AC #3 asks for 90-day usage evidence; the log group keeps 30 days (decisions/observability.md Log destinations, terraform/ecs.tf), so the check can cover 30 days at most. Use the query shape and control query of TASK-145.12.2's plan section 4, and count the plugin's own events (close has been a plugin command since TASK-145.8.5.3).
+
+---
+
+created: 2026-12-07T16:36:00Z
+
+---
+
+2026-12-07 (human, TASK-145.10.4 approval): the stale notice renders incident.postmortem's schedule button only while that plugin is enabled, read from the host value EnabledPlugins (TASK-145.10.4.1/.2). If this design replaces the nudge's buttons once a common/ extension point exists (TASK-147.7 amends plugins.md), the buttons may become contributions of their owning subdomains and the nudge stops reading EnabledPlugins.
 
 ---
 <!-- COMMENTS:END -->

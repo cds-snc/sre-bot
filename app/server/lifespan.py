@@ -13,6 +13,7 @@ from structlog.stdlib import BoundLogger
 from contracts.configuration import HostInfo
 from contracts.content import ContentCatalogue, ContentLoadError
 from contracts.i18n.resources import I18nResourceSpec
+from contracts.plugins.enablement import EnabledPlugins
 from contracts.services import ServiceScopeOpener
 from contracts.slack.registrar import SlackCommandRegistrar
 from infrastructure.content.loader import ContentLoader
@@ -281,7 +282,8 @@ async def _serve(app: FastAPI, registry: svcs.Registry, configuration: HostConfi
     pm = get_plugin_manager()
     reset_plugin_built_slices()
     # Any plugin that fails to load stops startup here, before the app serves.
-    load_plugins(pm, configuration.disabled_plugins, logger.bind(phase="plugin_loading"))
+    enabled_plugins = load_plugins(pm, configuration.disabled_plugins, logger.bind(phase="plugin_loading"))
+    registry.register_value(EnabledPlugins, enabled_plugins)
     # An enabled plugin whose required vendor or capability is not configured stops startup here.
     systems = read_configured_systems()
     resolve_plugin_requirements(pm, logger.bind(phase="plugin_requirements"), systems)

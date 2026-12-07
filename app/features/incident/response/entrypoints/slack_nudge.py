@@ -65,8 +65,16 @@ def run_stale_nudge(scopes: ServiceScopeOpener, *, stale_after_days: int) -> Non
         asyncio.run(nudge_stale_incidents(ports, notice, at=datetime.now(UTC), stale_after=timedelta(days=stale_after_days)))
 
 
-def stale_notice(languages: Sequence[str], *, days: int) -> NudgeNotice:
-    """Render the notice: what is quiet and since when, the question, and the three buttons."""
+def stale_notice(languages: Sequence[str], *, days: int, schedule: bool = True) -> NudgeNotice:
+    """Render the notice: what is quiet and since when, the question, and its buttons.
+
+    The schedule button is incident.postmortem's: ``schedule`` false leaves it out, for a
+    process where that plugin is not enabled (decisions/incident-management.md, common/).
+    """
+    buttons = [_button(languages, "archive", ARCHIVE_ACTION_ID, "archive", style="danger")]
+    if schedule:
+        buttons.append(_button(languages, "schedule", SCHEDULE_POSTMORTEM_ACTION_ID, "schedule_retro", style="primary"))
+    buttons.append(_button(languages, "ignore", IGNORE_ACTION_ID, "ignore"))
     text = MultilingualText.of(languages, lambda language: _t("notice", language, days=str(days)))
     question = MultilingualText.of(languages, lambda language: _t("question", language))
     return NudgeNotice(
@@ -74,14 +82,7 @@ def stale_notice(languages: Sequence[str], *, days: int) -> NudgeNotice:
         blocks=(
             _section(text),
             _section(question),
-            {
-                "type": "actions",
-                "elements": [
-                    _button(languages, "archive", ARCHIVE_ACTION_ID, "archive", style="danger"),
-                    _button(languages, "schedule", SCHEDULE_POSTMORTEM_ACTION_ID, "schedule_retro", style="primary"),
-                    _button(languages, "ignore", IGNORE_ACTION_ID, "ignore"),
-                ],
-            },
+            {"type": "actions", "elements": buttons},
         ),
     )
 

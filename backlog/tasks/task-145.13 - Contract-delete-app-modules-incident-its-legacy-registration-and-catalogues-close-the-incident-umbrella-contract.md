@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-10-09 16:43
-updated_date: '2026-12-01T21:14:00Z'
+updated_date: '2026-12-07T16:36:00Z'
 labels:
   - incident
   - features
@@ -156,6 +156,14 @@ created: 2026-12-01T20:31:00Z
 ---
 
 2026-12-01 (TASK-145.12.2 program-scope assessment, proposed): the 18.L12 rerun reports are recorded here (doc-11 18.L12 already says so), replacing TASK-145.12.2 AC #2. TASK-145.12.2's retired-command pointer for /sre incident list and stale carries TODO(TASK-145.13) and leaves with the dispatcher.
+
+---
+
+created: 2026-12-07T16:36:00Z
+
+---
+
+2026-12-07 (human, TASK-145.10.4 approval): archive_channel_action and its archive_channel registration (incident_helper.py) are deleted by TASK-145.10.4.2 (M3b), not here: once M3b claims schedule_retro, no value reaches them (dead-code rule). This task still deletes the scoped aliases: incident.response.archive_attachment, incident.response.ignore_attachment and M3b's incident.postmortem schedule alias.
 
 ---
 <!-- COMMENTS:END -->

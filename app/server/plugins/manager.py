@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import pluggy
 import structlog
 
+from contracts.plugins.enablement import EnabledPlugins
 from contracts.plugins.hookspecs import FeatureLifecycleSpecs
 from contracts.plugins.namespace import PLUGIN_NAMESPACE
 from contracts.scheduler.registry import BackgroundJobRegistry
@@ -63,7 +64,7 @@ def installed_plugin_names() -> list[str]:
     )
 
 
-def load_plugins(pm: FeaturePluginManager, disabled: Collection[str], logger: BoundLogger) -> None:
+def load_plugins(pm: FeaturePluginManager, disabled: Collection[str], logger: BoundLogger) -> EnabledPlugins:
     """Register every enabled feature plugin declared under the ``PLUGIN_NAMESPACE`` entry-point group.
 
     Each disabled name is blocked before loading, so pluggy skips its entry point
@@ -75,6 +76,9 @@ def load_plugins(pm: FeaturePluginManager, disabled: Collection[str], logger: Bo
         pm: Plugin manager to register the plugins with.
         disabled: Entry-point names the configuration files switch off.
         logger: Structured logger for startup events.
+
+    Returns:
+        The names loaded, which the host publishes as the process's enabled plugins.
 
     Raises:
         RuntimeError: The group declares no entry point, which means the project
@@ -89,6 +93,7 @@ def load_plugins(pm: FeaturePluginManager, disabled: Collection[str], logger: Bo
     load_entry_points(pm, logger)
     plugins = sorted(name for plugin, _ in pm.list_plugin_distinfo() if (name := pm.get_name(plugin)) is not None)
     logger.info("feature_plugins_loaded", plugins=plugins, disabled=sorted(disabled))
+    return EnabledPlugins(names=frozenset(plugins))
 
 
 def resolve_plugin_requirements(pm: FeaturePluginManager, logger: BoundLogger, systems: ConfiguredSystems) -> None:

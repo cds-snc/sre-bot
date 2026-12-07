@@ -77,6 +77,19 @@ def test_a_disabled_entry_point_is_never_imported_or_registered(
     logger.info.assert_called_once_with("feature_plugins_loaded", plugins=["demo.sub"], disabled=["demo.off"])
 
 
+def test_load_plugins_returns_the_loaded_names_as_the_enabled_plugins(
+    pm: pluggy.PluginManager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _install(monkeypatch, tmp_path, {"demo.sub": FAKE_MODULE, "demo.off": POISONED_MODULE})
+
+    enabled = load_plugins(pm, ["demo.off"], MagicMock())
+
+    assert enabled.names == frozenset({"demo.sub"})
+    assert enabled.is_enabled("demo.sub")
+    assert not enabled.is_enabled("demo.off")
+    assert not enabled.is_enabled("demo.missing")
+
+
 def test_every_entry_point_disabled_still_boots_with_no_plugin(
     pm: pluggy.PluginManager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
