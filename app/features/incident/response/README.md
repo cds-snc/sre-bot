@@ -148,7 +148,8 @@ answers its ignore button.
 - One incident's failure is logged and does not stop the run. A failed listing raises to the
   scheduler's error boundary.
 - The notice is posted in the conversation's shared languages with three buttons: archive and ignore
-  are this plugin's, schedule is `incident.postmortem.schedule` (`common/vocabulary.py`).
+  are this plugin's, schedule is `incident.postmortem.schedule` (`common/vocabulary.py`), shown only
+  while `incident.postmortem` is enabled (the host's `EnabledPlugins`).
 - Ignore replaces the notice with who ignored it, in the instance languages. It delays nothing; the
   next run nudges again while nobody posts. Attachment notices already posted reach it through the
   `archive_channel` alias scoped to `ignore`.

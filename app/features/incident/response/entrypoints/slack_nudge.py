@@ -3,7 +3,8 @@
 The notice is posted in the conversation's shared languages, in order
 (decisions/languages.md). Each button carries the action id of the plugin that answers it
 (decisions/transport-slack.md): archive (``slack_archive.py``) and ignore are this
-plugin's, schedule is ``incident.postmortem``'s. Ignore also answers the attachment
+plugin's, schedule is ``incident.postmortem``'s, shown only while that plugin is loaded
+(the host's ``EnabledPlugins``, decisions/plugins.md). Ignore also answers the attachment
 notices already posted, through the ``archive_channel`` alias scoped to its value: it
 replaces the notice with who ignored it, in the instance languages since a button press
 names no locale, and delays nothing.
@@ -18,12 +19,13 @@ import structlog
 
 from contracts.coordination import ConditionalWriteStore
 from contracts.languages import LanguagePolicy, MultilingualText
+from contracts.plugins.enablement import EnabledPlugins
 from contracts.records import RecordStore
 from contracts.services import ServiceScopeOpener
 from contracts.slack.registrar import SlackCommandRegistrar
 from contracts.slack.reply import SlackReplySender
 from contracts.workplace import ConfiguredSystems
-from features.incident.common.vocabulary import SCHEDULE_POSTMORTEM_ACTION_ID
+from features.incident.common.vocabulary import POSTMORTEM_PLUGIN, SCHEDULE_POSTMORTEM_ACTION_ID
 from features.incident.core.api import ConversationReference
 from features.incident.core.api import translate as t
 from features.incident.response import providers
@@ -52,15 +54,16 @@ def register_stale_notice(registrar: SlackCommandRegistrar, scopes: ServiceScope
 
 
 def run_stale_nudge(scopes: ServiceScopeOpener, *, stale_after_days: int) -> None:
-    """Run the nudge once, in one service scope and one event loop."""
+    """Run the nudge once, in one service scope and one event loop; the schedule button shows while incident.postmortem is loaded."""
     with scopes.create_scope() as services:
         policy = services.get(LanguagePolicy)
+        schedule = services.get(EnabledPlugins).is_enabled(POSTMORTEM_PLUGIN)
         ports = providers.nudge_ports(
             services.get(RecordStore), services.get(ConditionalWriteStore), services.get(ConfiguredSystems)
         )
 
         def notice(conversation: ConversationReference) -> NudgeNotice:
-            return stale_notice(shared_languages(policy, conversation), days=stale_after_days)
+            return stale_notice(shared_languages(policy, conversation), days=stale_after_days, schedule=schedule)
 
         asyncio.run(nudge_stale_incidents(ports, notice, at=datetime.now(UTC), stale_after=timedelta(days=stale_after_days)))
 

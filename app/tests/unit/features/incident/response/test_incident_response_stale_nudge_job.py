@@ -2,14 +2,16 @@
 
 The hookimpl is called with a recording registry over a fake scope opener; the settings
 come from the installed ci files with environment overrides. The run goes through the
-in-memory records and conversation, so the notice posted is what the job would post.
+in-memory records and conversation, so the notice posted is what the job would post. The
+scope's EnabledPlugins lists the loaded plugins, so a run shows the schedule button only
+while incident.postmortem, which answers it, is loaded.
 """
 
 import asyncio
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -70,8 +72,8 @@ def _fresh_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     get_incident_response_settings.cache_clear()
 
 
-def _register(records: InMemoryRecordStore | None = None) -> _Daily:
-    registry = _Registry(incident_scopes(records))
+def _register(records: InMemoryRecordStore | None = None, *, plugins: tuple[str, ...] | None = None) -> _Daily:
+    registry = _Registry(incident_scopes(records, plugins=plugins))
     plugin.register_background_jobs(registry)
     [job] = registry.daily
     return job
@@ -91,6 +93,59 @@ def test_the_schedule_and_lease_are_configuration(monkeypatch: pytest.MonkeyPatc
     job = _register()
 
     assert (job.schedule, job.lease_ttl) == ("09:30", timedelta(seconds=600))
+
+
+class _Quiet:
+    async def people_posted_since(self, conversation: ConversationReference, since: datetime) -> OperationResult[bool]:
+        return OperationResult.success(False)
+
+
+def _stale_incident(monkeypatch: pytest.MonkeyPatch) -> tuple[InMemoryRecordStore, InMemoryIncidentConversation]:
+    """One open incident declared five days ago on a quiet channel, with the nudge's providers faked."""
+    monkeypatch.setenv("INCIDENT_RESPONSE__STALE_AFTER_DAYS", "3")
+    declared = datetime.now(UTC) - timedelta(days=5)
+    records = InMemoryRecordStore()
+    seed_legacy_incident(
+        records,
+        CHANNEL_ID,
+        incident_id="inc-1",
+        created_at=str(declared.timestamp()),
+        open_bucket="OPEN",
+        opened_at=declared.isoformat(),
+    )
+    conversations = InMemoryIncidentConversation(tenant=SLACK_TENANT, open_ids=[CHANNEL_ID])
+
+    class _Events:
+        async def send(self, event: str, message: Any) -> None:
+            return None
+
+    monkeypatch.setattr(providers, "incident_conversation", lambda: conversations)
+    monkeypatch.setattr(providers, "incident_transcript_reader", _Quiet)
+    monkeypatch.setattr(providers, "response_event_sink", _Events)
+    return records, conversations
+
+
+@pytest.mark.parametrize(
+    ("plugins", "buttons"),
+    [
+        pytest.param(
+            ("incident.response", "incident.postmortem"),
+            ["incident.response.archive", "incident.postmortem.schedule", "incident.response.ignore"],
+            id="postmortem-loaded",
+        ),
+        pytest.param(("incident.response",), ["incident.response.archive", "incident.response.ignore"], id="postmortem-off"),
+    ],
+)
+def test_a_run_shows_the_schedule_button_only_while_incident_postmortem_is_loaded(
+    monkeypatch: pytest.MonkeyPatch, plugins: tuple[str, ...], buttons: list[str]
+) -> None:
+    records, conversations = _stale_incident(monkeypatch)
+
+    _register(records, plugins=plugins).job()
+
+    [blocks] = conversations.blocks_in(slack_conversation(CHANNEL_ID))
+    [actions] = [block for block in blocks if block["type"] == "actions"]
+    assert [button["action_id"] for button in cast(list[dict[str, Any]], actions["elements"])] == buttons
 
 
 def test_a_run_posts_the_notice_with_the_configured_days(monkeypatch: pytest.MonkeyPatch) -> None:

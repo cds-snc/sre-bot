@@ -4,8 +4,8 @@ For each environment the real base file and environment file are installed, the
 plugin switches they set are read (the pytest-env pins, the scheduler pin and every
 environment name the settings declare are removed first, and the working directory
 holds no ``.env``), the feature slices the configuration phase builds before plugin
-boot are built (the [incident_core] and [incident_response] slices; a feature
-requirement resolves only against a built slice), the enabled plugins are loaded on a fresh plugin manager with
+boot are built (the [incident_core], [incident_response], [incident_postmortem] and
+[canada_holidays] slices; a feature requirement resolves only against a built slice), the enabled plugins are loaded on a fresh plugin manager with
 the disabled names blocked, and only ``register_requirements`` is fired. Each declaration
 must resolve against the configured-systems read and the validated slices. Secrets get
 placeholder values only here, and only for the environment-only names the environment
@@ -35,7 +35,9 @@ from contracts.plugins.requirements import Requirement
 from contracts.workplace import WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.api import resolve_new_incident_system
+from features.incident.postmortem.settings import get_incident_postmortem_settings
 from features.incident.response.settings import get_incident_response_settings
+from integrations.canada_holidays.settings import get_canada_holidays_settings
 from integrations.google_workspace.settings import get_google_workspace_settings
 from integrations.openai.settings import get_openai_settings
 from integrations.opsgenie.settings import get_opsgenie_settings
@@ -58,10 +60,18 @@ SETTINGS_GETTERS = (
     get_opsgenie_settings,
     get_incident_core_settings,
     get_incident_response_settings,
+    get_incident_postmortem_settings,
+    get_canada_holidays_settings,
     get_ai_writing_settings,
 )
-# The feature slices server/configuration/host_configuration.py builds before plugin boot.
-FEATURE_SLICE_GETTERS = (get_incident_core_settings, get_incident_response_settings, get_ai_writing_settings)
+# The slices server/configuration/host_configuration.py builds before plugin boot that a feature requirement reads.
+FEATURE_SLICE_GETTERS = (
+    get_incident_core_settings,
+    get_incident_response_settings,
+    get_incident_postmortem_settings,
+    get_canada_holidays_settings,
+    get_ai_writing_settings,
+)
 PLUGIN_AREAS = ("INCIDENT_RESPONSE", "CLOUD_OPERATIONS", "PLATFORM_ACCESS", "WORKPLACE_UTILITIES")
 
 
@@ -199,6 +209,18 @@ def test_production_fails_when_the_handbook_id_is_not_in_the_parameter_store(
     problems = _problems("production", supplied, entries, monkeypatch, tmp_path)
 
     assert "incident.response requires incident_response.handbook_id, which does not resolve" in problems
+
+
+def test_production_fails_when_the_retro_calendar_id_is_not_in_the_parameter_store(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """incident.postmortem requires its [incident_postmortem] calendar id, read through the built slice."""
+    entries, _ = collect()
+    supplied = ({entry.name for entry in entries} & terraform_parameters()) - {"INCIDENT_POSTMORTEM__CALENDAR_ID"}
+
+    problems = _problems("production", supplied, entries, monkeypatch, tmp_path)
+
+    assert "incident.postmortem requires incident_postmortem.calendar_id, which does not resolve" in problems
 
 
 @pytest.mark.parametrize(

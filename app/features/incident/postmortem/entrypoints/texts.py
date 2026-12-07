@@ -5,8 +5,7 @@ languages it is built with: the conversation's shared languages, since the meeti
 and the channel notice are shared (decisions/languages.md). ``when_text`` renders a
 meeting time in one language from the catalogue's weekday and month names and the
 date's own zone abbreviation, in-house while no formatting library is chosen
-(decisions/i18n.md). ``register_catalogue`` registers the catalogue; it is a plain
-function, not a hookimpl, because no entry point names the package yet.
+(decisions/i18n.md). ``register_catalogue`` registers the catalogue for plugin.py.
 """
 
 from collections.abc import Sequence
@@ -24,10 +23,7 @@ LOCALES_DIR = Path(__file__).parent.parent / "locales"
 
 
 def register_catalogue(registry: I18nResourceRegistrar) -> None:
-    """Register the ``incident_postmortem`` catalogue in ``locales``.
-
-    TODO(TASK-145.10.4): call it from plugin.py's ``register_i18n_resources``.
-    """
+    """Register the ``incident_postmortem`` catalogue in ``locales``."""
     registry.register(
         I18nResourceSpec(
             owner="features.incident.postmortem", path=str(LOCALES_DIR), required=False, format="yaml", domain=DOMAIN

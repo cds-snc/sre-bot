@@ -1,261 +1,340 @@
-"""Pinning tests for the retro scheduling modal opened by ``/sre incident schedule``.
+"""Pinning tests for the retro scheduling view opened by ``/sre incident schedule``.
 
-The modal's submission (``view_save_event``), its attendee picker (``user_select_action``)
-and the success view's link button (``confirm_click``) are modal-internal, so each test
-opens the modal with the durable ``/sre incident schedule`` command and reads every id it
-sends back from the opened view. The external edges are faked: the Slack Web API (channel
-info and members, user profiles, the report bookmark), the Google Calendar free/busy and
-event services, and the public holidays API (no holidays). Assertions are on the modal
-views, the channel message, the calendar event and its attendees; the slot itself depends
-on today's date, so it is asserted by its rules (a weekday, 30 minutes, after the chosen
-delay), never by a frozen clock.
+Each test opens the view with the durable ``/sre incident schedule`` command, sent through
+``slack_bolt.App.dispatch``, and reads every id it sends back from the opened view; the
+provider routes the command to the rebuilt ``incident.postmortem`` plugin. These pins were
+first run against the legacy ``schedule_retro`` modal on its own edges and then rewired to
+the target's fakes (decisions/migration.md step 4): the plugin's scope opener resolves an
+in-memory record store holding the channel's legacy incident; the postmortem providers
+return the core in-memory conversation (Alice, Bob and the bot as members, each person with
+an email), the attendee directory over it and the in-memory holiday calendar (no
+holidays); the meeting scheduler and calendar availability are the real Google Calendar
+adapters on a test calendar id, reached through the faked Google client factory; Sentinel
+stays faked at the client's ``send_event``. The slot depends on today's date, so it is
+asserted by its rules (a weekday, 30 minutes, after the chosen delay), never by a frozen
+clock.
+
+Named changes, each cited where a pin was edited: the view is the availability model's,
+with two user pickers prefilled from the record and a preview of who cannot be counted on
+(NC9, NC12, kind b); not-an-incident is decided by the record and answered privately in the
+invoker's language (NC2, kind b); the meeting is titled from the record in the instance
+languages (NC4, kind b); the meeting reference is stored on an end-state record (NC3, kind
+b; a legacy record not upgraded yet keeps none and the booking stands); one
+Sentinel event per booked meeting (NC5, kind b); the modal-internal ids retire, so the
+outcome view shows the meeting link instead of a ``confirm_click`` button (NC14, kind b); a
+refused booking shows a failure view (NC1, kind a). The ended behaviours were pinned in
+``test_legacy_only_*`` tests, deleted with them; the new flow is tested under
+tests/unit/features/incident/postmortem/.
 """
 
+import asyncio
+from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-import requests
 
-from features.incident.postmortem.settings import get_incident_postmortem_settings
+from contracts.workplace import WorkplaceSystem
+from features.incident.core.adapters.in_memory import InMemoryIncidentConversation, SeededAccount
+from features.incident.core.api import build_meeting_scheduler
+from features.incident.postmortem import plugin, providers
+from features.incident.postmortem.adapters.attendees import ConversationAttendeeDirectory
+from features.incident.postmortem.adapters.in_memory import InMemoryHolidayCalendar
+from infrastructure.records.in_memory import InMemoryRecordStore
+from tests.factories.i18n import load_plugin_catalogues, reset_translation_service
+from tests.factories.incident import (
+    GOOGLE_TENANT,
+    SLACK_TENANT,
+    incident_scopes,
+    record_incident_store,
+    seed_legacy_incident,
+    slack_conversation,
+)
 
 from .conftest import (
     CHANNEL_ID,
     EVENT_LINK,
-    INCIDENT_CHANNEL_NAME,
     REPORT_DOCUMENT_ID,
     REPORT_URL,
     TRIGGER_ID,
     USER_ID,
     VIEW_ID,
     IncidentSurface,
+    attach_rebuilt_listeners_first,
     google_http_error,
     last_view,
-    submission_payload,
-    view_button,
-    view_elements,
     view_text,
 )
 
 pytestmark = pytest.mark.integration
 
-PEOPLE: dict[str, dict[str, Any]] = {
-    USER_ID: {"id": USER_ID, "real_name": "Ivy Invoker", "locale": "en-US", "profile": {"email": "ivy@cds-snc.ca"}},
-    "U0ALICE": {"id": "U0ALICE", "real_name": "Alice Martin", "profile": {"email": "alice@cds-snc.ca"}},
-    "U0BOB": {"id": "U0BOB", "real_name": "Bob Tremblay", "profile": {"email": "bob@cds-snc.ca"}},
-    "U0SRE": {"id": "U0SRE", "real_name": "SRE", "profile": {"email": "sre-bot@cds-snc.ca"}},
+TENANTS = {WorkplaceSystem.SLACK: SLACK_TENANT, WorkplaceSystem.GOOGLE: GOOGLE_TENANT}
+INCIDENT_ID = "inc-legacy"
+OTHER_CHANNEL_ID = "C0GENERAL"
+RETRO_CALENDAR_ID = "retro@group.calendar.google.com"
+ALICE, BOB, BOT = "U0ALICE", "U0BOB", "U0SRE"
+PEOPLE = {
+    USER_ID: SeededAccount("ivy@cds-snc.ca"),
+    ALICE: SeededAccount("alice@cds-snc.ca"),
+    BOB: SeededAccount("bob@cds-snc.ca"),
+    BOT: SeededAccount("sre-bot@cds-snc.ca", human=False),
 }
-LOADING_VIEW = {"id": "V0LOADING", "hash": "hash-loading"}
 
 
-class NoHolidays:
-    """The public holidays API's answer for a year without federal holidays."""
+@dataclass
+class RetroSurface:
+    """The incident surface with the postmortem plugin registered, read back in domain terms."""
 
-    def raise_for_status(self) -> None:
-        return None
+    surface: IncidentSurface
+    records: InMemoryRecordStore
+    conversations: InMemoryIncidentConversation
 
-    def json(self) -> dict[str, Any]:
-        return {"holidays": []}
+    @property
+    def slack(self) -> Any:
+        return self.surface.slack
+
+    @property
+    def calendar(self) -> Any:
+        return self.surface.google.calendar
+
+    def channel_posts(self) -> list[str]:
+        return list(self.conversations.posts_in(slack_conversation(CHANNEL_ID)))
+
+    def stored_meeting_url(self) -> str | None:
+        """The meeting link on the incident's record, as ``/sre incident show`` reads it."""
+        found = asyncio.run(record_incident_store(self.records, tenants=TENANTS).get(INCIDENT_ID))
+        assert found.data is not None
+        meeting = found.data.postmortem_meeting
+        return meeting.url if meeting is not None else None
 
 
 @pytest.fixture
-def surface(incident_surface: IncidentSurface, monkeypatch: pytest.MonkeyPatch) -> IncidentSurface:
-    """An incident channel with Alice, Bob and the bot as members; every calendar is free."""
-    client = incident_surface.slack.client
-    client.replies["conversations_info"] = {
-        "ok": True,
-        "channel": {"id": CHANNEL_ID, "name": INCIDENT_CHANNEL_NAME, "is_member": True},
-    }
-    client.replies["bookmarks_list"] = {"ok": True, "bookmarks": [{"title": "Incident report", "link": REPORT_URL}]}
-    client.replies["conversations_members"] = {"ok": True, "members": ["U0ALICE", "U0BOB", "U0SRE"]}
-    client.replies["users_info"] = lambda **request: {"ok": True, "user": PEOPLE[request["user"]]}
-    client.replies["users_lookupByEmail"] = lambda **request: {
-        "ok": True,
-        "user": next(person for person in PEOPLE.values() if person["profile"]["email"] == request["email"]),
-    }
-    monkeypatch.setattr(requests, "get", lambda url, **kwargs: NoHolidays())
-    return incident_surface
+def surface(incident_surface: IncidentSurface, monkeypatch: pytest.MonkeyPatch) -> Iterator[RetroSurface]:
+    """The channel's legacy incident on the record store; Alice, Bob and the bot are members; every calendar is free."""
+    records = InMemoryRecordStore()
+    seed_legacy_incident(records, CHANNEL_ID, incident_id=INCIDENT_ID, report_url=REPORT_URL)
+    conversations = InMemoryIncidentConversation(
+        tenant=SLACK_TENANT,
+        open_ids=(CHANNEL_ID, OTHER_CHANNEL_ID),
+        members={CHANNEL_ID: (ALICE, BOB, BOT)},
+        people=PEOPLE,
+    )
+    monkeypatch.setattr(providers, "incident_conversation", lambda: conversations)
+    monkeypatch.setattr(providers, "attendee_directory", lambda: ConversationAttendeeDirectory(conversations))
+    monkeypatch.setattr(providers, "holiday_calendar", InMemoryHolidayCalendar)
+    monkeypatch.setattr(providers, "meeting_scheduler", lambda: build_meeting_scheduler(RETRO_CALENDAR_ID))
+
+    incident_surface.provider.set_scope_opener(incident_scopes(records, tenants=TENANTS))
+    plugin.register_slack_commands(registrar=incident_surface.provider)
+    attach_rebuilt_listeners_first(incident_surface)
+    load_plugin_catalogues(plugin.register_i18n_resources)
+    yield RetroSurface(incident_surface, records, conversations)
+    reset_translation_service()
 
 
-def open_retro_modal(surface: IncidentSurface, text: str = "incident schedule retro") -> dict[str, Any]:
-    """Run ``/sre <text>`` in the incident channel and return the modal it opened."""
-    surface.sre(text)
-    surface.slack.client.replies["views_open"] = {"ok": True, "view": LOADING_VIEW}
+def open_retro_view(surface: RetroSurface, text: str = "incident schedule retro") -> dict[str, Any]:
+    """Run ``/sre <text>`` in the incident channel and return the view it opened."""
+    surface.surface.sre(text)
     return last_view(surface.slack.client)
 
 
-def attendee_picker(view: dict[str, Any]) -> dict[str, Any]:
-    """The modal's multi-select of channel members."""
-    return next(element for element in view_elements(view) if element["type"] == "multi_static_select")
+def picker(view: dict[str, Any], label: str) -> dict[str, Any]:
+    """The input block whose label starts with ``label`` (Must attend or Invite)."""
+    return next(block for block in view["blocks"] if block.get("type") == "input" and block["label"]["text"].startswith(label))
 
 
-def picker_block_id(view: dict[str, Any]) -> str:
-    picker = attendee_picker(view)
-    return next(block["block_id"] for block in view["blocks"] if block.get("accessory") is picker)
+def days_input(view: dict[str, Any]) -> dict[str, Any]:
+    return next(block for block in view["blocks"] if block.get("type") == "input" and block["element"]["type"] == "number_input")
 
 
-def options_for(view: dict[str, Any], *names: str) -> list[dict[str, Any]]:
-    return [option for option in attendee_picker(view)["options"] if option["text"]["text"] in names]
+def view_state(view: dict[str, Any], required: list[str], optional: list[str], days: str) -> dict[str, Any]:
+    """The state Slack sends with the view: both pickers and the number of days."""
+    must, invite, start = picker(view, "Must attend"), picker(view, "Invite"), days_input(view)
+    return {
+        "values": {
+            must["block_id"]: {must["element"]["action_id"]: {"type": "multi_users_select", "selected_users": required}},
+            invite["block_id"]: {invite["element"]["action_id"]: {"type": "multi_users_select", "selected_users": optional}},
+            start["block_id"]: {start["element"]["action_id"]: {"type": "number_input", "value": days}},
+        }
+    }
 
 
-def select_attendees(surface: IncidentSurface, view: dict[str, Any], *names: str) -> Any:
-    """Change the attendee selection in the open modal, as Slack sends the block action."""
-    picker = attendee_picker(view)
+def select_attendees(surface: RetroSurface, view: dict[str, Any], required: list[str], optional: list[str]) -> Any:
+    """Change the Invite picker in the open view, as Slack sends the dispatched block action."""
+    invite = picker(view, "Invite")["element"]
     return surface.slack.interaction(
         {
             "type": "block_actions",
+            "user": {"id": USER_ID},
             "trigger_id": "trigger-select",
-            "actions": [
-                {"type": picker["type"], "action_id": picker["action_id"], "selected_options": options_for(view, *names)}
-            ],
+            "actions": [{"type": invite["type"], "action_id": invite["action_id"], "selected_users": optional}],
+            "view": {
+                "id": VIEW_ID,
+                "hash": "hash-1",
+                "type": "modal",
+                "callback_id": view["callback_id"],
+                "private_metadata": view["private_metadata"],
+                "blocks": view["blocks"],
+                "state": view_state(view, required, optional, days_input(view)["element"]["initial_value"]),
+            },
+        }
+    )
+
+
+def submit(surface: RetroSurface, view: dict[str, Any], days: str, required: list[str], optional: list[str]) -> Any:
+    """Submit the view with a delay in days and the attendees picked."""
+    return surface.slack.interaction(
+        {
+            "type": "view_submission",
+            "user": {"id": USER_ID},
+            "trigger_id": "trigger-submit",
             "view": {
                 "id": VIEW_ID,
                 "type": "modal",
                 "callback_id": view["callback_id"],
                 "private_metadata": view["private_metadata"],
                 "blocks": view["blocks"],
+                "state": view_state(view, required, optional, days),
             },
         }
     )
 
 
-def submit(surface: IncidentSurface, view: dict[str, Any], days: str, *names: str) -> Any:
-    """Submit the modal with a delay in days and the named attendees selected."""
-    payload = submission_payload(view, {"number_of_days": days})
-    picker = attendee_picker(view)
-    payload["view"]["state"]["values"][picker_block_id(view)] = {
-        picker["action_id"]: {"type": picker["type"], "selected_options": options_for(view, *names)}
-    }
-    return surface.slack.interaction(payload)
-
-
-def view_updates(surface: IncidentSurface) -> list[dict[str, Any]]:
+def view_updates(surface: RetroSurface) -> list[dict[str, Any]]:
     return surface.slack.client.calls_to("views_update")
 
 
+def context_text(view: dict[str, Any]) -> str:
+    """The context lines of a view (the preview's warnings, the outcome's notes)."""
+    return "\n".join(
+        element["text"] for block in view["blocks"] if block.get("type") == "context" for element in block["elements"]
+    )
+
+
 @pytest.mark.parametrize("text", ["incident schedule retro", "incident schedule"])
-def test_schedule_command_opens_the_retro_modal_listing_the_channel_members(surface: IncidentSurface, text: str) -> None:
-    """``/sre incident schedule`` (retro is the default) opens the modal with every member but the bot to pick from."""
-    view = open_retro_modal(surface, text)
+def test_schedule_command_opens_the_retro_view_with_the_channel_members_to_invite(surface: RetroSurface, text: str) -> None:
+    """``/sre incident schedule`` (retro is the default) opens the view with every member but the bot to pick from."""
+    view = open_retro_view(surface, text)
 
     assert surface.slack.client.calls_to("views_open")[0]["trigger_id"] == TRIGGER_ID
-    assert view["title"]["text"] == "SRE - Schedule Retro 🗓️"
-    assert [option["text"]["text"] for option in attendee_picker(view)["options"]] == ["Alice Martin", "Bob Tremblay"]
+    # NC4 (kind b, decisions/languages.md): the title is the catalogue's, in the invoker's language.
+    assert view["title"]["text"] == "Schedule retro 🗓️"
+    # NC9 and NC12 (kind b): two user pickers prefilled from the record (no role holder on this
+    # legacy incident, so the invoker must attend) and the channel's human members invited.
+    assert picker(view, "Must attend")["element"]["initial_users"] == [USER_ID]
+    assert picker(view, "Invite")["element"]["initial_users"] == [ALICE, BOB]
 
 
-def test_schedule_command_outside_an_incident_channel_says_so_and_opens_nothing(surface: IncidentSurface) -> None:
-    """In a channel not named incident-*, the channel gets a notice and no modal opens."""
-    surface.slack.client.replies["conversations_info"] = {"ok": True, "channel": {"id": CHANNEL_ID, "name": "general"}}
-
-    surface.sre("incident schedule retro", channel_name="general")
+def test_schedule_command_outside_an_incident_channel_says_so_and_opens_nothing(surface: RetroSurface) -> None:
+    """In a channel with no incident, the invoker is told privately and no view opens."""
+    surface.slack.command("sre", "incident schedule retro", channel_id=OTHER_CHANNEL_ID, channel_name="general")
 
     assert surface.slack.client.calls_to("views_open") == []
-    assert surface.slack.client.calls_to("chat_postMessage")[-1] == {
-        "channel": CHANNEL_ID,
-        "text": "This channel is not an incident channel. Please use this command in an incident channel.",
-    }
+    # NC2 (kind b, decisions/incident-management.md command check): the record decides, and the
+    # answer is private and in the invoker's language instead of a channel post.
+    assert surface.slack.client.calls_to("chat_postMessage") == []
+    assert [message["text"] for message in surface.slack.responses] == [
+        "This channel is not an incident channel, so it has no retro to schedule."
+    ]
 
 
-def test_selecting_an_attendee_with_a_fully_booked_calendar_warns_in_the_modal(surface: IncidentSurface) -> None:
-    """Picking attendees checks their calendars; one busy over the whole range is named in a warning."""
-    view = open_retro_modal(surface)
-    surface.google.calendar.fully_busy = {"bob@cds-snc.ca"}
+def test_inviting_someone_with_a_fully_booked_calendar_warns_in_the_view(surface: RetroSurface) -> None:
+    """Picking attendees checks their calendars; one busy over the whole search is named in a warning."""
+    view = open_retro_view(surface)
+    surface.calendar.fully_busy = {"bob@cds-snc.ca"}
 
-    response = select_attendees(surface, view, "Alice Martin", "Bob Tremblay")
+    response = select_attendees(surface, view, [USER_ID], [ALICE, BOB])
 
     assert response.status == 200
     update = view_updates(surface)[-1]
     assert update["view_id"] == VIEW_ID
-    assert "calendar availability issues" in view_text(update["view"])
-    assert "<@U0BOB>" in view_text(update["view"])
-    assert "<@U0ALICE>" not in view_text(update["view"])
-    assert [item["id"] for item in surface.google.calendar.queries[-1]["items"]] == ["alice@cds-snc.ca", "bob@cds-snc.ca"]
+    # NC9 (kind b): the preview names who is busy for the whole search.
+    assert "Busy for the whole search" in context_text(update["view"])
+    assert f"<@{BOB}>" in context_text(update["view"])
+    assert f"<@{ALICE}>" not in context_text(update["view"])
+    assert sorted(item["id"] for item in surface.calendar.queries[-1]["items"]) == [
+        "alice@cds-snc.ca",
+        "bob@cds-snc.ca",
+        "ivy@cds-snc.ca",
+    ]
 
 
-def test_clearing_the_attendees_redraws_the_modal_without_a_warning(surface: IncidentSurface) -> None:
-    """An empty selection redraws the same options with no calendar lookup."""
-    view = open_retro_modal(surface)
+def test_clearing_the_attendees_redraws_the_view_without_a_warning(surface: RetroSurface) -> None:
+    """An empty selection redraws the view with no calendar lookup."""
+    view = open_retro_view(surface)
 
-    select_attendees(surface, view)
+    select_attendees(surface, view, [], [])
 
     update = view_updates(surface)[-1]
-    assert "calendar availability issues" not in view_text(update["view"])
-    assert attendee_picker(update["view"])["options"] == attendee_picker(view)["options"]
-    assert surface.google.calendar.queries == []
+    assert "Busy" not in context_text(update["view"])
+    # NC9 (kind b): the redrawn view keeps what the person entered: nobody picked.
+    assert "initial_users" not in picker(update["view"], "Invite")["element"]
+    assert surface.calendar.queries == []
 
 
-def test_submitting_books_one_retro_event_with_the_selected_attendees(surface: IncidentSurface) -> None:
+def test_submitting_books_one_retro_event_with_the_selected_attendees(surface: RetroSurface) -> None:
     """Submitting books the first free 30-minute weekday slot after the delay and announces it in the channel."""
-    view = open_retro_modal(surface)
+    view = open_retro_view(surface)
     earliest = datetime.now(UTC).date() + timedelta(days=3)
 
-    response = submit(surface, view, "3", "Alice Martin", "Bob Tremblay")
+    response = submit(surface, view, "3", [ALICE], [BOB])
 
     assert response.status == 200
-    [event] = surface.google.calendar.events
+    [event] = surface.calendar.events
     body = event["body"]
-    assert event["calendarId"] == get_incident_postmortem_settings().calendar_id
-    assert body["summary"] == f"Retro {INCIDENT_CHANNEL_NAME}"
+    assert event["calendarId"] == RETRO_CALENDAR_ID
+    # NC4 (kind b, decisions/languages.md): the summary is the record's title with the label in
+    # the instance languages (was "Retro <channel name>").
+    assert body["summary"] == f"Retro / Rétro — Incident {INCIDENT_ID}"
     assert [attendee["email"] for attendee in body["attendees"]] == ["alice@cds-snc.ca", "bob@cds-snc.ca"]
-    assert body["attachments"][0]["fileUrl"] == f"https://docs.google.com/document/d/{REPORT_DOCUMENT_ID}"
+    # The incident's report document is attached, identified by its document id.
+    assert f"/document/d/{REPORT_DOCUMENT_ID}" in body["attachments"][0]["fileUrl"]
     start = datetime.fromisoformat(body["start"]["dateTime"])
     end = datetime.fromisoformat(body["end"]["dateTime"])
     assert end - start == timedelta(minutes=30)
     assert start.weekday() < 5
     assert start.astimezone(UTC).date() >= earliest
-    announcement = surface.slack.client.calls_to("chat_postMessage")[-1]
-    assert announcement["channel"] == CHANNEL_ID
-    assert announcement["text"].startswith("Retro has been scheduled for ")
-    loading, done = surface.slack.client.calls_to("views_open")[-1], view_updates(surface)[-1]
-    assert "Scheduling the retro" in view_text(loading["view"])
-    assert (done["view_id"], done["hash"]) == (LOADING_VIEW["id"], LOADING_VIEW["hash"])
-    assert view_button(done["view"], value="view_event")["url"] == EVENT_LINK
+    # NC4 (kind b): the channel notice is in the instance languages and carries the link.
+    [announcement] = surface.channel_posts()
+    assert announcement.startswith("The retro is scheduled for ")
+    assert EVENT_LINK in announcement
+    # NC14 (kind b): the outcome view shows the meeting link, no confirm_click button.
+    done = view_updates(surface)[-1]
+    assert done["view_id"] == VIEW_ID
+    assert "The retro is booked for " in view_text(done["view"])
+    assert EVENT_LINK in view_text(done["view"])
+    # NC3 (kind b): the reference is stored on an end-state record only; this legacy record is
+    # not upgraded yet, so the booking stands without it and the next schedule retries the write.
+    assert surface.stored_meeting_url() is None
+    # NC5 (kind b): one minimal Sentinel event per booked meeting.
+    assert [sent["event"] for sent in surface.slack.sentinel_events] == ["incident_retro_scheduled"]
 
 
-def test_legacy_only_confirm_click_on_the_event_link_is_acknowledged_without_any_call(surface: IncidentSurface) -> None:
-    """Opening the booked event from the success view only acknowledges the click."""
-    submit(surface, open_retro_modal(surface), "3", "Alice Martin")
-    button = view_button(view_updates(surface)[-1]["view"], value="view_event")
-    calls_before = len(surface.slack.client.calls)
+def test_submitting_when_every_attendee_is_booked_shows_the_no_free_time_view(surface: RetroSurface) -> None:
+    """With no free slot in the search window, nothing is booked and the view says so."""
+    view = open_retro_view(surface)
+    surface.calendar.fully_busy = {"alice@cds-snc.ca"}
 
-    response = surface.slack.interaction(
-        {
-            "type": "block_actions",
-            "user": {"id": USER_ID, "username": "ivy"},
-            "trigger_id": "trigger-click",
-            "actions": [{"type": "button", "action_id": button["action_id"], "value": button["value"]}],
-            "view": {"id": LOADING_VIEW["id"], "type": "modal", "callback_id": "", "private_metadata": ""},
-        }
-    )
+    submit(surface, view, "3", [ALICE], [])
 
-    assert response.status == 200
-    assert len(surface.slack.client.calls) == calls_before
+    assert surface.calendar.events == []
+    # NC9 (kind b): the outcome names the person who must attend and is busy for the whole search.
+    shown = view_text(view_updates(surface)[-1]["view"])
+    assert "busy for the whole search, so no meeting was booked" in shown
+    assert f"<@{ALICE}>" in shown
+    assert surface.channel_posts() == []
 
 
-def test_submitting_when_every_attendee_is_booked_shows_the_no_free_time_view(surface: IncidentSurface) -> None:
-    """With no free slot in the search window, nothing is booked and the modal says so."""
-    view = open_retro_modal(surface)
-    surface.google.calendar.fully_busy = {"alice@cds-snc.ca"}
+def test_submitting_when_the_calendar_refuses_the_event_shows_that_it_failed(surface: RetroSurface) -> None:
+    """A refused booking replaces the working view with the failure, and the channel hears nothing."""
+    view = open_retro_view(surface)
+    surface.calendar.insert_error = google_http_error(403, "Calendar access denied")
 
-    submit(surface, view, "3", "Alice Martin")
+    submit(surface, view, "3", [ALICE], [])
 
-    assert surface.google.calendar.events == []
-    assert "no free time was found" in view_text(view_updates(surface)[-1]["view"])
-    assert surface.slack.client.calls_to("chat_postMessage") == []
-
-
-def test_legacy_only_submitting_when_the_calendar_refuses_the_event_leaves_the_loading_view(surface: IncidentSurface) -> None:
-    """A refused booking escapes the handler: the modal stays on the loading view and the channel hears nothing.
-
-    The handler acknowledges before it books, so Slack sees the ack; the response is not
-    asserted because the harness runs listeners inline, where Bolt's error path clears that
-    ack and waits out its 3-second ack timeout before answering "unhandled".
-    """
-    view = open_retro_modal(surface)
-    surface.google.calendar.insert_error = google_http_error(403, "Calendar access denied")
-
-    submit(surface, view, "3", "Alice Martin")
-
-    assert surface.google.calendar.events == []
-    assert view_updates(surface) == []
-    assert surface.slack.client.calls_to("chat_postMessage") == []
+    assert surface.calendar.events == []
+    # NC1 (kind a): the legacy modal stayed on its loading view forever.
+    assert "The retro could not be scheduled" in view_text(view_updates(surface)[-1]["view"])
+    assert surface.channel_posts() == []
+    assert surface.stored_meeting_url() is None

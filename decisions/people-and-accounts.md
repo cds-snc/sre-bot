@@ -20,7 +20,7 @@ What each entry point receives:
 
 Current state:
 - **No person record, people table or `app/capabilities/people/` exists.** DynamoDB is used through `RecordStore` (`contracts/records/`, implemented in `infrastructure/records/`), which has single-item `put_if_not_exists` but no atomic multi-item write.
-- **Every human is keyed by email.** Directory lookups use `users().get(userKey=email)`. The Directory user `id` is read into `provider_user_id`, but only `modules/dev/google.py` uses it. `infrastructure/security/current_user.py` identifies Backstage callers by the `email` claim. Access stores `actor_email` and `approver_email` (`packages/access/request/`), the audit table indexes `user_email`, and retro attendees come from Slack profile emails (`modules/incident/schedule_retro.py`).
+- **Every human is keyed by email.** Directory lookups use `users().get(userKey=email)`. The Directory user `id` is read into `provider_user_id`, but only `modules/dev/google.py` uses it. `infrastructure/security/current_user.py` identifies Backstage callers by the `email` claim. Access stores `actor_email` and `approver_email` (`packages/access/request/`), the audit table indexes `user_email`, and retro attendees come from the incident conversation's account emails (`features/incident/postmortem/adapters/attendees.py`).
 - **The bot never receives a Google OIDC `sub`.** No Google page says it equals the Directory `id`, so the two are treated as different values.
 - **The Slack runtime lives in `integrations/slack/`,** so callers can't yet be resolved at an entry point ([platform-entrypoints.md](platform-entrypoints.md)). Directory access is Google-only; there is no Microsoft Graph client.
 
@@ -132,3 +132,4 @@ Tolerated until then:
 - 2026-10-13: the storage contract is the records contract (`RecordStore`, TASK-27.4).
 - 2026-11-18: chat-adapter email-to-account resolution tolerated until TASK-83.6 (TASK-145.7.9 OQ7): the on-call capability answers people by email or account, and invites need accounts.
 - 2026-12-07: new records may name an HTTP caller by the actor reference's (issuer, subject), the platform-account key, until TASK-83 adds a person id; the Backstage sign-in resolver adds an `email` claim, display and interim membership only (TASK-116.1, human).
+- 2026-12-07: TASK-145.10.4.2: retro attendees' emails are read by the postmortem attendee directory; the legacy `schedule_retro.py` is deleted.

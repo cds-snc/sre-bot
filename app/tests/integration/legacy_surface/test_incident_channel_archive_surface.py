@@ -5,23 +5,26 @@ buttons (``archive``, ``schedule_retro``, ``ignore``); new notices are Block Kit
 id per button. Each test presses a button by sending the payload Slack would send through
 ``slack_bolt.App.dispatch``.
 
-``archive`` and ``ignore`` are the rebuilt ``incident.response`` plugin's, on new notices by
-``incident.response.archive`` and ``incident.response.ignore`` and on posted ones by the
-``archive_channel`` alias scoped to each value, attached ahead of the legacy handlers as
-production attaches it, so ``schedule_retro`` still falls through to the legacy listener
-(its pin proves it), which also answers the new schedule button. The
-archive fixture is rewired to the target's fakes (decisions/migration.md step 4): the
-plugin's scope opener resolves an in-memory record store holding the channel's legacy
-incident, and the response providers return the core in-memory report, list projection and
-conversation, seeded as the legacy edges were (the report and the list row show Open, the
-bot a member of the open channel). Sentinel stays faked at the client's ``send_event``.
+``archive`` and ``ignore`` are the rebuilt ``incident.response`` plugin's and
+``schedule_retro`` the rebuilt ``incident.postmortem`` plugin's, on new notices by
+``incident.response.archive``, ``incident.postmortem.schedule`` and
+``incident.response.ignore`` and on posted ones by the ``archive_channel`` alias scoped to
+each value, attached as production attaches them; no legacy listener answers
+``archive_channel`` any more. The fixture is rewired to the target's fakes
+(decisions/migration.md step 4): the plugins' scope opener resolves an in-memory record
+store holding the channel's legacy incident, and the response and postmortem providers
+return the core in-memory report, list projection and conversation, seeded as the legacy
+edges were (the report and the list row show Open, the bot a member of the open channel).
+Sentinel stays faked at the client's ``send_event``.
 
 Named changes, each cited where a pin was edited: the refusal is decided by the record, not
 the channel name (kind b); a button press names no locale, so the channel notices and
 replies are English then French (kind b, decisions/i18n.md); a channel the bot cannot join
 still has its incident closed (kind b, decisions/incident-management.md); one
 ``incident_channel_archived`` per archive and none on a refusal, with the incident,
-conversation, user and time instead of the request body (kinds a and b). The ended
+conversation, user and time instead of the request body (kinds a and b); the schedule
+button opens the rebuilt schedule view in the instance languages and sends no event, which
+is sent once per booked meeting (named changes NC5 and NC9, kind b). The ended
 behaviour (two events per archive, an event on a refusal) was pinned in
 ``test_legacy_only_*`` tests, deleted with it; the new behaviour is tested under
 tests/unit/features/incident/response/.
@@ -42,6 +45,8 @@ from features.incident.core.adapters.in_memory import (
     InMemoryIncidentReport,
 )
 from features.incident.core.api import ReportReference
+from features.incident.postmortem import plugin as postmortem_plugin
+from features.incident.postmortem import providers as postmortem_providers
 from features.incident.response import plugin, providers
 from tests.factories.i18n import load_plugin_catalogues, reset_translation_service
 from tests.factories.incident import (
@@ -125,23 +130,14 @@ class ArchiveSurface:
 
 @pytest.fixture
 def surface(incident_surface: IncidentSurface, monkeypatch: pytest.MonkeyPatch) -> Iterator[ArchiveSurface]:
-    """An open incident whose channel the bot is a member of, on the legacy edges and the response plugin's fakes.
+    """An open incident whose channel the bot is a member of, on the response and postmortem plugins' fakes.
 
-    The legacy table, report and bookmarks serve the ``schedule_retro`` button, which stays
-    legacy; the record store, report, list projection and conversation serve the rebuilt
-    ``archive``. The response catalogue is loaded as the
-    lifespan loads it.
+    The legacy table and report stay seeded so a pin can show they are left alone; the
+    record store, report, list projection and conversation serve the rebuilt buttons. Both
+    catalogues are loaded as the lifespan loads them.
     """
     incident_surface.table.seed()
     incident_surface.google.add_incident_report()
-    incident_surface.slack.client.replies["conversations_info"] = {
-        "ok": True,
-        "channel": {"id": CHANNEL_ID, "name": INCIDENT_CHANNEL_NAME, "is_member": True},
-    }
-    incident_surface.slack.client.replies["bookmarks_list"] = {
-        "ok": True,
-        "bookmarks": [{"title": "Incident report", "link": REPORT_URL}],
-    }
 
     records = SwitchableRecordStore()
     seed_legacy_incident(records, CHANNEL_ID, incident_id=INCIDENT_ID, report_url=REPORT_URL)
@@ -160,11 +156,13 @@ def surface(incident_surface: IncidentSurface, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(providers, "incident_report", lambda: archive.reports)
     monkeypatch.setattr(providers, "incident_list_projection", lambda: archive.projection)
     monkeypatch.setattr(providers, "incident_conversation", lambda: archive.conversations)
+    monkeypatch.setattr(postmortem_providers, "incident_conversation", lambda: archive.conversations)
 
     incident_surface.provider.set_scope_opener(incident_scopes(records, tenants=TENANTS))
     plugin.register_slack_commands(registrar=incident_surface.provider)
+    postmortem_plugin.register_slack_commands(registrar=incident_surface.provider)
     attach_rebuilt_listeners_first(incident_surface)
-    load_plugin_catalogues(plugin.register_i18n_resources)
+    load_plugin_catalogues(plugin.register_i18n_resources, postmortem_plugin.register_i18n_resources)
     yield archive
     reset_translation_service()
 
@@ -370,35 +368,27 @@ def test_archive_answers_in_both_languages_and_archives_nothing_when_the_inciden
 # schedule_retro
 
 
-def test_schedule_retro_opens_the_retro_modal_and_records_one_sentinel_event(surface: ArchiveSurface) -> None:
-    """The retro button opens the scheduling modal on its trigger and archives nothing."""
-    surface.slack.client.replies["conversations_members"] = {"ok": True, "members": [USER_ID]}
-    surface.slack.client.replies["users_info"] = {
-        "ok": True,
-        "user": {"id": USER_ID, "name": "ada", "real_name": "Ada", "locale": "en-US", "profile": {"real_name": "Ada"}},
-    }
-
+def test_schedule_retro_opens_the_retro_view_and_archives_nothing(surface: ArchiveSurface) -> None:
+    """The retro button opens the scheduling view on its trigger and archives nothing."""
     response = press(surface, "schedule_retro")
 
     assert (response.status, response.body) == (200, "")
     [opened] = surface.slack.client.calls_to("views_open")
     assert opened["trigger_id"] == "trigger-notice"
-    assert opened["view"]["title"]["text"]
-    assert sentinel_events(surface) == ["incident_retro_scheduled"]
-    assert surface.slack.client.calls_to("conversations_archive") == []
+    # NC9 (kind b): the rebuilt view; a button press names no locale, so it is in the instance
+    # languages (decisions/languages.md) and the capped title shows the first one.
+    assert opened["view"]["title"]["text"] == "Schedule retro 🗓️"
+    # NC5 (kind b): no event at the press; incident_retro_scheduled is sent once per booked meeting.
+    assert sentinel_events(surface) == []
+    assert not surface.archived()
 
 
-def test_the_block_kit_schedule_button_opens_the_same_retro_modal(surface: ArchiveSurface) -> None:
-    """The new notice's schedule button reaches the legacy scheduling handler."""
-    surface.slack.client.replies["conversations_members"] = {"ok": True, "members": [USER_ID]}
-    surface.slack.client.replies["users_info"] = {
-        "ok": True,
-        "user": {"id": USER_ID, "name": "ada", "real_name": "Ada", "locale": "en-US", "profile": {"real_name": "Ada"}},
-    }
-
+def test_the_block_kit_schedule_button_opens_the_same_retro_view(surface: ArchiveSurface) -> None:
+    """The new notice's schedule button reaches the same rebuilt scheduling handler."""
     response = press_block(surface, "incident.postmortem.schedule", "schedule_retro")
 
     assert (response.status, response.body) == (200, "")
     [opened] = surface.slack.client.calls_to("views_open")
     assert opened["trigger_id"] == "trigger-notice"
-    assert sentinel_events(surface) == ["incident_retro_scheduled"]
+    # NC5 (kind b): no event at the press.
+    assert sentinel_events(surface) == []

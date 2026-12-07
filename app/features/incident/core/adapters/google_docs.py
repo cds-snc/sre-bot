@@ -4,7 +4,6 @@ The only module in features/incident/ that reaches Google Docs and Drive, under
 decisions/feature-packages.md (integrations are imported from adapters/ only).
 Sections, in order:
 
-- document ids: Google-Docs-URL id extraction;
 - report edits: placeholders, the status line, revision-guarded edits and snapshots through
   documents().get/.batchUpdate, each owning its try/except and
   classify_google_error, exposing incident-domain operations rather than
@@ -75,37 +74,6 @@ if TYPE_CHECKING:
     from googleapiclient._apis.drive.v3 import DriveResource, File  # pyright: ignore[reportMissingModuleSource]
 
 logger = structlog.get_logger()
-
-# --- Document ids ---
-
-
-def extract_google_doc_id(url):
-    """
-    Extracts the Google Docs ID from a Google Docs URL.
-
-    Args:
-        url (str): The URL of the Google Docs document.
-
-    Returns:
-        str: The Google Docs ID extracted from the URL.
-    """
-    logger.debug(
-        "extracting_google_doc_id",
-        url=url,
-    )
-    if not url:
-        return None
-
-    # Regular expression pattern to match Google Docs ID
-    pattern = r"https://docs.google.com/document/d/([a-zA-Z0-9_-]+)/"
-
-    # Search in the given text for all occurences of pattern
-    match = re.search(pattern, url)
-    if match:
-        return match.group(1)
-    else:
-        return None
-
 
 # --- Report edits ---
 
