@@ -7,6 +7,8 @@ placement folder id (INCIDENT_RESPONSE__NOTIFY_MANAGEMENT_PLACEMENT_ID). A decla
 initial status is organisation policy, so it is a key here, never a code constant. The legacy
 declare path in modules/incident reads this slice until it is deleted. The upgrade_* keys
 drive the incident legacy upgrade job the plugin registers; TASK-145.13 deletes them with it.
+The list_rebuild_* keys drive the daily incident list rebuild, the list projection's
+standing reconcile (decisions/workplace-systems.md, rule 5).
 """
 
 from enum import StrEnum
@@ -21,6 +23,14 @@ from features.incident.common.vocabulary import IncidentStatus
 
 class UpgradeMode(StrEnum):
     """What the incident legacy upgrade job does: nothing (not registered), report only, or write."""
+
+    OFF = "off"
+    DRY_RUN = "dry_run"
+    APPLY = "apply"
+
+
+class ListRebuildMode(StrEnum):
+    """What the incident list rebuild job does: nothing (not registered), report only, or write the sheet."""
 
     OFF = "off"
     DRY_RUN = "dry_run"
@@ -46,6 +56,9 @@ class IncidentResponseSettings(ConfigurationSlice):
         upgrade_mode: the incident legacy upgrade job's mode; off registers nothing.
         upgrade_interval_minutes: minutes between two runs of the upgrade job.
         upgrade_lease_ttl_seconds: lease one run holds, sized to the job's longest run.
+        list_rebuild_mode: the incident list rebuild job's mode; off registers nothing.
+        list_rebuild_schedule: UTC time (HH:MM) the list rebuild runs at each day.
+        list_rebuild_lease_ttl_seconds: lease one rebuild run holds, sized to the job's longest run.
 
     Environment only (non-public values):
         INCIDENT_RESPONSE__HANDBOOK_ID.
@@ -78,6 +91,17 @@ class IncidentResponseSettings(ConfigurationSlice):
     upgrade_interval_minutes: int = Field(default=30, ge=1, description="Minutes between two runs of the upgrade job.")
     upgrade_lease_ttl_seconds: int = Field(
         default=900, ge=1, description="Seconds one upgrade run holds its lease; longer than the job's longest run."
+    )
+    list_rebuild_mode: ListRebuildMode = Field(
+        default=ListRebuildMode.OFF, description="Incident list rebuild job mode: off (not registered), dry_run or apply."
+    )
+    list_rebuild_schedule: str = Field(
+        default="07:00",
+        pattern=r"^([01]\d|2[0-3]):[0-5]\d$",
+        description="UTC time (HH:MM) the incident list rebuild runs at each day.",
+    )
+    list_rebuild_lease_ttl_seconds: int = Field(
+        default=600, ge=1, description="Seconds one list rebuild run holds its lease; longer than the job's longest run."
     )
     summary_history_limit: int = Field(default=750, ge=1, description="Messages a summary reads when no limit is asked for.")
     summary_max_history_limit: int = Field(

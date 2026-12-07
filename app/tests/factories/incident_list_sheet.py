@@ -4,11 +4,15 @@
 (``get``, ``update``, ``batchUpdate``, ``append`` on ``spreadsheets().values()``)
 over an in-memory grid of eleven-column rows (A-K), and records every request with its
 keyword arguments, the ``num_retries`` its ``execute`` received and the thread it
-ran on. It also answers ``spreadsheets().get`` (the tabs' properties) and
-``spreadsheets().batchUpdate`` with ``repeatCell`` requests, whose number formats
-it keeps per cell.
+ran on. For the rebuild it also holds tabs by title and answers
+``spreadsheets().get`` (the tabs' properties) and ``spreadsheets().batchUpdate``
+(addSheet, deleteSheet, appendDimension, copyPaste, updateCells, repeatCell),
+applied all or nothing as the API documents, keeping each cell's number format;
+``fail_on`` names a request kind whose batch fails with a 500, and
+``staging_read`` replaces what a read of a tab other than Sheet1 returns.
 """
 
+import copy
 import re
 import threading
 from collections.abc import Callable
@@ -19,6 +23,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from googleapiclient.errors import HttpError
 
 from contracts.workplace import WorkplaceSystem
 from features.incident.common.vocabulary import IncidentStatus
@@ -71,6 +76,8 @@ class FakeSheetsService:
         self.rows: list[list[str]] = [list(HEADER)] + [_padded(row) for row in rows or []]
         self.requests: list[Request] = []
         self.tabs: dict[str, Tab] = {"Sheet1": Tab(sheet_id=0, rows=self.rows)}
+        self.fail_on: str | None = None
+        self.staging_read: list[list[str]] | None = None
 
     def spreadsheets(self) -> Spreadsheets:
         return Spreadsheets(self)
@@ -83,7 +90,12 @@ class FakeSheetsService:
 
     def get(self, **kwargs: Any) -> _Pending:
         def run() -> dict[str, Any]:
-            return {"values": [_trimmed(row[4:11]) for row in self.rows]}
+            title, first, last = _parse_range(kwargs["range"])
+            if title not in self.tabs:
+                raise _http_error(400, b"Unable to parse range: " + kwargs["range"].encode())
+            if title != "Sheet1" and self.staging_read is not None:
+                return {"values": self.staging_read}
+            return {"values": [_trimmed(row[first : last + 1]) for row in self.tabs[title].rows]}
 
         return self._pending("get", kwargs, run)
 
@@ -111,11 +123,22 @@ class FakeSheetsService:
         return self._pending("append", kwargs, run)
 
     def _set(self, a1_range: str, values: list[list[str]]) -> None:
-        match = re.fullmatch(r"Sheet1!([A-K])(\d+)(?::([A-K])\d+)?", a1_range)
+        match = re.fullmatch(r"(?:'([^']+)'|Sheet1)!([A-K])(\d+)(?::([A-K])\d+)?", a1_range)
         assert match is not None, a1_range
-        column, row = ord(match.group(1)) - ord("A"), int(match.group(2)) - 1
+        rows = self.tabs[match.group(1) or "Sheet1"].rows
+        column, row = ord(match.group(2)) - ord("A"), int(match.group(3)) - 1
+        while len(rows) <= row:
+            rows.append([""] * COLUMNS)
         for offset, value in enumerate(values[0]):
-            self.rows[row][column + offset] = value
+            rows[row][column + offset] = value
+
+    def tab(self, title: str) -> Tab | None:
+        """The tab with ``title``, if the spreadsheet has one."""
+        return self.tabs.get(title)
+
+    def seed(self, rows: list[list[str]]) -> None:
+        """Replace the rows below the header."""
+        self.rows[1:] = [_padded(row) for row in rows]
 
     def data_rows(self) -> list[list[str]]:
         """Every row below the header."""
@@ -142,7 +165,7 @@ class Tab:
 
 
 class Spreadsheets:
-    """``spreadsheets()``: the tabs' properties, the batchUpdate, and ``values()``."""
+    """``spreadsheets()``: the tabs' properties, the atomic batchUpdate, and ``values()``."""
 
     def __init__(self, service: FakeSheetsService) -> None:
         self._service = service
@@ -167,14 +190,66 @@ class Spreadsheets:
         service = self._service
 
         def run() -> dict[str, Any]:
-            return {"replies": [_apply(service.tabs, request) for request in kwargs["body"]["requests"]]}
+            requests = kwargs["body"]["requests"]
+            if service.fail_on is not None and any(service.fail_on in request for request in requests):
+                raise _http_error(500)
+            tabs = copy.deepcopy(service.tabs)
+            replies = [_apply(tabs, request) for request in requests]
+            service.tabs.clear()
+            service.tabs.update(tabs)
+            service.rows = tabs["Sheet1"].rows if "Sheet1" in tabs else service.rows
+            return {"replies": replies}
 
         return service._pending("spreadsheets.batchUpdate", kwargs, run)
 
 
 def _apply(tabs: dict[str, Tab], request: dict[str, Any]) -> dict[str, Any]:
-    """Apply one batchUpdate request to ``tabs``."""
+    """Apply one batchUpdate request to ``tabs``; an invalid one raises a 400, as the API refuses the whole batch."""
     by_id = {tab.sheet_id: title for title, tab in tabs.items()}
+    if "addSheet" in request:
+        properties = request["addSheet"]["properties"]
+        if properties["title"] in tabs:
+            raise _http_error(400, b"A sheet with that name already exists")
+        sheet_id = max(by_id) + 1
+        rows = properties.get("gridProperties", {}).get("rowCount", 1000)
+        tabs[properties["title"]] = Tab(sheet_id=sheet_id, rows=[], hidden=properties.get("hidden", False), row_count=rows)
+        return {"addSheet": {"properties": {"sheetId": sheet_id, "title": properties["title"]}}}
+    if "deleteSheet" in request:
+        title = by_id.get(request["deleteSheet"]["sheetId"])
+        if title is None:
+            raise _http_error(400, b"No sheet with that id")
+        del tabs[title]
+        return {}
+    if "appendDimension" in request:
+        tabs[by_id[request["appendDimension"]["sheetId"]]].row_count += request["appendDimension"]["length"]
+        return {}
+    if "copyPaste" in request:
+        source, target = request["copyPaste"]["source"], request["copyPaste"]["destination"]
+        assert request["copyPaste"]["pasteType"] == "PASTE_FORMULA"
+        from_rows, to_tab = tabs[by_id[source["sheetId"]]].rows, tabs[by_id[target["sheetId"]]]
+        height = source["endRowIndex"] - source["startRowIndex"]
+        if target["startRowIndex"] + height > to_tab.row_count:
+            raise _http_error(400, b"Range exceeds grid limits")
+        for offset in range(height):
+            cells = (
+                _padded(list(from_rows[source["startRowIndex"] + offset]))
+                if source["startRowIndex"] + offset < len(from_rows)
+                else [""] * COLUMNS
+            )
+            row = target["startRowIndex"] + offset
+            while len(to_tab.rows) <= row:
+                to_tab.rows.append([""] * COLUMNS)
+            to_tab.rows[row][:COLUMNS] = cells[:COLUMNS]
+        return {}
+    if "updateCells" in request:
+        grid = request["updateCells"]["range"]
+        assert request["updateCells"]["fields"] == "userEnteredValue" and "rows" not in request["updateCells"]
+        tab = tabs[by_id[grid["sheetId"]]]
+        for row in range(grid["startRowIndex"], grid["endRowIndex"]):
+            if row < len(tab.rows):
+                for column in range(grid["startColumnIndex"], grid["endColumnIndex"]):
+                    tab.rows[row][column] = ""
+        return {}
     if "repeatCell" in request:
         grid = request["repeatCell"]["range"]
         tab = tabs[by_id[grid["sheetId"]]]
@@ -183,6 +258,22 @@ def _apply(tabs: dict[str, Tab], request: dict[str, Any]) -> dict[str, Any]:
                 tab.formats[(row, column)] = request["repeatCell"]["cell"]["userEnteredFormat"]
         return {}
     raise AssertionError(f"unexpected request {request}")
+
+
+def _parse_range(a1_range: str) -> tuple[str, int, int]:
+    match = re.fullmatch(r"(?:'([^']+)'|(Sheet1))!([A-K]):([A-K])", a1_range)
+    assert match is not None, a1_range
+    return match.group(1) or match.group(2), ord(match.group(3)) - ord("A"), ord(match.group(4)) - ord("A")
+
+
+def _http_error(status: int, content: bytes = b"{}") -> HttpError:
+    class FakeResp(dict):
+        def __init__(self) -> None:
+            super().__init__()
+            self.status = status
+            self.reason = "boom"
+
+    return HttpError(resp=FakeResp(), content=content)
 
 
 def _padded(row: list[str]) -> list[str]:

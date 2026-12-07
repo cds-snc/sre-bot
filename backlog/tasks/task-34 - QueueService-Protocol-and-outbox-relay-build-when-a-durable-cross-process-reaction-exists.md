@@ -94,6 +94,14 @@ created: 2026-11-25T20:53:00Z
 
 ---
 
+created: 2026-12-07T18:38:00Z
+
+---
+
+2026-12-07 (TASK-145.12.3 plan v2, human-approved): once the outbox carries follower writes (the list projection among them), the daily incident list rebuild stays as the standing reconcile (workplace-systems.md rule 5); nothing of it is removed by this task.
+
+---
+
 created: 2026-12-08T18:53:00Z
 
 ---

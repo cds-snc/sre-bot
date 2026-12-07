@@ -156,6 +156,35 @@ answers its ignore button.
   after an ignore, ids and times only.
 - `[incident_response]`: `stale_nudge_schedule` (UTC), `stale_after_days`, `stale_nudge_lease_ttl_seconds`.
 
+## List rebuild
+
+`service/list_rebuild.py` holds `rebuild_incident_list`; `response/plugin.py` registers it as the
+leased daily job `incident_list_rebuild` unless `list_rebuild_mode` is `off`, and
+`entrypoints/list_rebuild.py` runs it in the job's service scope. The incident list sheet is a
+projection people read and never edit (decisions/workplace-systems.md rule 5).
+
+- The run reads every incident with `IncidentStore.read_all` (capped by
+  `[incident_core] full_read_max_items`; over the cap the run fails and writes nothing), keeps the
+  Slack incidents in declared order, and hands them to `IncidentListRebuild`.
+- The sheet keeps every row in its position: a row is found by the incident id in column K, or,
+  with K empty, by an id in column F (rows written before the key moved to K; the id moves to K),
+  or, for a legacy row with neither, by its channel in column E, and rewritten only when a cell
+  differs.
+  Missing incidents are appended, duplicates cleared. A row the run cannot key to a record (a hand
+  edit, a deleted record) is left as it is and listed. Rows of unreadable or non-Slack incidents are
+  kept.
+- `apply` stages the rows in a hidden tab, reads them back, then swaps them into `Sheet1` in one
+  atomic `spreadsheets.batchUpdate` that also formats the written rows' times as the bot writes
+  them (F-H `yyyy-mm-dd hh:mm`, I-J `[h]:mm`, so the next run reads them back equal) and deletes
+  the staging tab. It refuses to write when the
+  plan would append while unmatched rows remain, since such a row may be the old copy of the
+  appended one; `dry_run` plans and writes nothing.
+- Each run logs one `incident_list_rebuild_report` event: mode, outcome, failures, counts of rows
+  keyed, found by an id in F, found by channel, planned, appended, cleared and unmatched, and changed cells per column.
+  It logs at error level when the run failed or was refused.
+- `[incident_response]`: `list_rebuild_mode` (`off`, `dry_run`, `apply`; default `off`),
+  `list_rebuild_schedule` (UTC, default `07:00`), `list_rebuild_lease_ttl_seconds`.
+
 ## Timeline capture
 
 `service/capture.py` holds `capture_message` and `remove_message`; `entrypoints/slack_capture.py`
@@ -278,12 +307,12 @@ bot so the Web API client picks up the new token.
 - `plugin.py`: the entry point `incident.response` (requirements, the new-incident policy
   check, the status, roles, close, show and summarize commands, the archive and summary confirmation buttons, the update modal, the
   `incident_response` and `incident_summary` catalogues,
-  the legacy upgrade job).
+  the legacy upgrade job, the stale nudge and list rebuild jobs).
 - `entrypoints/slack.py`: the status commands and the registration; `entrypoints/slack_roles.py`:
   the roles command and modal; `entrypoints/slack_archive.py`: close and the archive button;
   `entrypoints/slack_show.py` and `slack_show_views.py`: show and the update modal;
   `entrypoints/slack_summary.py` and `slack_summary_views.py`: summarize and its confirmation button;
-  `entrypoints/scope.py`: the service scope they open and the language policy. Every post to
+  `entrypoints/list_rebuild.py`: the list rebuild job's run; `entrypoints/scope.py`: the service scope they open and the language policy. Every post to
   the incident channel (status, field and archived notices, role announcements) is in the
   channel's shared languages, in order; replies and modals come from `locales/` in the invoker's
   language, or the instance languages when the payload names none (decisions/languages.md).
@@ -292,6 +321,7 @@ bot so the Web API client picks up the new token.
   `service/conversation.py`: `ensure_conversation`;
   `service/capture.py`: `capture_message` and `remove_message`;
   `service/nudge.py`: `nudge_stale_incidents`;
+  `service/list_rebuild.py`: `rebuild_incident_list`;
   `service/summary.py`: `summarize_incident_conversation`.
 - `interfaces.py`: `ArchiveEventSink` and `ArchivedEvent`, and `ResponseEventSink`,
   `adapters/sentinel.py` implements both; `AlertAcknowledgements`,
@@ -300,6 +330,6 @@ bot so the Web API client picks up the new token.
   `DeclareTexts`, the declare's words, which the cutover's entry points render.
 - `providers.py`: the core report, transcript reader, list projection, conversation, video call, placement schedule
   lookup and legacy roles reader, the on-call lookup, claims over the scope's conditional-write
-  store, the AI writer, the summary policy, the capture ports, the declare policy and ports, the alert acknowledgements, and the archive and declare
+  store, the AI writer, the summary policy, the capture ports, the declare policy and ports, the alert acknowledgements, the list rebuild ports, and the archive and declare
   event sinks, the services use; tests substitute them here.
 - `settings.py`, `legacy_upgrade_job.py`: see the umbrella README.

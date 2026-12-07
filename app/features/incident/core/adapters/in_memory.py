@@ -33,12 +33,14 @@ from contracts.languages import MultilingualText
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
+from contracts.records import READ_LIMIT_EXCEEDED
 from contracts.workplace import WorkplaceSystem
 from features.incident.common.vocabulary import IncidentRole, IncidentStatus
 from features.incident.core.adapters.google_calendar import meeting_event_id, meeting_summary
 from features.incident.core.adapters.google_docs import timeline_entry_url, timeline_message_key
-from features.incident.core.adapters.list_rows import list_row, row_index_for
-from features.incident.core.adapters.slack import slack_channel_name, slack_conversation_label, slack_conversation_link
+from features.incident.core.adapters.google_sheets import rebuilt_row, slack_list_row
+from features.incident.core.adapters.list_rows import COLUMNS, ListRebuildPlan, plan_rebuild, row_index_for
+from features.incident.core.adapters.slack import slack_channel_name
 from features.incident.core.adapters.timeline_items import entry_key
 from features.incident.core.api import CalendarAvailability, MeetingScheduler
 from features.incident.core.domain import (
@@ -69,6 +71,7 @@ from features.incident.core.domain import (
     VideoCallReference,
 )
 from features.incident.core.store import (
+    IncidentScan,
     IncidentStore,
     StatusUpdateStore,
     TimelineStore,
@@ -168,11 +171,15 @@ class InMemoryIncidentStore(IncidentStore):
     the real store's validation; the fake holds no record version and has no
     concurrent writer, so only a different conversation conflicts and no guard is
     ever lost. Severity entries go to ``timeline`` (a new ``InMemoryTimelineStore``
-    when none is given).
+    when none is given). ``read_all`` returns every seeded incident and lists the
+    ids in ``unreadable`` (set by a test) as items the store could not read;
+    ``read_all_fails_with`` makes it return that error result instead.
     """
 
     def __init__(self, timeline: TimelineStore | None = None) -> None:
         self.timeline = InMemoryTimelineStore() if timeline is None else timeline
+        self.unreadable: list[str] = []
+        self.read_all_fails_with: OperationResult[IncidentScan] | None = None
         self._incidents: dict[str, Incident] = {}
         self._open: set[str] = set()
         self._bindings: dict[tuple[str, str, str, str, str], IncidentBinding] = {}
@@ -230,6 +237,18 @@ class InMemoryIncidentStore(IncidentStore):
         """Return the incidents seeded open, oldest declaration first."""
         incidents = (self._incidents[incident_id] for incident_id in self._open)
         return OperationResult.success(data=sorted(incidents, key=lambda incident: incident.declared_at))
+
+    async def read_all(self, *, max_items: int) -> OperationResult[IncidentScan]:
+        """Return every seeded incident and the ids set as unreadable; more items than ``max_items`` fails as the store does."""
+        if self.read_all_fails_with is not None:
+            return self.read_all_fails_with
+        if len(self._incidents) + len(self.unreadable) > max_items:
+            return OperationResult.error(
+                OperationStatus.PERMANENT_ERROR, message="Incident store request failed", error_code=READ_LIMIT_EXCEEDED
+            )
+        return OperationResult.success(
+            data=IncidentScan(incidents=tuple(self._incidents.values()), unreadable=tuple(self.unreadable))
+        )
 
     async def read_security_flag(self, incident_id: str) -> OperationResult[bool]:
         """Return the seeded incident's security flag."""
@@ -1061,11 +1080,15 @@ class InMemoryCalendarAvailability(CalendarAvailability):
 class InMemoryIncidentListProjection:
     """Hold the incident list rows in memory, one per incident id, built as the Sheets adapter builds them.
 
-    Every method upserts on the incident id, finding rows as the adapter does
-    (``row_index_for``: K, then an id in F, then the channel), and on a keyed row
-    writes only its change's cells (D for a status, F to J for times). A conversation of another chat system
-    is refused as the adapter refuses it. ``fail_with`` makes every call return
-    that error result instead.
+    The upsert methods upsert on the incident id, finding rows as the adapter
+    does (``row_index_for``: K, then an id in F, then the channel), and on a
+    keyed row write only their change's cells (D for a status, F to J for
+    times). ``rebuild``
+    plans with the adapter's planning function over ``rows`` and, with ``apply``
+    and a plan that is not blocked, writes it in place (a cleared row becomes
+    eleven blank cells). A conversation of another chat system is refused as the
+    adapter refuses it. ``fail_with`` makes every call return that error result
+    instead.
     """
 
     def __init__(self, *, fail_with: OperationResult[None] | None = None) -> None:
@@ -1084,17 +1107,38 @@ class InMemoryIncidentListProjection:
         """Set F to J of the incident's keyed row, or write its full row, or return the configured failure."""
         return self._upsert(incident, cells="times")
 
+    async def rebuild(
+        self, incidents: Sequence[Incident], *, apply: bool, kept_ids: Collection[str] = ()
+    ) -> OperationResult[ListRebuildPlan]:
+        """Plan the rows from ``incidents`` and, with ``apply`` and a plan that is not blocked, write them in place."""
+        if self._fail_with is not None:
+            failure = self._fail_with
+            return OperationResult.error(
+                status=failure.status,
+                message=failure.message or "configured failure",
+                error_code=failure.error_code,
+                retry_after=failure.retry_after,
+            )
+        for incident in incidents:
+            if incident.conversation is not None and incident.conversation.system is not WorkplaceSystem.SLACK:
+                return _conversation_unsupported(incident.conversation)
+        plan = plan_rebuild([[], *self.rows], [rebuilt_row(incident) for incident in incidents], kept_ids=kept_ids)
+        if apply and not plan.blocked:
+            for number, cells in plan.writes:
+                while len(self.rows) < number - 1:
+                    self.rows.append([""] * COLUMNS)
+                self.rows[number - 2] = list(cells)
+            for number in plan.cleared:
+                self.rows[number - 2] = [""] * COLUMNS
+        return OperationResult.success(plan)
+
     def _upsert(self, incident: Incident, *, cells: Literal["row", "status", "times"]) -> OperationResult[None]:
         if self._fail_with is not None:
             return self._fail_with
         conversation = incident.conversation
         if conversation is not None and conversation.system is not WorkplaceSystem.SLACK:
             return _conversation_unsupported(conversation)
-        row = list_row(
-            incident,
-            channel_link=slack_conversation_link(conversation) if conversation is not None else None,
-            channel_label=slack_conversation_label(incident) if conversation is not None else None,
-        )
+        row = slack_list_row(incident)
         channel_id = conversation.vendor_id if conversation is not None else None
         match = row_index_for(incident.id, channel_id, [[], *(existing[4:] for existing in self.rows)])
         if match is None:

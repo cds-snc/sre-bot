@@ -303,6 +303,13 @@ summary_max_output_tokens = 3000
 upgrade_mode = "off"
 upgrade_interval_minutes = 30
 upgrade_lease_ttl_seconds = 900
+# The incident list rebuild (decisions/workplace-systems.md rule 5): the list sheet's standing
+# reconcile, rewritten from the records each day at the schedule (UTC). Off registers nothing; an
+# environment sets dry_run, reads the incident_list_rebuild_report event, then sets apply and
+# keeps it. The lease covers one whole-table read and about six Sheets requests.
+list_rebuild_mode = "off"
+list_rebuild_schedule = "07:00"
+list_rebuild_lease_ttl_seconds = 600
 
 [incident_postmortem]
 # Non-public: set from the environment as INCIDENT_POSTMORTEM__CALENDAR_ID.

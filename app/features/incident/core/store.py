@@ -241,6 +241,14 @@ def status_updates_table(name: str) -> RecordTable:
     return RecordTable(name=name, key=KeySchema(partition=PARTITION_ATTRIBUTE, sort=SORT_ATTRIBUTE))
 
 
+@dataclass(frozen=True)
+class IncidentScan:
+    """A whole-table read of the incidents: every readable incident, and the ids of the items that could not be read."""
+
+    incidents: tuple[Incident, ...]
+    unreadable: tuple[str, ...] = ()
+
+
 @runtime_checkable
 class IncidentStore(Protocol):
     """Interface reading the incident record.
@@ -286,6 +294,17 @@ class IncidentStore(Protocol):
 
     async def read_security_flag(self, incident_id: str) -> OperationResult[bool]:
         """Return whether the incident was declared as a security incident; a failure is never false."""
+        ...
+
+    async def read_all(self, *, max_items: int) -> OperationResult[IncidentScan]:
+        """Return every incident in the table, for a batch job only (never a lookup or a listing).
+
+        One whole-table read (decisions/cloud-portability.md, contract 4): more
+        items than ``max_items`` is a failure with the records code
+        ``READ_LIMIT_EXCEEDED``, never a truncated success. An item that cannot be
+        read is listed by its id in ``unreadable`` and does not fail the read, so a
+        batch can leave what it cannot read untouched. The order is unspecified.
+        """
         ...
 
     async def create(self, incident: Incident) -> OperationResult[Incident]:
@@ -523,6 +542,21 @@ class _RecordIncidentStoreCalls:
                 return _refusal(parsed)
             incidents.append(parsed.data)
         return OperationResult.success(data=incidents)
+
+    def read_all(self, *, max_items: int) -> OperationResult[IncidentScan]:
+        """Read the whole table once; unreadable items are listed by id, each logged as the store logs one."""
+        result = self._records.read_all(self._table, max_items=max_items)
+        if not result.is_success:
+            return self._failed(result, operation="read_all")
+        incidents: list[Incident] = []
+        unreadable: list[str] = []
+        for item in result.data or []:
+            parsed = self._parse(item, operation="read_all")
+            if parsed.data is None:
+                unreadable.append(str(item.get("id", "")))
+            else:
+                incidents.append(parsed.data)
+        return OperationResult.success(data=IncidentScan(incidents=tuple(incidents), unreadable=tuple(unreadable)))
 
     def read_security_flag(self, incident_id: str) -> OperationResult[bool]:
         """Return the incident's stored security flag, read with the whole record."""
@@ -831,6 +865,10 @@ class RecordIncidentStore(IncidentStore):
     async def read_security_flag(self, incident_id: str) -> OperationResult[bool]:
         """Return whether the incident was declared as a security incident; a failure is never false."""
         return await asyncio.to_thread(self._calls.read_security_flag, incident_id)
+
+    async def read_all(self, *, max_items: int) -> OperationResult[IncidentScan]:
+        """Return every incident in the table, unreadable items listed by id; batch jobs only."""
+        return await asyncio.to_thread(self._calls.read_all, max_items=max_items)
 
     async def create(self, incident: Incident) -> OperationResult[Incident]:
         """Write the end-state record alone; idempotent on the incident id."""
