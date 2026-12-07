@@ -136,7 +136,6 @@ Tolerated until then, each closing in a TASK-145 slice:
 - the `scribe` subdomain holding draft;
 - `draft` sending a security incident's content without the responder's consent under `confirm`; the guard refuses it under `off` only, until TASK-145.11;
 - stored items with bare vendor ids and a `report_url` string; roles in the report's Drive properties; severity stored as the free strings `none` and `sev-1` to `sev-4`;
-- `db_operations.py`'s `list_append` and the provisional `aws_platform` DynamoDB adapter, until `IncidentStore` over the records contract replaces them;
 - `channel_id` and the `by_channel` lookup as the fallback behind bindings, until the binding backfill is verified (TASK-145.13);
 - `documents`, `drive`, `meet` and `scheduling` as adapter-only siblings, and two Google Docs adapters (`documents`, `drive` and `meet` dissolved into `core/adapters/`; `scheduling` dissolved by TASK-145.10.1);
 - the single Google tenant as the implied system for every new incident;
@@ -219,3 +218,4 @@ A legacy side store is an upgrade input like the item itself (rule 1, existing r
 - 2026-12-01: Migration rule 3: a run ends with the mode off, the ruling of TASK-145.5.7.3 made general (TASK-37.4.1.1, human).
 - 2026-12-01: TASK-145.9.4.3 (human): an organisation switches AI off for security incidents with `[incident_core] security_incident_ai = "off"` (default `confirm`); the guard takes the rule, refuses for good under it, and `draft` is refused under it before TASK-145.11 gives it the confirmation.
 - 2026-12-01: TASK-145.12.2 (human): `/sre incident list` and `/sre incident stale` are retired with no target (migration.md step 4 kinds (d) and (c); 30-day production usage, 0 of 56 dispatcher calls); both answer a bilingual pointer that logs the use. Listing incidents returns with TASK-165.2 over the incident API and its visibility policy; the sheet is a write-only projection that nothing reads back (the tolerance for the sheet's reads is closed). Migration rule 6 and the README Rerun rule: the last legacy writer left with TASK-145.7.10.1.
+- 2026-12-07: TASK-145.12.4: `modules/incident/db_operations.py` is deleted with `/sre dev incident`, its one caller; no incident code reaches the provisional `aws_platform` DynamoDB adapter, and that tolerance is closed.

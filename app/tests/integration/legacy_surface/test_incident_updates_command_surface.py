@@ -4,7 +4,7 @@ Each test sends a form-encoded slash command through ``slack_bolt.App.dispatch``
 on the harness app and asserts only what Slack and the backing seams observe:
 the HTTP ack, the message posted to ``response_url``, the Web API calls
 (``views_open``, ``chat_postMessage``) made on the fake Slack client, and the
-calls recorded on the incident store lookups.
+operations recorded on the DynamoDB client.
 
 ``/sre incident updates`` answers every action with a bilingual pointer to
 ``/sre incident status-update``; ``summary`` and ``add_summary`` fall to the
@@ -12,9 +12,9 @@ incident dispatcher's unknown-command reply. That ``status-update`` stays
 registered is pinned by ``test_registered_command_tree_is_unchanged``.
 
 The legacy incident handler posts through the SRE platform module's own Web
-API client (``legacy_sre_web_client_seam``), which is the harness's fake. The incident
-store lookups are replaced with recorders on the module attributes the legacy
-paths resolve at call time, so any store access would be recorded.
+API client (``legacy_sre_web_client_seam``), which is the harness's fake. The boto3
+DynamoDB client under the shared DynamoDB adapter is a recorder, so any table
+request through that adapter would be recorded.
 """
 
 from dataclasses import dataclass
@@ -22,7 +22,7 @@ from typing import Any
 
 import pytest
 
-from modules.incident import db_operations
+from packages.aws_platform.adapters import dynamodb as dynamodb_adapter
 
 from .conftest import RESPONSE_URL, LegacyHandlerHarness, SlackCommandHarness
 
@@ -49,14 +49,25 @@ class Recorder:
         return self.returns
 
 
+class RecordingDynamoDbClient:
+    """Stand-in for the boto3 DynamoDB client: records the name of every operation called on it."""
+
+    def __init__(self) -> None:
+        self.operations: list[str] = []
+
+    def __getattr__(self, operation: str) -> Recorder:
+        self.operations.append(operation)
+        return Recorder()
+
+
 @dataclass(frozen=True)
 class IncidentStore:
-    """The recorder standing in for the DynamoDB adapter builder the legacy store reads went through."""
+    """The DynamoDB client any incident table request would go through."""
 
-    adapter_builder: Recorder
+    client: RecordingDynamoDbClient
 
     def assert_untouched(self) -> None:
-        assert self.adapter_builder.calls == []
+        assert self.client.operations == []
 
 
 @pytest.fixture
@@ -74,11 +85,9 @@ def harness(
 
 @pytest.fixture
 def incident_store(monkeypatch: pytest.MonkeyPatch) -> IncidentStore:
-    """Record the DynamoDB adapter builder (the legacy channel and field lookups are deleted)."""
-    store = IncidentStore(
-        adapter_builder=Recorder(),
-    )
-    monkeypatch.setattr(db_operations, "build_dynamodb_adapter", store.adapter_builder)
+    """Replace the boto3 DynamoDB client under the shared DynamoDB adapter with a recorder."""
+    store = IncidentStore(client=RecordingDynamoDbClient())
+    monkeypatch.setattr(dynamodb_adapter, "get_aws_client", lambda *args, **kwargs: store.client)
     return store
 
 

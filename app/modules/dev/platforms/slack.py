@@ -1,7 +1,7 @@
 """Slack platform implementation for the dev module.
 
 Uses decorator-based command registration via auto-discovery.
-Registers the /sre dev subcommands for google, slack and incident.
+Registers the /sre dev subcommands for google and slack.
 
 Only available in local development (ENVIRONMENT=local).
 """
@@ -15,13 +15,8 @@ from contracts.configuration import host_info
 from contracts.slack.models import CommandPayload, CommandResponse
 from contracts.slack.registrar import SlackCommandRegistrar
 from integrations.slack import LegacySlackBootstrap
-from modules.dev import (
-    google,
-    incident,
-)
-from modules.dev import (
-    slack as slack_dev,
-)
+from modules.dev import google
+from modules.dev import slack as slack_dev
 
 logger = structlog.get_logger()
 
@@ -148,23 +143,6 @@ def handle_slack_dev_command(payload: CommandPayload) -> CommandResponse:
     )
 
 
-def handle_incident_dev_command(payload: CommandPayload) -> CommandResponse:
-    """Handle /sre dev incident - list incidents from DynamoDB."""
-    logger.info(
-        "command_received",
-        command="incident",
-        channel_id=payload.channel_id,
-    )
-
-    if error := _require_dev_environment(payload):
-        return error
-
-    def noop_ack():
-        pass
-
-    return _call_legacy_handler(payload, incident.list_incidents, noop_ack, logger=logger)
-
-
 def register_commands(registrar: SlackCommandRegistrar) -> None:
     """Register dev module commands with the Slack registrar.
 
@@ -194,12 +172,4 @@ def register_commands(registrar: SlackCommandRegistrar) -> None:
         parent="sre.dev",
         description="Slack dev commands",
         description_key="dev.subcommands.slack.description",
-    )
-
-    registrar.register_command(
-        command="incident",
-        handler=handle_incident_dev_command,
-        parent="sre.dev",
-        description="List incidents",
-        description_key="dev.subcommands.incident.description",
     )

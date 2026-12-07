@@ -92,7 +92,6 @@ REGISTERED_COMMAND_TREE: dict[str, bool] = {
     "sre.access.sync.user": False,
     "sre.dev": False,
     "sre.dev.google": False,
-    "sre.dev.incident": False,
     "sre.dev.slack": False,
     "sre.geolocate": False,
     "sre.incident": False,
@@ -179,17 +178,16 @@ def test_sre_incident_subcommand_forwards_to_incident_helper(
 def test_dev_group_acks_and_lists_its_subcommands(slack_command_harness: SlackCommandHarness) -> None:
     """/sre dev is a grouping node: it acks and answers with its subcommand help.
 
-    ``add-incident`` and ``load-incidents`` are retired with the legacy declare, ``stale`` with the legacy
-    stale notice (named changes of kind (d)).
+    The help offers google and slack only; no incident subcommand is offered.
     """
     response = slack_command_harness.dispatch("sre", "dev")
 
     assert response.status == 200
     reply = only_response(slack_command_harness)
     assert reply["response_type"] == "ephemeral"
-    for subcommand in ("google", "incident", "slack"):
+    for subcommand in ("google", "slack"):
         assert f"/sre dev {subcommand}" in reply["text"]
-    for retired in ("add-incident", "load-incidents", "stale"):
+    for retired in ("incident", "add-incident", "load-incidents", "stale"):
         assert f"/sre dev {retired}" not in reply["text"]
 
 

@@ -24,7 +24,7 @@ PROBE = (
     "import server.server\n"
     "import modules.incident.incident_conversation, modules.incident.incident_folder\n"
     "import modules.incident.incident_helper, modules.incident.schedule_retro\n"
-    "import modules.role.role, modules.dev.incident\n"
+    "import modules.role.role\n"
     "import features.incident.core.adapters.google_docs, packages.talent.adapters.google_drive\n"
     "import modules.aws.spending\n"
     "from features.cloud_operations.spending.settings import get_cloud_operations_spending_settings\n"

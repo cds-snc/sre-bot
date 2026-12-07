@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-10-09 16:43
-updated_date: '2026-12-01T21:14:00Z'
+updated_date: '2026-12-07T15:16:00Z'
 labels:
   - incident
   - features
@@ -45,8 +45,8 @@ THIS SLICE
 - [ ] #4 ruff, mypy (no new errors in touched files), lint-imports and pytest tests --ignore=tests/smoke pass
 - [ ] #5 The projection reads the incident list sheet id from [incident_core] list_sheet_id and every subdomain that writes the projection states it as required when it registers (decisions/plugins.md: a plugin states what it requires by resolving it; boot fails naming the key when it is empty). The key itself is already in place (TASK-111.10.3: non-public, declared empty in base.toml, value from the environment only)
 - [ ] #6 The list-sheet projection writer is an incident-owned adapter calling integrations/google_workspace directly; nothing in the incident umbrella uses infrastructure/spreadsheets (TASK-169 ruling, 2026-11-05 (human))
-- [ ] #7 No module imports modules.incident.db_operations or packages.aws_platform for incident data (moved from TASK-145.9 AC #4)
-- [ ] #8 The dev incident commands (list, add-incident, load-incidents in modules/dev/incident.py) are deleted with their registrations; their pins and INVENTORY.md rows are updated
+- [x] #7 No module imports modules.incident.db_operations or packages.aws_platform for incident data (moved from TASK-145.9 AC #4)
+- [x] #8 The dev incident commands (list, add-incident, load-incidents in modules/dev/incident.py) are deleted with their registrations; their pins and INVENTORY.md rows are updated
 - [ ] #9 The projection adapter (append_row, update_status) lands in core before TASK-145.8's status cutover, inert until a writer registers
 <!-- AC:END -->
 
@@ -81,6 +81,8 @@ L0 TASK-145.7.1; L1 TASK-145.7.2; L2a TASK-145.7.3; L2b TASK-145.7.4; L3 TASK-14
 2026-11-06 (TASK-36.1.2 OQ1/OQ6, human-approved): legacy pin and cutover rules apply: decisions/migration.md recipe steps 2 and 4, decisions/transport-slack.md (legacy ids), decisions/testing.md (seams during the legacy migration); checklist in the implementation-planning skill (Legacy Surfaces). Rebuild/cutover task: pins pass with assertions unchanged; fixtures rewired to the target Protocol fakes and their seam-baseline entries removed; legacy_only_* tests for behaviour it ends deleted; modal-internal ids take the plugin prefix, ids on posted messages stay as legacy aliases; new tests in the strict zone (make check-test-seams, TASK-187).
 
 2026-11-16 (TASK-145.12.1 rulings, human): rows keyed by incident id in column F; append and update-status upsert on it (AC #1 reworded); the rebuild job is its own subtask TASK-145.12.3 (145.12.2 had no rebuild in scope).
+
+2026-12-07: AC #7 and #8 met by TASK-145.12.4 (row 18.L11.1): modules/incident/db_operations.py and /sre dev incident deleted; no module imports db_operations, no incident entry in the aws_platform seam baseline; the registered-tree and dev group pins and INVENTORY.md updated (list, add-incident and load-incidents left earlier with TASK-145.12.2 and 145.7.10.1).
 <!-- SECTION:NOTES:END -->
 
 ## Comments

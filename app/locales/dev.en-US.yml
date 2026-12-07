@@ -1,7 +1,6 @@
 dev:
   subcommands.google.description: "Google Workspace development commands"
   subcommands.slack.description: "Slack development commands"
-  subcommands.incident.description: "List incidents"
   help.title: "Dev Commands"
   help.section_header: "Available subcommands:"
   help.footer: "Type `/dev <subcommand> help` for subcommand details."
