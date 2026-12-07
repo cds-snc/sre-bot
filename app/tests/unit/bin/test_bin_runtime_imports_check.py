@@ -103,8 +103,8 @@ def test_runtime_distribution_closure_separates_runtime_from_dev_only() -> None:
 def test_shipped_tree_has_no_unresolvable_imports() -> None:
     """The regression test proper: every shipped import resolves in the prod image.
 
-    This is the check that fails if a dev-only import is reintroduced, which is
-    how ``types_boto3_dynamodb`` reached production from db_operations.py.
+    This is the check that fails if shipped code imports a dev-only
+    distribution such as ``types_boto3_dynamodb``.
     """
     assert checker.find_violations(checker.load_pyproject()) == []
 
