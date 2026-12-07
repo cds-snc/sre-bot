@@ -103,6 +103,7 @@ incident_response:
   show.push_failed: "Couldn't open the update window. Please try again."
   show.channel_skipped: "The incident channel can't be written to, so the change was saved but nothing was posted there."
   show.channel_failed: "The change was saved, but it couldn't be posted to the incident channel."
+  show.projection_failed: "The change was saved, but it couldn't be written to the incident list."
   declare.description: "Declare an incident: opens the form that creates its channel, report and video call."
   declare.examples.default: "`/incident too many 500 errors` - Declare an incident named \"too many 500 errors\"."
   declare.modal.title: "SRE - Start an incident"

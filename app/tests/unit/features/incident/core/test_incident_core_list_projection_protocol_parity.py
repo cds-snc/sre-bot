@@ -5,11 +5,14 @@ stubbed settings; the fake is built bare and its rows are read from itself. Each
 test runs against both, so a consumer tested on the fake sees the adapter's
 rules: a repeated ``append_row`` converges on one row, ``update_status`` on an
 unknown incident writes that incident's full row with the status, two incidents
-are two rows, and the rows are those ``list_rows`` builds.
+are two rows, a later append rewrites the same row with the record's times, and
+the rows are those ``list_rows`` builds.
 """
 
+import dataclasses
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -89,7 +92,7 @@ async def test_status_update_changes_only_the_status_of_an_existing_row(subject:
 
     (row,) = subject.rows()
     assert row[3] == "Reviewed"
-    assert row[5] == "id-1"
+    assert row[10] == "id-1"
 
 
 async def test_two_incidents_are_two_rows(subject: Subject) -> None:
@@ -97,4 +100,15 @@ async def test_two_incidents_are_two_rows(subject: Subject) -> None:
     await subject.projection.append_row(listed_incident("id-1"))
     await subject.projection.append_row(listed_incident("id-2", channel="C999"))
 
-    assert [row[5] for row in subject.rows()] == ["id-1", "id-2"]
+    assert [row[10] for row in subject.rows()] == ["id-1", "id-2"]
+
+
+async def test_a_time_change_rewrites_the_row(subject: Subject) -> None:
+    """A second append after the record gained a time writes it to F, on the same row."""
+    incident = listed_incident()
+    await subject.projection.append_row(incident)
+
+    await subject.projection.append_row(dataclasses.replace(incident, impact_started_at=datetime(2026, 10, 1, 9, 0, tzinfo=UTC)))
+
+    (row,) = subject.rows()
+    assert row[5] == "2026-10-01 09:00"

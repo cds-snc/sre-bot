@@ -111,7 +111,7 @@ class ArchiveSurface:
 
     def list_status(self) -> str:
         """The status cell of the incident's row in the list sheet."""
-        [row] = [row for row in self.projection.rows if row[5] == INCIDENT_ID]
+        [row] = [row for row in self.projection.rows if row[10] == INCIDENT_ID]
         return row[3]
 
     def posted_texts(self) -> list[str]:

@@ -71,7 +71,7 @@ class CloseSurface:
         return shown.value
 
     def list_status(self) -> str:
-        [row] = [row for row in self.projection.rows if row[5] == INCIDENT_ID]
+        [row] = [row for row in self.projection.rows if row[10] == INCIDENT_ID]
         return row[3]
 
     def stored_status(self) -> IncidentStatus:

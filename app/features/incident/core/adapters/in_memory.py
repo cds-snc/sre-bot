@@ -37,7 +37,7 @@ from contracts.workplace import WorkplaceSystem
 from features.incident.common.vocabulary import IncidentRole, IncidentStatus
 from features.incident.core.adapters.google_calendar import meeting_event_id, meeting_summary
 from features.incident.core.adapters.google_docs import timeline_entry_url, timeline_message_key
-from features.incident.core.adapters.list_rows import list_row
+from features.incident.core.adapters.list_rows import list_row, row_index_for
 from features.incident.core.adapters.slack import slack_channel_name, slack_conversation_label, slack_conversation_link
 from features.incident.core.adapters.timeline_items import entry_key
 from features.incident.core.api import CalendarAvailability, MeetingScheduler
@@ -1061,7 +1061,8 @@ class InMemoryCalendarAvailability(CalendarAvailability):
 class InMemoryIncidentListProjection:
     """Hold the incident list rows in memory, one per incident id, built as the Sheets adapter builds them.
 
-    Both methods upsert on the incident id. A conversation of another chat system
+    Both methods upsert on the incident id, finding rows as the adapter does
+    (``row_index_for``: K, then an id in F, then the channel). A conversation of another chat system
     is refused as the adapter refuses it. ``fail_with`` makes every call return
     that error result instead.
     """
@@ -1089,13 +1090,14 @@ class InMemoryIncidentListProjection:
             channel_link=slack_conversation_link(conversation) if conversation is not None else None,
             channel_label=slack_conversation_label(incident) if conversation is not None else None,
         )
-        index = next((i for i, existing in enumerate(self.rows) if existing[5] == incident.id), None)
-        if index is None:
+        channel_id = conversation.vendor_id if conversation is not None else None
+        match = row_index_for(incident.id, channel_id, [[], *(existing[4:] for existing in self.rows)])
+        if match is None:
             self.rows.append(row)
-        elif status_only:
-            self.rows[index][3] = row[3]
+        elif status_only and not match[1]:
+            self.rows[match[0] - 2][3] = row[3]
         else:
-            self.rows[index] = row
+            self.rows[match[0] - 2] = row
         return OperationResult.success(None)
 
 

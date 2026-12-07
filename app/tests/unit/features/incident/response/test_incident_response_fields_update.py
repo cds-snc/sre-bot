@@ -1,14 +1,16 @@
-"""``update_fields``: the record first, then the notice in the record's conversation.
+"""``update_fields``: the record first, then the list row on a time change, then the notice.
 
-Runs over the core in-memory fakes (incident store with its timeline, conversation),
+Runs over the core in-memory fakes (incident store with its timeline, list projection, conversation),
 which the core parity suites hold to the adapters' rules; a test-local subclass fails
 one port or records the call order. Assertions read the fakes back in domain terms
-(the stored fields, the timeline entries, the channel's posts) and the channel stage
-the service returns, since the entry point renders its private lines from it.
+(the stored fields, the timeline entries, the list rows, the channel's posts) and the
+list and channel stages the service returns, since the entry point renders its
+private lines from them. Only the three times are on the list (F to J), so only a
+change naming one of them rewrites the row.
 
 The record is the commit point (decisions/incident-management.md): a refused command
-check or a failed record write posts nothing; a failed or skipped notice is reported
-and never rolls the record back.
+check or a failed record write writes and posts nothing; a failed list write or a
+failed or skipped notice is reported and never rolls the record back.
 """
 
 from dataclasses import replace
@@ -19,7 +21,11 @@ import pytest
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from features.incident.common.vocabulary import Severity
-from features.incident.core.adapters.in_memory import InMemoryIncidentConversation, InMemoryIncidentStore
+from features.incident.core.adapters.in_memory import (
+    InMemoryIncidentConversation,
+    InMemoryIncidentListProjection,
+    InMemoryIncidentStore,
+)
 from features.incident.core.api import ConversationReference, Incident, IncidentChanges, MessageReference
 from features.incident.response.service.fields import FieldsChange, update_fields
 from features.incident.response.service.status import StageOutcome
@@ -46,8 +52,18 @@ async def _update(
     changes: IncidentChanges,
     *,
     channel_id: str = CHANNEL_ID,
+    projection: InMemoryIncidentListProjection | None = None,
 ) -> OperationResult[FieldsChange]:
-    return await update_fields(store, conversations, slack_conversation(channel_id), changes, by=USER_ID, at=AT, notice=NOTICE)
+    return await update_fields(
+        store,
+        projection or InMemoryIncidentListProjection(),
+        conversations,
+        slack_conversation(channel_id),
+        changes,
+        by=USER_ID,
+        at=AT,
+        notice=NOTICE,
+    )
 
 
 def _changed(result: OperationResult[FieldsChange]) -> FieldsChange:
@@ -190,6 +206,7 @@ async def test_a_naive_time_is_a_programming_error() -> None:
     with pytest.raises(ValueError):
         await update_fields(
             _store(),
+            InMemoryIncidentListProjection(),
             InMemoryIncidentConversation(open_ids=[CHANNEL_ID]),
             slack_conversation(CHANNEL_ID),
             IncidentChanges(security_incident=True),
@@ -197,3 +214,91 @@ async def test_a_naive_time_is_a_programming_error() -> None:
             at=datetime(2026, 11, 17, 15, 0),  # noqa: DTZ001 -- the naive time under test
             notice=NOTICE,
         )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        IncidentChanges(impact_started_at=datetime(2026, 10, 1, 9, 0, tzinfo=UTC)),
+        IncidentChanges(detected_at=datetime(2026, 10, 1, 9, 0, tzinfo=UTC)),
+        IncidentChanges(impact_ended_at=datetime(2026, 10, 1, 9, 0, tzinfo=UTC)),
+    ],
+    ids=["impact-start", "detection", "impact-end"],
+)
+async def test_a_time_change_rewrites_the_list_row(changes: IncidentChanges) -> None:
+    """Each of the three times is on the list, so its change writes the incident's row with the new time."""
+    projection = InMemoryIncidentListProjection()
+
+    change = _changed(
+        await _update(_store(), InMemoryIncidentConversation(open_ids=[CHANNEL_ID]), changes, projection=projection)
+    )
+
+    assert change.projection.outcome is StageOutcome.DONE
+    (row,) = projection.rows
+    assert "2026-10-01 09:00" in row[5:8]
+    assert row[10] == INCIDENT_ID
+
+
+async def test_a_change_without_a_time_leaves_the_list_alone() -> None:
+    """Severity and the security flag are not on the list: the list stage is skipped and nothing is written."""
+    projection = InMemoryIncidentListProjection()
+    conversations = InMemoryIncidentConversation(open_ids=[CHANNEL_ID])
+
+    change = _changed(
+        await _update(
+            _store(), conversations, IncidentChanges(severity=Severity.SEV1, security_incident=True), projection=projection
+        )
+    )
+
+    assert change.projection.outcome is StageOutcome.SKIPPED
+    assert projection.rows == []
+
+
+async def test_a_failed_list_write_is_reported_and_the_record_and_notice_stand() -> None:
+    """The list follower's failure is the projection stage's; the record keeps the time and the notice is posted."""
+    store = _store()
+    conversations = InMemoryIncidentConversation(open_ids=[CHANNEL_ID])
+    detected = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
+    failing = InMemoryIncidentListProjection(fail_with=OperationResult.transient_error("sheets down"))
+
+    change = _changed(await _update(store, conversations, IncidentChanges(detected_at=detected), projection=failing))
+
+    assert change.projection.outcome is StageOutcome.FAILED
+    assert (await _stored(store)).detected_at == detected
+    assert _posts(conversations) == (NOTICE,)
+
+
+async def test_the_list_row_is_written_after_the_record_and_before_the_notice() -> None:
+    """The record is the commit point; the list follower runs next, then the notice, as in a status change."""
+    calls: list[str] = []
+
+    class Store(InMemoryIncidentStore):
+        async def update_fields(
+            self, incident_id: str, changes: IncidentChanges, *, by: str, at: datetime
+        ) -> OperationResult[Incident]:
+            calls.append("record")
+            return await super().update_fields(incident_id, changes, by=by, at=at)
+
+    class Projection(InMemoryIncidentListProjection):
+        async def append_row(self, incident: Incident) -> OperationResult[None]:
+            calls.append("list")
+            return await super().append_row(incident)
+
+    class Conversation(InMemoryIncidentConversation):
+        async def post(self, conversation: ConversationReference, text: str, *, blocks=()) -> OperationResult[MessageReference]:  # type: ignore[no-untyped-def]
+            calls.append("channel")
+            return await super().post(conversation, text, blocks=blocks)
+
+    store = Store()
+    store.seed(incident_on(CHANNEL_ID, INCIDENT_ID))
+
+    _changed(
+        await _update(
+            store,
+            Conversation(open_ids=[CHANNEL_ID]),
+            IncidentChanges(impact_ended_at=datetime(2026, 10, 1, 9, 0, tzinfo=UTC)),
+            projection=Projection(),
+        )
+    )
+
+    assert calls == ["record", "list", "channel"]

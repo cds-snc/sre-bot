@@ -2,7 +2,7 @@
 
 ``FakeSheetsService`` answers the four calls the incident list projection makes
 (``get``, ``update``, ``batchUpdate``, ``append`` on ``spreadsheets().values()``)
-over an in-memory grid of six-column rows, and records every request with its
+over an in-memory grid of eleven-column rows (A-K), and records every request with its
 keyword arguments, the ``num_retries`` its ``execute`` received and the thread it
 ran on.
 """
@@ -23,8 +23,20 @@ from features.incident.common.vocabulary import IncidentStatus
 from features.incident.core.adapters import google_sheets, slack
 from features.incident.core.domain import ConversationReference, Incident, ReportReference
 
-COLUMNS = 6
-HEADER = ["Date", "Incident", "Product", "Status", "Channel", "Incident id"]
+COLUMNS = 11
+HEADER = [
+    "Date",
+    "Name",
+    "Team",
+    "Status",
+    "Channel",
+    "start-of-impact time",
+    "detection time",
+    "end-of-impact time",
+    "ttr (time to recovery)",
+    "ttd (time to detect)",
+    "Incident id",
+]
 
 
 @dataclass
@@ -68,7 +80,7 @@ class FakeSheetsService:
 
     def get(self, **kwargs: Any) -> _Pending:
         def run() -> dict[str, Any]:
-            return {"values": [_trimmed(row[4:6]) for row in self.rows]}
+            return {"values": [_trimmed(row[4:11]) for row in self.rows]}
 
         return self._pending("get", kwargs, run)
 
@@ -95,7 +107,7 @@ class FakeSheetsService:
         return self._pending("append", kwargs, run)
 
     def _set(self, a1_range: str, values: list[list[str]]) -> None:
-        match = re.fullmatch(r"Sheet1!([A-F])(\d+)(?::([A-F])\d+)?", a1_range)
+        match = re.fullmatch(r"Sheet1!([A-K])(\d+)(?::([A-K])\d+)?", a1_range)
         assert match is not None, a1_range
         column, row = ord(match.group(1)) - ord("A"), int(match.group(2)) - 1
         for offset, value in enumerate(values[0]):
@@ -126,6 +138,16 @@ REPORT_URL = "https://docs.google.com/document/d/abc/edit"
 CHANNEL_LINK = "https://slack.com/app_redirect?channel=C123&team=T0SLACK"
 CHANNEL_FORMULA = f'=HYPERLINK("{CHANNEL_LINK}", "#2026-10-01-database-outage")'
 REPORT_FORMULA = f'=HYPERLINK("{REPORT_URL}", "Database outage")'
+
+
+def sheet_row(a: str, b: str, c: str, d: str, e: str, *, f: str = "", key: str = "") -> list[str]:
+    """One A:K row: the five legacy cells, F (empty, a time or a stray id), the four time cells empty, and K."""
+    return [a, b, c, d, e, f, "", "", "", "", key]
+
+
+def listed_row(status: str = "In Progress", incident_id: str = "id-1") -> list[str]:
+    """The row ``listed_incident`` writes with ``status``: legacy cells, no times, the id in K."""
+    return ["2026-10-01", REPORT_FORMULA, "Notify", status, CHANNEL_FORMULA, "", "", "", "", "", incident_id]
 
 
 def listed_incident(

@@ -470,6 +470,28 @@ def test_a_status_whose_list_write_fails_tells_the_submitter_and_still_tells_the
     assert len(surface.posts()) == 1
 
 
+def test_submitting_a_time_rewrites_the_list_row(surface: _Surface) -> None:
+    instant = int(datetime(2026, 10, 1, 13, 30, tzinfo=UTC).timestamp())
+
+    surface.update("end_impact_time", instant=instant)
+
+    [row] = surface.projection.rows
+    assert row[7] == "2026-10-01 13:30"
+    assert surface.private_lines() == []
+
+
+def test_a_time_whose_list_write_fails_tells_the_submitter_and_still_tells_the_channel(surface: _Surface) -> None:
+    surface.projection = InMemoryIncidentListProjection(
+        fail_with=OperationResult.permanent_error("no sheet", ErrorCode.CONFIG_NOT_CONFIGURED)
+    )
+
+    surface.update("detection_time", instant=int(datetime(2026, 10, 1, 13, 30, tzinfo=UTC).timestamp()))
+
+    assert surface.stored().detected_at == datetime(2026, 10, 1, 13, 30, tzinfo=UTC)
+    assert surface.private_lines() == ["The change was saved, but it couldn't be written to the incident list."]
+    assert len(surface.posts()) == 1
+
+
 def test_an_archived_channel_keeps_the_change_and_tells_the_submitter_nothing_was_posted(surface: _Surface) -> None:
     surface.show()
     surface.press("severity")

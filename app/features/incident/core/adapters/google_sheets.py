@@ -4,9 +4,9 @@ The only module in features/incident/ that reaches Google Sheets, through
 ``integrations.google_workspace`` (never ``infrastructure.spreadsheets``).
 ``GoogleSheetsIncidentListProjection`` is the ``IncidentListProjection`` behind
 ``core.api``: each method runs one blocking function through ``asyncio.to_thread``
-that looks the incident's row up by its id (column F, falling back to the
-channel in column E for rows written before F existed) and then rewrites,
-updates or appends it. The sheet is written, never read as a source of truth
+that looks the incident's row up by its id (column K, falling back to the id in
+column F for rows written before the key moved to K, then to the channel in
+column E for legacy rows) and then rewrites, updates or appends it. The sheet is written, never read as a source of truth
 (decisions/workplace-systems.md, rule 5). Settings are read at call time.
 """
 
@@ -41,11 +41,13 @@ _UNPARSABLE_RANGE = "Unable to parse range"
 def _write_row(spreadsheet_id: str, incident: Incident, row: list[str], *, status_only: bool) -> None:
     """Upsert the incident's row; blocking.
 
-    Reads E:F as typed, then updates the row found (A:F, or D and, for a row found by channel, F) or appends
-    the full row once: an append has no idempotency key, so its SDK retry is off.
+    Reads E:K as typed, then updates the row found: only D for a status change on
+    a row keyed in K, otherwise the whole row A:K, which keys a row found by a
+    fallback; with no row, appends the full row once: an append has no
+    idempotency key, so its SDK retry is off.
     """
     values = get_sheets_service(scopes=SHEETS_SCOPES).spreadsheets().values()
-    found = values.get(spreadsheetId=spreadsheet_id, range="Sheet1!E:F", valueRenderOption="FORMULA").execute()
+    found = values.get(spreadsheetId=spreadsheet_id, range="Sheet1!E:K", valueRenderOption="FORMULA").execute()
     channel_id = incident.conversation.vendor_id if incident.conversation is not None else None
     body: ValueRange = {"values": [row]}
     match = row_index_for(incident.id, channel_id, found.get("values", []))
@@ -54,16 +56,12 @@ def _write_row(spreadsheet_id: str, incident: Incident, row: list[str], *, statu
             spreadsheetId=spreadsheet_id, range="Sheet1!A:A", valueInputOption=_INPUT, insertDataOption="INSERT_ROWS", body=body
         ).execute(num_retries=0)
         return
-    number, by_channel = match
-    if not status_only:
-        values.update(
-            spreadsheetId=spreadsheet_id, range=f"Sheet1!A{number}:F{number}", valueInputOption=_INPUT, body=body
-        ).execute()
+    number, by_fallback = match
+    if status_only and not by_fallback:
+        data: list[ValueRange] = [{"range": f"Sheet1!D{number}", "values": [[row[3]]]}]
+        values.batchUpdate(spreadsheetId=spreadsheet_id, body={"valueInputOption": _INPUT, "data": data}).execute()
         return
-    data: list[ValueRange] = [{"range": f"Sheet1!D{number}", "values": [[row[3]]]}]
-    if by_channel:
-        data.append({"range": f"Sheet1!F{number}", "values": [[incident.id]]})
-    values.batchUpdate(spreadsheetId=spreadsheet_id, body={"valueInputOption": _INPUT, "data": data}).execute()
+    values.update(spreadsheetId=spreadsheet_id, range=f"Sheet1!A{number}:K{number}", valueInputOption=_INPUT, body=body).execute()
 
 
 class GoogleSheetsIncidentListProjection:

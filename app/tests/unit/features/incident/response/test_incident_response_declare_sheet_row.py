@@ -2,8 +2,8 @@
 
 Runs the declare submission over an in-memory record store and the core in-memory
 list projection (its rows are the Sheets adapter's cells, from the shared row
-format) and conversation. Assertions read the row's six cells and the stored
-record item: column F is the incident id, the status is ``[incident_response]
+format) and conversation. Assertions read the row's cells and the stored
+record item: column K is the incident id, the status is ``[incident_response]
 initial_status`` (Open by default, In Progress when configured), the product cell
 is empty (the record keeps no product), and the item carries no legacy ``logs``
 list (the declare cutover's named changes 3, 6, 7 and 8).
@@ -87,7 +87,7 @@ def test_the_row_keys_on_the_incident_id_starts_open_and_names_no_product(projec
     _declare(records)
 
     [row] = projection.rows
-    assert (row[2], row[3], row[5]) == ("", "Open", INCIDENT_ID)
+    assert (row[2], row[3], row[10]) == ("", "Open", INCIDENT_ID)
     item = records.get(incidents_table(get_incident_core_settings().incidents_table), {"id": INCIDENT_ID}).data
     assert item is not None and "logs" not in item
 
