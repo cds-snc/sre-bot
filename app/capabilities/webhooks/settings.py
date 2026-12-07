@@ -119,6 +119,16 @@ class WebhooksSettings(ConfigurationSlice):
         default=900, ge=1, description="Seconds one upgrade run holds its lease; longer than the job's longest run."
     )
     upgrade_max_items: int = Field(default=1000, ge=1, description="Most records one upgrade run reads; past it the run fails.")
+    # TODO(TASK-37.5): the observation_* keys are deleted with the legacy route's delivery observation.
+    observation_max_in_flight: int = Field(
+        default=4,
+        ge=1,
+        description="Most delivery observations running at once; with none free one is skipped, so they never take the request path's workers.",
+    )
+    observation_max_topic_arns: int = Field(
+        default=10, ge=1, description="Most SNS topics recorded on one instance; a further topic is not recorded."
+    )
+    observation_max_topic_arn_chars: int = Field(default=320, ge=1, description="Longest SNS topic ARN recorded.")
 
     @model_validator(mode="after")
     def _bounds_fit(self) -> Self:

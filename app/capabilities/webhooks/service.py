@@ -11,6 +11,9 @@ dedupe), processes it inline within the deadline, and leaves anything unfinished
 sweeper. The inbox is the one retry point: a post is never retried in process, and a
 platform's ``retry_after`` sets the item's next attempt (decisions/outbound-clients.md). Each
 finished target is recorded on the item, so a retry repeats none of them.
+
+``observe_delivery`` records on an instance what a delivery the legacy route answered showed,
+so protocols are learned from traffic (decisions/webhooks.md section 10).
 """
 
 import asyncio
@@ -18,12 +21,13 @@ import json
 import math
 import random
 import re
+import threading
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
-from functools import partial
+from functools import lru_cache, partial
 from types import MappingProxyType
 from typing import Any
 
@@ -59,15 +63,24 @@ from capabilities.webhooks.domain.messages import (
     channel_message,
     fallback_body,
 )
+from capabilities.webhooks.domain.observation import (
+    DeliverySeen,
+    DeliveryShape,
+    checked_topic_arn,
+    media_class,
+    plan_observation,
+)
 from capabilities.webhooks.interfaces import ChannelPoster, DeliveryPoster, InboxStore, SubscriptionConfirmer, WebhookStore
 from capabilities.webhooks.schemas import HANDLER_ID_PATTERN, sender_kinds_content_kind
-from capabilities.webhooks.settings import WebhooksSettings
+from capabilities.webhooks.settings import WebhooksSettings, get_webhooks_settings
+from capabilities.webhooks.store import INSTANCE_REF, instances_table
 from contracts.content import ContentCatalogue
 from contracts.i18n.translator import Translator
 from contracts.languages import LanguagePolicy, MultilingualText
 from contracts.operations import OperationResult, OperationStatus
 from contracts.plugins.extension_points import ExtensionPointContext
-from contracts.services import ServiceScopeOpener
+from contracts.records import RecordStore, RecordTable
+from contracts.services import ServiceResolver, ServiceScopeOpener
 from contracts.workplace import WorkplaceSystem
 
 logger = structlog.get_logger()
@@ -593,3 +606,87 @@ class WebhookProcessor:
             logger.error(
                 "webhook_dead_lettered", instance_ref=item.instance_ref, kind_id=kind_id, attempts=item.attempts, reason=reason
             )
+
+
+@lru_cache(maxsize=1)
+def observation_slots(size: int) -> threading.BoundedSemaphore:
+    """The process's bulkhead for delivery observations, one per configured size.
+
+    An observation runs after the answer, in the threadpool the legacy route's own requests use;
+    the bulkhead keeps a slow store from taking more than ``size`` of its workers (decisions/reliability.md).
+    """
+    return threading.BoundedSemaphore(size)
+
+
+class DeliveryObserver:
+    """Records what one delivery showed on its instance record: one read and, when something is new, one guarded update.
+
+    A transitional writer outside ``WebhookAdmin`` (decisions/managed-content.md). The record is read and
+    written by its URL key, which is never logged; log lines carry ``instance_ref``. A missing record is
+    never created and a lost guard writes nothing: a later delivery records the fact.
+    TODO(TASK-37.5): delete with the legacy route.
+    """
+
+    def __init__(self, records: RecordStore, table: RecordTable, *, max_topics: int, clock: Callable[[], datetime]) -> None:
+        self._records = records
+        self._table = table
+        self._max_topics = max_topics
+        self._clock = clock
+
+    def observe(self, url_id: str, seen: DeliverySeen) -> None:
+        """Record what ``seen`` adds to the record keyed ``url_id``; a store failure is logged, never raised."""
+        read = self._records.get(self._table, {"id": url_id})
+        if read.status is OperationStatus.NOT_FOUND:
+            logger.debug("webhook_observation_skipped", reason="not_found")
+            return
+        if not read.is_success or not isinstance(read.data, dict):
+            _observation_failed(None, read)
+            return
+        item = read.data
+        instance_ref = item.get(INSTANCE_REF) if isinstance(item.get(INSTANCE_REF), str) else None
+        plan = plan_observation(item, seen, now=self._clock(), max_topics=self._max_topics)
+        if plan is None:
+            return
+        written = self._records.update(self._table, {"id": url_id}, plan.changes, expected=plan.expected)
+        if written.is_success and written.data is not None:
+            logger.info("webhook_delivery_observed", instance_ref=instance_ref, fact=plan.new_fact, topic_added=plan.topic_added)
+        elif written.is_success or written.status is OperationStatus.NOT_FOUND:
+            logger.debug("webhook_observation_skipped", reason="guard_lost", instance_ref=instance_ref)
+        else:
+            _observation_failed(instance_ref, written)
+
+
+def observe_delivery(
+    services: ServiceResolver, url_id: str, shape: DeliveryShape, content_type: str | None, topic_arn: str | None
+) -> None:
+    """Record on the instance keyed ``url_id`` what a delivery the legacy route answered showed; never raises.
+
+    ``content_type`` is mapped onto an allowlist and ``topic_arn`` is kept only for SNS and when it is a
+    well-formed ARN; the caller passes it only once the message's signature verified. With every
+    observation slot busy the delivery is skipped. Any failure is one WARNING, since the delivery was
+    already answered (decisions/reliability.md, best-effort work after an answer).
+    TODO(TASK-37.5): delete with the legacy route.
+    """
+    settings = get_webhooks_settings()
+    slots = observation_slots(settings.observation_max_in_flight)
+    if not slots.acquire(blocking=False):
+        logger.debug("webhook_observation_skipped", reason="busy")
+        return
+    try:
+        topic = checked_topic_arn(topic_arn, settings.observation_max_topic_arn_chars) if shape is DeliveryShape.AWS_SNS else None
+        DeliveryObserver(
+            services.get(RecordStore),
+            instances_table(settings.instances_table_name),
+            max_topics=settings.observation_max_topic_arns,
+            clock=lambda: datetime.now(UTC),
+        ).observe(url_id, DeliverySeen(shape, media_class(content_type), topic))
+    except Exception as error:  # noqa: BLE001 -- the delivery was answered; a failed observation is logged once
+        logger.warning("webhook_observation_failed", instance_ref=None, error_type=type(error).__name__)
+    finally:
+        slots.release()
+
+
+def _observation_failed(instance_ref: str | None, result: OperationResult[Any]) -> None:
+    logger.warning(
+        "webhook_observation_failed", instance_ref=instance_ref, status=result.status.value, error_code=result.error_code
+    )
