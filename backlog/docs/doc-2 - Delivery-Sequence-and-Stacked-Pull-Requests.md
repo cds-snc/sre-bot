@@ -70,7 +70,7 @@ TASK-109 (the service registry) is also required before the capability and featu
 | Critical-path prerequisites | TASK-25.4 (Slack client factory and classifier), TASK-24 (vendor settings, SecuritySettings), TASK-35 (sre single registration) -> TASK-36 (legacy-surface inventory and pinning tests for the 8 Slack command hookimpls) | single PRs; TASK-35 (#1512), TASK-36 (#1513) and TASK-25.4 (#1515) have merged |
 | Legacy-surface pinning | TASK-36.1 (hard-coded slash commands and interactions), TASK-36.2 (webhook route), TASK-36.3 (scheduled jobs), each after TASK-36 | parallel single PRs; each gates the rebuilds that change its surface |
 | Records | TASK-27.4 (rename to RecordStore) -> TASK-27.1 (vendor-neutral read) | two single PRs in order; TASK-27.4 is mechanical, TASK-27.1 a behaviour change |
-| Live defects | TASK-99 (Tier-2 jobs safe to run twice), TASK-72 (i18n memory growth), TASK-86, TASK-95, TASK-96 | single PRs |
+| Live defects | TASK-99 (Tier-2 jobs safe to run twice), TASK-72 (i18n memory growth), TASK-86, TASK-96 (TASK-95 archived 2026-12-07: the webhook pipeline replaces the legacy post path it diagnosed) | single PRs |
 | Vendor cleanup (m-3) | TASK-25.2.6.3, TASK-25.5, TASK-25.6, TASK-25.8, TASK-25.9, TASK-84, TASK-85, TASK-87.1 -> TASK-87.3, TASK-87.2 | parallel single PRs |
 
 ### Wave 1: contracts spine

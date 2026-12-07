@@ -3,9 +3,11 @@ import math
 from typing import Any
 
 import structlog
-from fastapi import APIRouter, Body, HTTPException, Request
+import svcs
+from fastapi import APIRouter, BackgroundTasks, Body, FastAPI, HTTPException, Request
 from slack_sdk import WebClient
 
+from capabilities.webhooks.api import DeliveryShape, observe_delivery
 from infrastructure.security import get_limiter
 from integrations.sentinel import log_to_sentinel
 from models.webhooks import WebhookPayload
@@ -23,6 +25,14 @@ SIGNATURE_HEADER_CANDIDATES = (
     "x-webhook-signature",
 )
 
+# TODO(TASK-37.5): delete with this route; it maps the legacy classification onto the observed shapes.
+_OBSERVED_SHAPES = {
+    "AwsSnsPayload": DeliveryShape.AWS_SNS,
+    "WebhookPayload": DeliveryShape.SLACK_JSON,
+    "SimpleTextPayload": DeliveryShape.TEXT,
+    "AccessRequest": DeliveryShape.ACCESS_REQUEST,
+}
+
 
 def _get_bot_client(request: Request) -> WebClient | None:
     bot = getattr(request.app.state, "bot", None)
@@ -38,6 +48,19 @@ def _signing_indicator_present(request: Request) -> bool:
     return any("signature" in header_name.lower() for header_name in headers)
 
 
+# TODO(TASK-37.5): delete with this route, which records what each delivery showed.
+def _observe_delivery(
+    app: FastAPI, webhook_id: str, shape: DeliveryShape, content_type: str | None, topic_arn: str | None
+) -> None:
+    """Record what an answered delivery showed through the webhooks capability; an app without a service registry records nothing."""
+    try:
+        registry = svcs.fastapi.get_registry(app)
+    except LookupError:
+        return
+    with svcs.Container(registry) as services:
+        observe_delivery(services, webhook_id, shape, content_type, topic_arn)
+
+
 @router.post("/hook/{webhook_id}")
 @limiter.limit(
     "300/minute"
@@ -45,6 +68,7 @@ def _signing_indicator_present(request: Request) -> bool:
 def handle_webhook(
     webhook_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     payload: dict[Any, Any] | str = Body(...),  # noqa: B008 -- FastAPI dependency injection requires a call in the default
 ):
     """Handle incoming webhook requests and post to Slack channel.
@@ -122,6 +146,15 @@ def handle_webhook(
             raise HTTPException(
                 status_code=status_code,
                 detail=webhook_result.message or "Invalid payload",
+            )
+
+        # TODO(TASK-37.5): the observation runs after the answer and only when it is not an error;
+        # an SNS message reaches here only once its signature verified, so its topic is the signed one.
+        observed_shape = _OBSERVED_SHAPES.get(webhook_result.matched_payload_type or "")
+        if observed_shape is not None:
+            topic_arn = payload_dict.get("TopicArn") if observed_shape is DeliveryShape.AWS_SNS else None
+            background_tasks.add_task(
+                _observe_delivery, request.app, webhook_id, observed_shape, request.headers.get("content-type"), topic_arn
             )
 
         if webhook_result.action == "post" and isinstance(webhook_result.payload, WebhookPayload):
