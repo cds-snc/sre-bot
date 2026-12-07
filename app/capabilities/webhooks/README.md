@@ -13,6 +13,7 @@ Turns inbound webhook deliveries from senders that cannot hold an identity (AWS 
 - `domain/inbox.py`, `store.py` and `service.py`: the durable inbox on the records contract. The item's conditional insert is the delivery dedupe; transitions are guarded on state and owner; each finished target is recorded so a retry repeats none; `WebhookProcessor` persists, processes inline within the deadline and sweeps due items.
 - `entrypoints/jobs.py`: the leased sweeper job (built, not registered yet).
 - `domain/instance_upgrade.py` and `entrypoints/instance_upgrade_job.py`: the leased job that brings legacy webhook records to the instance shape (off by default; run procedure below).
+- `domain/observation.py` and `observe_delivery` in `service.py`: what a delivery the legacy route answered showed, recorded on its instance (transitional; section below).
 - `settings.py`: the `[webhooks]` limits, the per-attempt platform timeout, and the ingest bounds (body caps, deadlines, leases, inbox retention, retries, SNS replay bound and fetches).
 
 ## Instance upgrade run procedure
@@ -45,6 +46,29 @@ legacy path and the legacy on/off switch keeps working. It ships with `[webhooks
 - **Rerun.** The legacy create writes records without the marker until it is deleted, so run the job
   again before the instances are assigned a protocol, before the management API lists them (it reads
   by `instance_ref`) and after the legacy create is gone; confirm a complete run before the job is deleted.
+
+## Delivery observations
+
+The legacy route, after answering a delivery it classified, records on the instance record what the
+delivery showed, so the protocol is learned from traffic (decisions/webhooks.md section 10). It is a
+transitional writer outside `WebhookAdmin`, deleted with the legacy route.
+
+- **What is recorded.** One attribute per fact, `observed_<shape>_<media>`, holding the time it was
+  first seen: shape `aws_sns`, `slack_json`, `text` (the `{"text": ...}` body) or `access_request`;
+  media the Content-Type mapped to `json`, `text`, `form`, `absent` or `other`. SNS deliveries add their
+  topic to `observed_topic_arns` (at most `observation_max_topic_arns`, 10), under
+  `observed_topic_revision`. Never a payload value, the raw header, the URL token or an address.
+- **What is not.** Unknown, inactive and refused deliveries, and any delivery the route answers with
+  an error, a Slack failure included: the shadow run records refusals.
+- **When.** After the answer, in the request's background tasks: one read per delivery and a guarded
+  write only when something is new. At most `observation_max_in_flight` (4) run at once; a delivery
+  that finds them busy is not observed, so a slow store never takes the route's workers.
+- **Logs.** `webhook_delivery_observed` (INFO: `instance_ref`, `fact`, `topic_added`) on a write;
+  `webhook_observation_failed` (WARNING) when the store fails, the delivery having been answered.
+- **Reading them.** Read only, run by a human (in the devcontainer, prefix
+  `env -u AWS_ENDPOINT_URL_DYNAMODB`); the filter drops the `id` attribute, the URL token:
+  `aws dynamodb scan --region ca-central-1 --table-name webhooks --output json | jq '[.Items[] | {instance_ref: .instance_ref.S, name: .name.S, observed: with_entries(select(.key | startswith("observed_")))}]'`.
+  An instance with no `observed_*` attribute has sent nothing since the observation shipped.
 
 ## Classification
 

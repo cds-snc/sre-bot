@@ -3,8 +3,8 @@ id: TASK-95
 title: Log payload-shape diagnostics when a webhook post to Slack fails
 status: To Do
 assignee: []
-created_date: '2026-09-15 19:39'
-updated_date: '2026-10-15 17:48'
+created_date: 2026-09-15 19:39
+updated_date: '2026-12-07T15:09:00Z'
 labels:
   - observability
   - webhooks
@@ -14,7 +14,7 @@ references:
   - app/modules/webhooks/slack.py
   - decisions/observability.md
   - app/api/v1/routes/webhooks.py
-  - 'https://github.com/cds-snc/sre-bot/issues/1646'
+  - https://github.com/cds-snc/sre-bot/issues/1646
 priority: high
 ordinal: 212000
 ---
@@ -41,3 +41,9 @@ Related: the block-limit bug fix is a separate task. The two can land in either 
 - [ ] #3 No payload, block or attachment text appears in the logged event (test asserts absence)
 - [ ] #4 Non-Slack exceptions still log webhook_posting_error with the existing fields, and the route still returns 500 (test)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07: archived as superseded (TASK-37.4.2.1 planning, human-approved). Its only target, the legacy route's Slack post-failure path, is deleted by TASK-37.5. The pipeline covers the failure class: limits measured on escaped text with escaping last, webhook_render_failed with the fallback, dead letters at ERROR, and TASK-37.4.2.2's shadow digests (block count, text length) per render (decisions/webhooks.md sections 3, 4 and 9).
+<!-- SECTION:NOTES:END -->

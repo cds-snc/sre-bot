@@ -425,3 +425,8 @@ upgrade_mode = "off"
 upgrade_interval_minutes = 30
 upgrade_lease_ttl_seconds = 900
 upgrade_max_items = 1000
+# What the legacy route records on an instance after answering a delivery (capabilities/webhooks/README.md):
+# observations running at once, and the SNS topics kept per instance and their length.
+observation_max_in_flight = 4
+observation_max_topic_arns = 10
+observation_max_topic_arn_chars = 320

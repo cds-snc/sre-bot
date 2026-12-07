@@ -49,8 +49,10 @@ Planning note: the app has no OpenFeature dependency and configuration.md adds t
 - [ ] #7 The TASK-36.2 pins pass unchanged with every instance on legacy or shadow (test)
 - [ ] #8 An internal ops note says how to move an instance to shadow and how to read the results (review)
 - [ ] #9 The webhooks/sender-kinds content kind becomes required (required=True), so a deployment that mounts the route with no kinds fails boot naming the kind (moved from TASK-37.3 AC #1; boot semantics ship with this PR) (test)
-- [ ] #10 In shadow, each delivery records, keyed by instance_ref, its Content-Type and, for SNS, the topic, and any reason the new route would refuse it (status and rule: media type, body cap, strict JSON, signature, topic); never payload values, and never the URL token (test)
+- [ ] #10 In shadow, each delivery records, keyed by instance_ref, any reason the new route would refuse it (status and rule: media type, body cap, strict JSON, signature, topic); the media types and topics seen are read from TASK-37.4.2.1's observed_* attributes; never payload values, and never the URL token (test)
 - [ ] #11 The ops note lists, per instance, the requests the new route would refuse and the topics learned, so a human can review them before cutover (review)
+- [ ] #12 instances_table and inbox_table have drift tests against terraform/dynamodb.tf (key, indexes, ttl attribute, PITR period equal to the [webhooks] inbox_ttl_seconds default), per cloud-portability.md (test)
+- [ ] #13 A test shows [server] max_body_bytes is at least every [webhooks] *_max_body_bytes (test)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -59,4 +61,5 @@ Planning note: the app has no OpenFeature dependency and configuration.md adds t
 2026-12-01 (TASK-37.4.1.1, human-approved): rerun the shape step (dry run, apply) before the assignment, so records the legacy create wrote since have an instance_ref; this task says how long its own apply window lasts (incident-management.md rule 3).
 
 2026-12-07 (TASK-37.6.1 plan v2, human-approved): the assignment step bumps the instance revision (every writer of an admin-visible attribute does, TASK-37.6.1.1), and an aws_sns assignment sets auth_tier enforce (auth_tier applies only to protocols that can arrive unsigned).
+2026-12-07 hand-off from TASK-37.4.2.1 (plan v2 R5, human-approved): AC #10 narrowed to refusal reasons; media types and topics come from the observation attributes on each instance record: observed_<shape>_<media> (shape aws_sns, slack_json, text, access_request; media json, text, form, absent, other; value the first-seen ISO time) and observed_topic_arns (verified topics, capped) with observed_topic_revision. AC #1 reads the set of shapes: exactly one shape seen assigns a protocol, text assigns the upptime kind, aws_sns with another shape is flagged. The first-seen times allow a 'no new fact for N days' gate. Error answers and refusals are not observed. AC #12 (drift tests, row 22.3a hand-off) and AC #13 (body cap, row 22.3b hand-off) added: both guard the route mount (cloud-portability.md: before the route mounts).
 <!-- SECTION:NOTES:END -->
