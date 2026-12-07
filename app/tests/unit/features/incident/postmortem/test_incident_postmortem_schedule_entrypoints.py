@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from structlog.testing import capture_logs
 
 from contracts.operations.result import OperationResult
 from contracts.slack.models import CommandPayload
@@ -403,6 +404,26 @@ def test_a_refused_booking_replaces_the_working_view_with_a_failure(surface: _Su
 
     assert _text(surface.updated()) == "The retro could not be scheduled. Please try again later."
     assert surface.stored().postmortem_meeting is None
+
+
+def test_a_failure_before_the_search_starts_replaces_the_working_view_with_a_failure(
+    surface: _Surface, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The working view is already shown when the submission's settings are read, so a crash there must not leave it up."""
+    surface.command()
+    view = surface.opened()
+
+    def broken_policy() -> None:
+        raise RuntimeError("policy unreadable")
+
+    monkeypatch.setattr(providers, "slot_policy", broken_policy)
+    with capture_logs() as events:
+        acks = surface.submit(view, required=["U0IC"], optional=[])
+
+    assert acks[0]["response_action"] == "update"
+    assert _text(surface.updated()) == "The retro could not be scheduled. Please try again later."
+    assert "postmortem_schedule_crashed" in [event["event"] for event in events]
+    assert surface.scheduler.requests == []
 
 
 def test_submitting_from_a_channel_that_lost_its_incident_says_so_in_the_view(surface: _Surface) -> None:

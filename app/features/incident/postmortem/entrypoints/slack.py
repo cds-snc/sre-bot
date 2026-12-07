@@ -231,10 +231,11 @@ def handle_schedule_submission(
     ack(response_action="update", view=build_working_view(languages=languages, channel_id=channel_id))
     user_id = str((body.get("user") or {}).get("id", ""))
     log = logger.bind(operation="postmortem_schedule_submission", user_id=user_id, channel_id=channel_id)
-    settings = get_incident_postmortem_settings()
-    picks = _picks(view, settings)
-    policy = providers.slot_policy()
+    # The working view is up from here: anything that raises ends on the failure view, never on it.
     try:
+        settings = get_incident_postmortem_settings()
+        picks = _picks(view, settings)
+        policy = providers.slot_policy()
         with incident_scope(scopes, channel_id) as scope:
             texts = CatalogueScheduleTexts(shared_languages(language_policy(scopes), scope.conversation), policy)
             request = ScheduleRequest(

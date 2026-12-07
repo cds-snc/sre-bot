@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-07T16:35:00Z'
-updated_date: '2026-12-07T17:06:00Z'
+updated_date: '2026-12-07T17:40:00Z'
 labels:
   - incident
   - features
@@ -61,6 +61,10 @@ What landed:
 Size: ~514 production lines added (442 in three new files, mostly slack.py with its docstrings; +72/-25 in modified files), 15 production files: over the plan's ~325 estimate and the gate's ~400; dark (nothing registers the handlers), so the rule-1 exception of the 2026-11-16 ruling applies; stated in the PR body.
 Evidence (from app/): uv run ruff check . -> All checks passed!; make check-import-contracts -> Contracts: 16 kept, 0 broken; check-settings-key-ownership -> OK; check-package-shape -> OK (2 baselined); check-test-seams -> OK (41 strict, 4 legacy baselined); check-task-references -> OK (89 baselined); check-fake-coverage -> OK (4 baselined); mypy -> Found 30 errors in 9 files, none in a touched file (2 in google_calendar.py are the legacy insert_event M3b deletes); pytest tests --ignore=tests/smoke -> 9317 passed (AC #7). mypy was run a second time only to group the errors by file.
 No user-visible change; contributor change notice (EnabledPlugins). Next: M3b (TASK-145.10.4.2) on gh stack add stack-m/task-145.10.4.2-cutover.
+
+2026-12-07, Copilot thread on #1936 (slack.py:236): the submission read its settings, picks and slot policy after the working-view ack and outside the error boundary, so a failure there left the working view up with nothing logged. Fixed in a commit on this layer (made from the M3b session): the three reads moved inside the try; test test_a_failure_before_the_search_starts_replaces_the_working_view_with_a_failure (red, then green). Targeted postmortem tests 178 passed; full gates rerun with M3b.
+
+Full gates with M3b on top: mypy 28 errors in 8 files (none touched); pytest 9264 passed, exit=0.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
