@@ -32,7 +32,7 @@ from features.incident.core.adapters.in_memory import (
     InMemoryLegacyRolesReader,
     InMemoryVideoCall,
 )
-from features.incident.core.api import Incident, ReportReference
+from features.incident.core.api import Incident, PostmortemMeetingReference, ReferenceKind, ReportReference
 from features.incident.response import providers
 from features.incident.response.entrypoints.slack_show import (
     handle_show_command,
@@ -51,6 +51,8 @@ from tests.factories.incident import (
     GOOGLE_TENANT,
     SLACK_TENANT,
     SwitchableRecordStore,
+    binding_on,
+    declared_incident,
     incident_on,
     incident_scopes,
     record_incident_store,
@@ -226,6 +228,26 @@ def test_show_opens_the_information_modal_from_the_record(surface: _Surface) -> 
     }
     assert set(_buttons(view).values()) == {UPDATE_ACTION_ID}
     assert json.loads(view["private_metadata"]) == {"channel_id": CHANNEL_ID, "locale": "en-US"}
+
+
+def test_show_links_the_postmortem_meeting_the_record_holds(surface: _Surface) -> None:
+    store = record_incident_store(surface.records, tenants=TENANTS)
+    asyncio.run(store.create(declared_incident("inc-2")))
+    asyncio.run(store.attach_conversation("inc-2", binding_on("C0OTHER", "inc-2")))
+    meeting = PostmortemMeetingReference(
+        system=WorkplaceSystem.GOOGLE, tenant=GOOGLE_TENANT, vendor_id="ev1", url="https://calendar.example/ev1"
+    )
+    asyncio.run(store.set_reference("inc-2", ReferenceKind.POSTMORTEM_MEETING, meeting))
+
+    surface.show(channel_id="C0OTHER")
+
+    assert "<https://calendar.example/ev1|:calendar: Retro meeting>" in _text(surface.info())
+
+
+def test_show_without_a_postmortem_meeting_shows_no_meeting_line(surface: _Surface) -> None:
+    surface.show()
+
+    assert "Retro meeting" not in _text(surface.info())
 
 
 def test_show_lists_the_five_roles_reading_the_report_when_the_record_holds_none(surface: _Surface) -> None:

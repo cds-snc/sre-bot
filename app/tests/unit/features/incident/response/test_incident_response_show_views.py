@@ -128,3 +128,37 @@ def test_a_reference_without_a_link_shows_its_label_unlinked() -> None:
 
     [links] = [block for block in view["blocks"] if "fields" in block][:1]
     assert [field_["text"] for field_ in links["fields"]] == [":memo: Incident Report", ":headphones: Google Meet"]
+
+
+def test_a_postmortem_meeting_link_is_shown_after_the_call_link() -> None:
+    view = build_show_view(
+        INCIDENT,
+        {},
+        report_link=None,
+        call_link=None,
+        postmortem_link="https://calendar.example/event-1",
+        locale="en-US",
+        channel_id="C0",
+    )
+
+    [links] = [block for block in view["blocks"] if "fields" in block][:1]
+    assert [field_["text"] for field_ in links["fields"]] == [
+        ":memo: Incident Report",
+        ":headphones: Google Meet",
+        "<https://calendar.example/event-1|:calendar: Retro meeting>",
+    ]
+
+
+def test_the_postmortem_meeting_link_is_labelled_in_the_locale() -> None:
+    view = build_show_view(
+        INCIDENT,
+        {},
+        report_link=None,
+        call_link=None,
+        postmortem_link="https://calendar.example/e",
+        locale="fr-FR",
+        channel_id="C0",
+    )
+
+    [links] = [block for block in view["blocks"] if "fields" in block][:1]
+    assert links["fields"][-1]["text"] == "<https://calendar.example/e|:calendar: Réunion de rétro>"

@@ -9,8 +9,8 @@ from features.incident.response.entrypoints.slack_nudge import stale_notice
 pytestmark = pytest.mark.unit
 
 
-def _buttons(languages: tuple[str, ...]) -> list[dict[str, Any]]:
-    [actions] = [block for block in stale_notice(languages, days=14).blocks if block["type"] == "actions"]
+def _buttons(languages: tuple[str, ...], *, schedule: bool = True) -> list[dict[str, Any]]:
+    [actions] = [block for block in stale_notice(languages, days=14, schedule=schedule).blocks if block["type"] == "actions"]
     return cast(list[dict[str, Any]], actions["elements"])
 
 
@@ -29,6 +29,13 @@ def test_each_button_carries_the_action_id_of_the_plugin_that_answers_it() -> No
         ("incident.response.archive", "archive"),
         ("incident.postmortem.schedule", "schedule_retro"),
         ("incident.response.ignore", "ignore"),
+    ]
+
+
+def test_without_the_schedule_button_the_notice_keeps_archive_and_ignore() -> None:
+    assert [button["action_id"] for button in _buttons(("en-US",), schedule=False)] == [
+        "incident.response.archive",
+        "incident.response.ignore",
     ]
 
 

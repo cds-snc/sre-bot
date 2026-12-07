@@ -95,12 +95,18 @@ def build_show_view(
     call_link: str | None,
     locale: str,
     channel_id: str,
+    postmortem_link: str | None = None,
 ) -> dict[str, Any]:
-    """Build the information modal of ``incident`` with ``roles`` and the report and call links."""
+    """Build the information modal of ``incident`` with ``roles``, the report and call links and the retro meeting's link.
+
+    The retro meeting's line is shown only when the record holds a meeting.
+    """
     links = [
         _link(report_link, _t("report", locale)),
         _link(call_link, _t("meet", locale)),
     ]
+    if postmortem_link:
+        links.append(_link(postmortem_link, _t("postmortem", locale)))
     blocks: list[dict[str, Any]] = [
         {"type": "header", "text": {"type": "plain_text", "text": incident.title, "emoji": True}},
         _section(f"*{_t('id', locale)}*: {incident.id}"),

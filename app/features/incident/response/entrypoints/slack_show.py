@@ -79,6 +79,7 @@ class _Shown:
     roles: Mapping[IncidentRole, str | None]
     report_link: str | None
     call_link: str | None
+    postmortem_link: str | None = None
 
 
 @dataclass(frozen=True)
@@ -324,12 +325,20 @@ async def _find_shown(incidents: IncidentStore, conversation: ConversationRefere
     return OperationResult.success(await _shown(found.data))
 
 
-# Read the incident's roles and links; the stored url is the adapters' hint.
+# Read the incident's roles and links; the stored url is the adapters' hint. The retro
+# meeting's link is the one stored with its reference: the calendar owns the meeting's time.
 async def _shown(incident: Incident) -> _Shown:
     roles = await read_incident_roles(incident, providers.legacy_roles_reader())
     report_link = providers.incident_report().link(incident.report) if incident.report is not None else None
     call_link = providers.video_call().link(incident.video_call) if incident.video_call is not None else None
-    return _Shown(incident=incident, roles=roles, report_link=report_link, call_link=call_link)
+    meeting = incident.postmortem_meeting
+    return _Shown(
+        incident=incident,
+        roles=roles,
+        report_link=report_link,
+        call_link=call_link,
+        postmortem_link=meeting.url if meeting is not None else None,
+    )
 
 
 def _show_view(shown: _Shown, locale: str, channel_id: str) -> dict[str, Any]:
@@ -338,6 +347,7 @@ def _show_view(shown: _Shown, locale: str, channel_id: str) -> dict[str, Any]:
         shown.roles,
         report_link=shown.report_link,
         call_link=shown.call_link,
+        postmortem_link=shown.postmortem_link,
         locale=locale,
         channel_id=channel_id,
     )

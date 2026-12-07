@@ -4,8 +4,9 @@ The schedule view has two user pickers (Must attend, defaulting to the incident'
 role holders; Invite, defaulting to the channel's other people; anyone in the
 workspace may be added), the number of days before the search starts, the rules
 the search applies (from the [incident_postmortem] settings) and, once a preview
-ran, who cannot be counted on. The working, outcome and error views replace it
-after submission. No handler opens them yet.
+ran, who cannot be counted on. Each picker and the number of days dispatch their
+changes, so the view is redrawn with a fresh preview. The working, outcome and error
+views replace it after submission. entrypoints/slack.py opens and updates them.
 
 Every string comes from the ``incident_postmortem`` catalogue in ``languages``: the
 opener's language from a command, the instance languages from a button whose payload
@@ -56,8 +57,14 @@ def build_schedule_view(
     policy: SlotPolicy,
     now: datetime,
     overview: AttendeeOverview | None = None,
+    start_after_days: int | None = None,
+    preview_failed: bool = False,
 ) -> dict[str, Any]:
-    """The schedule view, its pickers prefilled; ``overview`` adds the preview's warnings."""
+    """The schedule view, its pickers prefilled; ``overview`` adds the preview's warnings.
+
+    ``start_after_days`` keeps the number a person entered (the setting's default
+    otherwise); ``preview_failed`` says the calendars could not be read for the preview.
+    """
     blocks: list[dict[str, Any]] = [
         _section(_body("schedule.intro", languages)),
         _context(_body("schedule.rules", languages, **_rules(policy, now))),
@@ -66,12 +73,13 @@ def build_schedule_view(
         {
             "type": "input",
             "block_id": START_AFTER_BLOCK_ID,
+            "dispatch_action": True,
             "label": _plain(_label("schedule.start_after.label", languages)),
             "element": {
                 "type": "number_input",
                 "action_id": START_AFTER_ACTION_ID,
                 "is_decimal_allowed": False,
-                "initial_value": str(settings.default_start_offset_days),
+                "initial_value": str(settings.default_start_offset_days if start_after_days is None else start_after_days),
                 "min_value": "0",
                 "max_value": str(settings.max_start_offset_days),
             },
@@ -81,6 +89,8 @@ def build_schedule_view(
         blocks.append(_context(_body("schedule.warning.busy", languages, names=_names(overview.always_busy))))
     if overview is not None and overview.unknown:
         blocks.append(_context(_body("schedule.warning.unknown", languages, names=_names(overview.unknown))))
+    if preview_failed:
+        blocks.append(_context(_body("schedule.warning.preview_failed", languages)))
     return {
         "type": "modal",
         "callback_id": SCHEDULE_CALLBACK_ID,
@@ -177,6 +187,7 @@ def _users_input(
     return {
         "type": "input",
         "block_id": block_id,
+        "dispatch_action": True,
         "optional": optional,
         "label": _plain(_label(f"{key}.label", languages)),
         "hint": _plain(_label(f"{key}.hint", languages)),

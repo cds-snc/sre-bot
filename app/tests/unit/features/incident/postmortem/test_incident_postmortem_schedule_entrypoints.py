@@ -1,0 +1,414 @@
+"""The postmortem schedule flow's Slack entry points: the command, the nudge button, the previews and the submission.
+
+The handlers run over a scope opener resolving an in-memory record store with one
+end-state incident bound to the channel (its commander U0IC; Slack and Google
+configured). The postmortem providers return the core in-memory conversation (four
+members, one a bot), meeting scheduler and calendar availability, and the postmortem
+in-memory holiday calendar, attendee directory and event sink. Views are read from the
+fake reply's recorded calls and the submission's ack; wording comes from the real
+catalogues the directory's conftest loads. Assertions read what the person sees (the
+views and private lines), what was booked and what the record holds.
+
+Authorization: none beyond the command check (the channel's incident): any channel
+member may book the first meeting.
+"""
+
+import asyncio
+import json
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from contracts.operations.result import OperationResult
+from contracts.slack.models import CommandPayload
+from contracts.workplace import WorkplaceSystem
+from features.incident.common.vocabulary import SCHEDULE_POSTMORTEM_ACTION_ID
+from features.incident.core.adapters.in_memory import (
+    InMemoryCalendarAvailability,
+    InMemoryIncidentConversation,
+    InMemoryMeetingScheduler,
+    SeededAccount,
+)
+from features.incident.core.api import BusyInterval, Incident
+from features.incident.postmortem import providers
+from features.incident.postmortem.adapters.in_memory import (
+    InMemoryAttendeeDirectory,
+    InMemoryHolidayCalendar,
+    InMemoryPostmortemEventSink,
+)
+from features.incident.postmortem.entrypoints.slack import (
+    LEGACY_SCHEDULE_VALUES,
+    SCHEDULE_ATTACHMENT_ID,
+    handle_preview,
+    handle_schedule_command,
+    handle_schedule_press,
+    handle_schedule_submission,
+    register,
+)
+from features.incident.postmortem.entrypoints.slack_views import (
+    OPTIONAL_ACTION_ID,
+    OPTIONAL_BLOCK_ID,
+    REQUIRED_ACTION_ID,
+    REQUIRED_BLOCK_ID,
+    SCHEDULE_CALLBACK_ID,
+    START_AFTER_ACTION_ID,
+    START_AFTER_BLOCK_ID,
+)
+from infrastructure.records.in_memory import InMemoryRecordStore
+from tests.factories.incident import (
+    GOOGLE_TENANT,
+    SLACK_TENANT,
+    binding_on,
+    declared_incident,
+    incident_scopes,
+    record_incident_store,
+)
+from tests.factories.slack import FakeSlackRegistrar, FakeSlackReply
+
+pytestmark = pytest.mark.unit
+
+CHANNEL_ID = "C0INCIDENT"
+USER_ID = "U0ASKER"
+TENANTS = {WorkplaceSystem.SLACK: SLACK_TENANT, WorkplaceSystem.GOOGLE: GOOGLE_TENANT}
+EMAILS: dict[str, str | None] = {"U0IC": "ic@example.org", "U0OPS": "ops@example.org", "U0BO": "bo@example.org"}
+WHOLE_SEARCH = BusyInterval(start=datetime(2020, 1, 1, tzinfo=UTC), end=datetime(2100, 1, 1, tzinfo=UTC))
+
+
+class _Surface:
+    """The records, the fakes behind the postmortem providers and the reply sender."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, busy: dict[str, list[BusyInterval]] | None = None) -> None:
+        self.records = InMemoryRecordStore()
+        store = record_incident_store(self.records, tenants=TENANTS)
+        incident = replace(declared_incident("INC1"), title="Checkout outage", incident_commander="U0IC")
+        asyncio.run(store.create(incident))
+        asyncio.run(store.attach_conversation("INC1", binding_on(CHANNEL_ID, "INC1")))
+        self.conversations = InMemoryIncidentConversation(
+            tenant=SLACK_TENANT,
+            open_ids=(CHANNEL_ID,),
+            members={CHANNEL_ID: ("U0IC", "U0OPS", "U0BO", "U0BOT")},
+            people={
+                "U0IC": SeededAccount("ic@example.org"),
+                "U0OPS": SeededAccount("ops@example.org"),
+                "U0BO": SeededAccount("bo@example.org"),
+                "U0BOT": SeededAccount(None, human=False),
+            },
+        )
+        self.scheduler = InMemoryMeetingScheduler()
+        self.availability = InMemoryCalendarAvailability(busy=busy)
+        self.events = InMemoryPostmortemEventSink()
+        self.reply = FakeSlackReply()
+        self.scopes = incident_scopes(self.records, tenants=TENANTS)
+        monkeypatch.setattr(providers, "incident_conversation", lambda: self.conversations)
+        monkeypatch.setattr(providers, "meeting_scheduler", lambda: self.scheduler)
+        monkeypatch.setattr(providers, "calendar_availability", lambda: self.availability)
+        monkeypatch.setattr(providers, "holiday_calendar", InMemoryHolidayCalendar)
+        monkeypatch.setattr(providers, "attendee_directory", lambda: InMemoryAttendeeDirectory(EMAILS))
+        monkeypatch.setattr(providers, "event_sink", lambda: self.events)
+
+    def command(self, text: str = "", *, locale: str = "en-US", channel_id: str = CHANNEL_ID, trigger_id: str = "T0") -> Any:
+        metadata = {"trigger_id": trigger_id} if trigger_id else {}
+        payload = CommandPayload(
+            text=text, user_id=USER_ID, channel_id=channel_id, user_locale=locale, platform_metadata=metadata
+        )
+        return handle_schedule_command(payload, self.reply, self.scopes)
+
+    def press(self, body: dict[str, Any]) -> list[str]:
+        acks: list[str] = []
+        handle_schedule_press(lambda **_: acks.append("ack"), body, self.reply, self.scopes)
+        return acks
+
+    def opened(self) -> dict[str, Any]:
+        [call] = self.reply.calls_to("open_view")
+        view: dict[str, Any] = call["view"]
+        return view
+
+    def preview(self, view: dict[str, Any], *, required: list[str], optional: list[str], days: str = "1") -> list[str]:
+        acks: list[str] = []
+        body = {
+            "type": "block_actions",
+            "user": {"id": USER_ID},
+            "view": {
+                "id": "V0",
+                "hash": "h1",
+                "private_metadata": view["private_metadata"],
+                "state": _state(required, optional, days),
+            },
+            "actions": [{"action_id": REQUIRED_ACTION_ID, "type": "multi_users_select"}],
+        }
+        handle_preview(lambda **_: acks.append("ack"), body, self.reply, self.scopes)
+        return acks
+
+    def submit(self, view: dict[str, Any], *, required: list[str], optional: list[str], days: str = "1") -> list[dict[str, Any]]:
+        """Submit the schedule view; return the ack calls' keyword arguments."""
+        acks: list[dict[str, Any]] = []
+        body = {
+            "user": {"id": USER_ID},
+            "view": {
+                "id": "V0",
+                "callback_id": SCHEDULE_CALLBACK_ID,
+                "private_metadata": view["private_metadata"],
+                "state": _state(required, optional, days),
+            },
+        }
+        handle_schedule_submission(lambda **kwargs: acks.append(kwargs), body, self.reply, self.scopes)
+        return acks
+
+    def updated(self) -> dict[str, Any]:
+        call = self.reply.calls_to("update_view")[-1]
+        assert call["view_id"] == "V0"
+        view: dict[str, Any] = call["view"]
+        return view
+
+    def stored(self) -> Incident:
+        found = asyncio.run(record_incident_store(self.records, tenants=TENANTS).get("INC1"))
+        assert found.data is not None
+        return found.data
+
+    def private_lines(self) -> list[str]:
+        return [call["text"] for call in self.reply.calls_to("post_ephemeral")]
+
+
+@pytest.fixture
+def surface(monkeypatch: pytest.MonkeyPatch) -> _Surface:
+    return _Surface(monkeypatch)
+
+
+def _state(required: list[str], optional: list[str], days: str) -> dict[str, Any]:
+    return {
+        "values": {
+            REQUIRED_BLOCK_ID: {REQUIRED_ACTION_ID: {"type": "multi_users_select", "selected_users": required}},
+            OPTIONAL_BLOCK_ID: {OPTIONAL_ACTION_ID: {"type": "multi_users_select", "selected_users": optional}},
+            START_AFTER_BLOCK_ID: {START_AFTER_ACTION_ID: {"type": "number_input", "value": days}},
+        }
+    }
+
+
+def _press_body(**extra: Any) -> dict[str, Any]:
+    return {
+        "type": "block_actions",
+        "trigger_id": "T0CLICK",
+        "user": {"id": USER_ID},
+        "channel": {"id": CHANNEL_ID},
+        "actions": [{"action_id": SCHEDULE_POSTMORTEM_ACTION_ID, "value": "schedule_retro"}],
+        **extra,
+    }
+
+
+def _text(view: dict[str, Any]) -> str:
+    lines = []
+    for block in view["blocks"]:
+        lines.append(block.get("text", {}).get("text", ""))
+        lines.extend(element.get("text", "") for element in block.get("elements", []))
+    return "\n".join(lines)
+
+
+def _picker(view: dict[str, Any], block_id: str) -> dict[str, Any]:
+    [block] = [block for block in view["blocks"] if block.get("block_id") == block_id]
+    element: dict[str, Any] = block["element"]
+    return element
+
+
+def _languages(view: dict[str, Any]) -> list[str]:
+    languages: list[str] = json.loads(view["private_metadata"])["languages"]
+    return languages
+
+
+# Registration
+
+
+def test_register_claims_the_command_the_previews_the_submission_and_the_nudge_button() -> None:
+    registrar = FakeSlackRegistrar()
+
+    register(registrar, incident_scopes())
+
+    [command] = registrar.commands
+    assert (command["command"], command["parent"]) == ("schedule", "sre.incident")
+    assert set(registrar.block_actions) == {
+        REQUIRED_ACTION_ID,
+        OPTIONAL_ACTION_ID,
+        START_AFTER_ACTION_ID,
+        SCHEDULE_POSTMORTEM_ACTION_ID,
+    }
+    assert list(registrar.view_submissions) == [SCHEDULE_CALLBACK_ID]
+    assert list(registrar.attachment_actions) == [SCHEDULE_ATTACHMENT_ID]
+    assert LEGACY_SCHEDULE_VALUES == {"archive_channel": ("schedule_retro",)}
+    assert registrar.legacy_callback_values == {("archive_channel", "schedule_retro"): SCHEDULE_ATTACHMENT_ID}
+    ids = [*registrar.block_actions, *registrar.view_submissions, *registrar.attachment_actions]
+    assert all(name.startswith("incident.postmortem.") for name in ids)
+
+
+# The command
+
+
+@pytest.mark.parametrize("text", ["", "retro", "Retro"])
+def test_the_command_opens_the_view_with_the_role_holders_required_and_the_other_people_invited(
+    surface: _Surface, text: str
+) -> None:
+    response = surface.command(text)
+
+    assert (response.message, response.ephemeral) == ("", True)
+    view = surface.opened()
+    assert surface.reply.calls_to("open_view")[0]["trigger_id"] == "T0"
+    assert view["callback_id"] == SCHEDULE_CALLBACK_ID
+    assert _picker(view, REQUIRED_BLOCK_ID)["initial_users"] == ["U0IC"]
+    assert _picker(view, OPTIONAL_BLOCK_ID)["initial_users"] == ["U0OPS", "U0BO"]
+    assert _languages(view) == ["en-US"]
+
+
+def test_the_two_pickers_and_the_start_offset_send_their_changes_for_a_preview(surface: _Surface) -> None:
+    surface.command()
+
+    view = surface.opened()
+    inputs = {block["block_id"]: block for block in view["blocks"] if block["type"] == "input"}
+    assert all(
+        inputs[block_id].get("dispatch_action") is True
+        for block_id in (REQUIRED_BLOCK_ID, OPTIONAL_BLOCK_ID, START_AFTER_BLOCK_ID)
+    )
+
+
+def test_the_command_view_is_in_the_invokers_language(surface: _Surface) -> None:
+    surface.command(locale="fr-FR")
+
+    view = surface.opened()
+    assert _languages(view) == ["fr-FR"]
+    assert view["submit"]["text"] == "Planifier"
+
+
+def test_an_unknown_word_after_the_command_says_how_to_use_it_and_opens_nothing(surface: _Surface) -> None:
+    response = surface.command("meeting")
+
+    assert surface.reply.calls_to("open_view") == []
+    assert response.ephemeral is True
+    assert "/sre incident schedule" in response.message
+
+
+def test_the_command_outside_an_incident_channel_says_so_and_opens_nothing(surface: _Surface) -> None:
+    response = surface.command(channel_id="C0ELSEWHERE")
+
+    assert surface.reply.calls_to("open_view") == []
+    assert response.message == "This channel is not an incident channel, so it has no retro to schedule."
+
+
+def test_a_view_that_does_not_open_is_said_privately(monkeypatch: pytest.MonkeyPatch) -> None:
+    surface = _Surface(monkeypatch)
+    surface.reply = FakeSlackReply(OperationResult.transient_error("slack down", "SLACK_DOWN"))
+
+    response = surface.command()
+
+    assert response.message == "The schedule window could not open. Please try again."
+
+
+# The nudge button
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {},
+        {
+            "type": "interactive_message",
+            "callback_id": "archive_channel",
+            "actions": [{"name": "schedule_retro", "value": "schedule_retro"}],
+        },
+    ],
+    ids=["block_action", "legacy_attachment"],
+)
+def test_the_nudge_button_acks_and_opens_the_view_in_the_instance_languages(surface: _Surface, extra: dict[str, Any]) -> None:
+    acks = surface.press(_press_body(**extra))
+
+    assert acks == ["ack"]
+    assert surface.reply.calls_to("open_view")[0]["trigger_id"] == "T0CLICK"
+    assert _languages(surface.opened()) == ["en-US", "fr-FR"]
+
+
+def test_the_nudge_button_outside_an_incident_says_so_privately_in_the_instance_languages(surface: _Surface) -> None:
+    surface.press(_press_body(channel={"id": "C0ELSEWHERE"}))
+
+    assert surface.reply.calls_to("open_view") == []
+    [line] = surface.private_lines()
+    english, french = line.split("\n")
+    assert english == "This channel is not an incident channel, so it has no retro to schedule."
+    assert french.startswith("Ce canal")
+
+
+# The preview
+
+
+def test_a_preview_names_who_is_busy_for_the_whole_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    surface = _Surface(monkeypatch, busy={"bo@example.org": [WHOLE_SEARCH]})
+    surface.command()
+
+    acks = surface.preview(surface.opened(), required=["U0IC"], optional=["U0BO"], days="2")
+
+    assert acks == ["ack"]
+    call = surface.reply.calls_to("update_view")[-1]
+    assert call["hash"] == "h1"
+    view = surface.updated()
+    assert "Busy for the whole search: <@U0BO>" in _text(view)
+    assert _picker(view, OPTIONAL_BLOCK_ID)["initial_users"] == ["U0BO"]
+    assert _picker(view, START_AFTER_BLOCK_ID)["initial_value"] == "2"
+
+
+def test_a_preview_that_cannot_read_the_calendars_keeps_the_view_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    surface = _Surface(monkeypatch)
+    surface.availability.fail_with = OperationResult.transient_error("calendar down", "GOOGLE_UNAVAILABLE")
+    surface.command()
+
+    surface.preview(surface.opened(), required=["U0IC"], optional=[])
+
+    view = surface.updated()
+    assert view["callback_id"] == SCHEDULE_CALLBACK_ID
+    assert "Calendars could not be read for this preview" in _text(view)
+
+
+# The submission
+
+
+def test_submitting_shows_the_working_view_then_the_booked_meeting_and_stores_it(surface: _Surface) -> None:
+    surface.command()
+
+    acks = surface.submit(surface.opened(), required=["U0IC"], optional=["U0BO"])
+
+    [ack] = acks
+    assert ack["response_action"] == "update"
+    assert "Looking for a time that works" in _text(ack["view"])
+    assert "The retro is booked for" in _text(surface.updated())
+    [request] = surface.scheduler.requests
+    assert set(request.attendees) == {"ic@example.org", "bo@example.org"}
+    stored = surface.stored().postmortem_meeting
+    assert stored is not None
+    assert stored.url is not None and stored.url in _text(surface.updated())
+    [event] = surface.events.sent
+    assert (event.incident_id, event.user_id) == ("INC1", USER_ID)
+
+
+def test_a_second_submission_shows_the_meeting_already_booked(surface: _Surface) -> None:
+    surface.command()
+    surface.submit(surface.opened(), required=["U0IC"], optional=[])
+
+    surface.submit(surface.opened(), required=["U0IC"], optional=[])
+
+    assert "already scheduled for" in _text(surface.updated())
+    assert len(surface.scheduler.requests) == 1
+
+
+def test_a_refused_booking_replaces_the_working_view_with_a_failure(surface: _Surface) -> None:
+    surface.scheduler.fail_with = OperationResult.permanent_error("refused", "GOOGLE_FORBIDDEN")
+    surface.command()
+
+    surface.submit(surface.opened(), required=["U0IC"], optional=[])
+
+    assert _text(surface.updated()) == "The retro could not be scheduled. Please try again later."
+    assert surface.stored().postmortem_meeting is None
+
+
+def test_submitting_from_a_channel_that_lost_its_incident_says_so_in_the_view(surface: _Surface) -> None:
+    view = {"private_metadata": json.dumps({"channel_id": "C0ELSEWHERE", "languages": ["en-US"]})}
+
+    surface.submit(view, required=["U0IC"], optional=[])
+
+    assert _text(surface.updated()) == "This channel is not an incident channel, so it has no retro to schedule."
+    assert surface.scheduler.requests == []

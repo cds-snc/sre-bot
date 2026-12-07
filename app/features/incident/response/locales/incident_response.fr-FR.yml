@@ -70,6 +70,7 @@ incident_response:
   show.id: "ID"
   show.report: ":memo: Rapport d'incident"
   show.meet: ":headphones: Google Meet"
+  show.postmortem: ":calendar: Réunion de rétro"
   show.update: "Mettre à jour"
   show.unknown: "Inconnu"
   show.at: "à"

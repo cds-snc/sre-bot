@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-10-09 16:43
-updated_date: '2026-11-25T20:12:00Z'
+updated_date: '2026-12-07T16:36:00Z'
 labels:
   - incident
   - features
@@ -147,6 +147,14 @@ created: 2026-11-25T20:12:00Z
 ---
 
 2026-11-25 (TASK-145.10.3 M2b plan, approved): D6 'English first line' (bilingual confirmation) is superseded by decisions/languages.md (TASK-193): channel posts and the calendar event text use LanguagePolicy.shared_languages in the instance order; views and private replies use reply_languages. Label rule added to languages.md with M2b: where a platform caps a single label below what every language needs (Slack modal title, button) the view shows the first language and the body carries every language; an uncapped label (calendar event title, email subject) carries every language in order joined by ' / '. MeetingRequest gains label (MultilingualText | None) and a str | MultilingualText description in M2b. Existing meeting: shown, booking refused (modify = M4b); deleted outside the bot: recreated by the next schedule.
+
+---
+
+created: 2026-12-07T16:36:00Z
+
+---
+
+2026-12-07 (human): TASK-145.10.4 split into M3a TASK-145.10.4.1 (dark) and M3b TASK-145.10.4.2 (cutover); AC #7 (show displays the meeting link) is M3a's AC #5; AC #4's 'NC1-NC10' is NC1-NC14 in M3b's PR body.
 
 ---
 <!-- COMMENTS:END -->
