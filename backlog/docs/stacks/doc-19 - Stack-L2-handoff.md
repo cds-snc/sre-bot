@@ -3,7 +3,7 @@ id: doc-19
 title: Stack L2 handoff
 type: guide
 created_date: '2026-11-27T18:22:00Z'
-updated_date: '2026-12-01T18:00:00Z'
+updated_date: '2026-12-01T23:00:00Z'
 ---
 ## Stack
 
@@ -30,10 +30,11 @@ Bottom first. A layer is one task, one branch, one PR.
 | 18.L10b.4 | TASK-145.9.2.4 nudge and ignore cutover | `stack-l2/task-145.9.2.4-nudge-cutover` | #1913 | merged | 2026-12-01 16:12 UTC (8d15ec2b); tasks 145.9.2.4 and 145.9.2 Done on main |
 | 18.L10c | TASK-145.9.3 summarize moved into response (pure move, size exception) | `stack-l2/task-145.9.3-summarize-move` | #1920 | merged | 2026-12-01 (09614524), build and deploy run succeeded; task Done |
 | 18.L10d | TASK-145.9.4 coordinator of 18.L10d.1 to 18.L10d.3 | - | - | in review | both ACs checked; Done ships with 18.L10d.3 |
-| 18.L10d.1 | TASK-145.9.4.1 core security guard and transcript rendering (no behaviour change) | `stack-l2/task-145.9.4.1-guard-rendering` | #1921 | in review | bottom open layer, base main, f53d50a4; no open thread; merges once approved; Done ships with the PR |
-| 18.L10d.2 | TASK-145.9.4.2 summarize: command check, confirmation button, reply languages, confirmation event in the core guard | `stack-l2/task-145.9.4.2-summarize-check` | #1923 | in review | caac0975 plus a second commit (OQ3: two error codes replace SummaryStop); production cutover, its own quiet day, once 18.L10d.3 is submitted above it; Done ships with the PR |
-| 18.L10d.3 | TASK-145.9.4.3 organisation switch for AI on security incidents | `stack-l2/task-145.9.4.3-security-ai-switch` | - | ready | approved and implemented 2026-12-01 (OQ1 a, OQ3 a); gates green, 9086 passed; inert at the default; top layer until 18.L11 is submitted; Done ships with the PR |
-| 18.L11 | TASK-145.12.2 list write-only; sheet import and dev incident commands deleted | `stack-l2/task-145.12.2-list-write-only` | - | planned (outline) | after 18.L10d in the stack |
+| 18.L10d.1 | TASK-145.9.4.1 core security guard and transcript rendering (no behaviour change) | `stack-l2/task-145.9.4.1-guard-rendering` | #1921 | merged | 2026-12-01 (ea3cd4f0); task Done |
+| 18.L10d.2 | TASK-145.9.4.2 summarize: command check, confirmation button, reply languages, confirmation event in the core guard | `stack-l2/task-145.9.4.2-summarize-check` | #1923 | merged | 2026-12-01 (0c771ef6), deployed; task Done |
+| 18.L10d.3 | TASK-145.9.4.3 organisation switch for AI on security incidents | `stack-l2/task-145.9.4.3-security-ai-switch` | #1924 | in review | 4e2cf166, rebased onto main 07703965; base main; no open thread; inert at the default; merges once 18.L11 is submitted above it; Done ships with the PR |
+| 18.L11 | TASK-145.12.2 retire /sre incident list and stale (the list sheet is write-only) | `stack-l2/task-145.12.2-list-write-only` | - | ready | approved and implemented 2026-12-01 (30-day usage 0 of 56); two commits; PR opened by the block; #1924 may merge once it is submitted; Done ships with the PR |
+| 18.L11.1 | TASK-145.12.4 delete /sre dev incident and db_operations.py | `stack-l2/task-145.12.4-delete-dev-incident` | - | planned | created 2026-12-01 (human); deletion only, above 18.L11; plan in full at pickup |
 | 18.L11b | TASK-145.12.3 list rebuild job; fills column F; deletes the channel-id fallback | `stack-l2/task-145.12.3-list-rebuild` | - | planned (outline) | after 18.L11; confirm nobody edits the sheet by hand |
 
 ## Side rows (single PRs from main, not layers)
@@ -49,31 +50,29 @@ Bottom first. A layer is one task, one branch, one PR.
 
 ## Position
 
-- 2026-12-01, main 010f72e2 (#1920 then Lane B's #1922 merged): GitHub rebased #1921 (base main, f53d50a4) and #1923 (caac0975) onto 09614524 with the same patches and an identical top tree; both trial-merge clean on 010f72e2. #1888 conflicts.
-- After a layer merges GitHub rebases the stack itself, leaving local branches stale with the same trees. `gh stack rebase` then stops with 'could not determine the previous base', so the rebase is plain git in two steps, pushed with `gh stack push`.
-- /workspace is on `stack-l2/task-145.9.4.3-security-ai-switch`. tmp/task-145.9.4.3/commit.zsh moves the local refs, commits the OQ3 fix to 18.L10d.2, commits 18.L10d.3 above it, pushes and opens its PR. Uncommitted otherwise: doc-17, with the next Stack M commit.
-- The working copy of this doc starts from #1913's version, not main's. To move to a Stack L2 branch: copy it aside, `git restore` it, `git switch`, copy it back.
-- 2026-11-30: INVENTORY.md was repaired in the layers that broke it; no duplicated rows after the rebase onto 198f279f.
-- Attachment aliases: block and attachment actions share one id namespace, so the archive_channel aliases are carried by incident.response.archive_attachment and incident.response.ignore_attachment (TASK-145.13 deletes both, and the alert-button alias).
-- Baselines: mypy 32/10; import contracts 16 kept; test seams 41 strict / 4 legacy from 18.L10d.1 up (5 legacy in 18.L10c) (47 / 6 below).
+- 2026-12-01: main 07703965 (#1888 merged as a989ff77, then #1927). tmp/task-145.12.2/commit.zsh commits 18.L11 in two commits, rebases #1924 onto main (4e2cf166, README rows keep both sides) and 18.L11 above it, pushes both and opens the 18.L11 PR; the branch after it is `stack-l2/task-145.12.4-delete-dev-incident`.
+- #1924 is the bottom layer on main, so GitHub does not rebase it; rebase it by bundle.
+- Baselines: mypy 30/9 from 18.L11 up (32/10 below); test seams 41 strict / 4 legacy.
+- Attachment aliases: the archive_channel aliases are carried by incident.response.archive_attachment and incident.response.ignore_attachment (TASK-145.13 deletes both, and the alert-button alias).
 - Order coupling seen only in a targeted run: tests/modules/webhooks/ before test_webhook_route_payload_surface.py fails 4 payload pins; passes in the full suite's order (Lane B's area).
 - The upgrade job is off (#1895); no legacy writer is left. 18.L12 reruns it, with write capacity raised first or the on-demand billing task (reports on TASK-145.13).
-- Tooling: `gh stack sync` aborts a rebase on conflict; use `gh stack rebase`, resolve, `gh stack rebase --continue`. It refuses untracked files: exclude them through core.excludesFile for that shell, never stash them. Before any push or PR command, `gh pr list --head <branch> --state all`.
+- Tooling: `gh stack sync` aborts a rebase on conflict; `gh stack rebase` refuses untracked files (core.excludesFile for that shell; never stash them). Before any push or PR command, `gh pr list --head <branch> --state all`.
 - Background agents: none.
 
 ## Next actions
 
-1. **human**: run tmp/task-145.9.4.3/commit.zsh, then `gh stack add stack-l2/task-145.12.2-list-write-only`.
-2. **human**: review #1921, #1923, then 18.L10d.3. #1921 merges once approved; #1923 after it on its own quiet day; 18.L10d.3 waits for 18.L11 above it.
-3. **human**: ask the security officer whether the configured model is approved for security incidents; not approved: a one-line production.toml PR once 18.L10d.3 is deployed.
-4. **agent**: plan 18.L11 (TASK-145.12.2) in full and stop for approval.
+1. **human**: run tmp/task-145.12.2/commit.zsh (18.L11, then the next branch).
+2. **human**: review #1924 and the 18.L11 PR; #1924 may merge once approved, after 18.L11 is submitted.
+3. **agent**: plan 18.L11.1 (TASK-145.12.4) in full on stack-l2/task-145.12.4-delete-dev-incident and stop for approval; TASK-205 (incident tables on-demand) is a single PR from main that 18.L12 waits on.
+4. **human**: ask the security officer whether the configured model is approved for security incidents; not approved: a one-line production.toml PR once #1924 is deployed.
 
 ## Open decisions
 
 1. Type-check tests? `[tool.mypy] exclude = ["^tests/"]` hides missed awaits and stale test stubs (69 pre-existing test-only errors in 6 files, found at L3b). Whether to open a task is the human's call; not part of this stack.
 2. 18.L10b.4 AC #2: a completed claim lives `[coordination] record_ttl_seconds` (an hour), so a second run over an hour later the same UTC day could post again. Accepted as documented (human, 2026-11-30).
-3. 18.L10b.4 N12 (the Sentinel event follows a successful post) and N13 (a failed ignore tells the presser), both kind (a), added in the layer: approved (human, 2026-11-30).
+3. 18.L11 (TASK-145.12.2): settled by the human on 2026-12-01: retired by usage, split, AC moves, 18.L12 waits on TASK-205.
+4. 18.L10b.4 N12 (the Sentinel event follows a successful post) and N13 (a failed ignore tells the presser), both kind (a), added in the layer: approved (human, 2026-11-30).
 
 ## Planning queue
 
-- Outline only, plan in full at pickup: 18.L11 (TASK-145.12.2), 18.L11b (TASK-145.12.3).
+- Plan in full at pickup: 18.L11.1 (TASK-145.12.4). Outline only, plan in full at pickup: 18.L11b (TASK-145.12.3).

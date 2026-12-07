@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-10-09 16:43
-updated_date: '2026-11-16T13:16:00Z'
+updated_date: '2026-12-01T21:14:00Z'
 labels:
   - incident
   - features
@@ -41,7 +41,7 @@ THIS SLICE
 <!-- AC:BEGIN -->
 - [ ] #1 No code reads the incident list sheet as input to a decision; the projection adapter exposes only append and update-status (both upsert on the incident id)
 - [ ] #2 The sheet import (create_missing_incidents and its caller) is deleted with its tests; no code writes a legacy-shape incident item; the rerun of the TASK-145.5.7 job (dry run then apply, per environment) after deploy is recorded in the notes
-- [ ] #3 /sre incident list (active and stale) reads IncidentStore.list_open over the open index; the sheet's duplicate-row check before the append is removed because the declare appends the projection row once inside its idempotent write; the rebuild job is the only whole-table read, through RecordStore.read_all with max_items from [incident_core] full_read_max_items (features/incident/common/settings.py, added by TASK-145.5.7) (decisions/cloud-portability.md contract 4: a whole-table read is never a lookup or a listing)
+- [ ] #3 /sre incident list and stale are retired (no listing reads the sheet or the records; a listing returns with TASK-165.2, behind its visibility policy); the sheet's duplicate-row check before the append is removed because the declare appends the projection row once inside its idempotent write; the rebuild job is the only whole-table read, through RecordStore.read_all with max_items from [incident_core] full_read_max_items (features/incident/common/settings.py, added by TASK-145.5.7) (decisions/cloud-portability.md contract 4: a whole-table read is never a lookup or a listing)
 - [ ] #4 ruff, mypy (no new errors in touched files), lint-imports and pytest tests --ignore=tests/smoke pass
 - [ ] #5 The projection reads the incident list sheet id from [incident_core] list_sheet_id and every subdomain that writes the projection states it as required when it registers (decisions/plugins.md: a plugin states what it requires by resolving it; boot fails naming the key when it is empty). The key itself is already in place (TASK-111.10.3: non-public, declared empty in base.toml, value from the environment only)
 - [ ] #6 The list-sheet projection writer is an incident-owned adapter calling integrations/google_workspace directly; nothing in the incident umbrella uses infrastructure/spreadsheets (TASK-169 ruling, 2026-11-05 (human))
@@ -91,6 +91,22 @@ created: 2026-11-09T18:37:00Z
 ---
 
 Stack L OQ assessment 2026-11-09 (OQ3): AC #6 is delivered by the L4c projection adapter, before this task's L11 cutover, because 145.8's status fan-out needs the writer. OQ17: the dev incident commands (modules/dev/incident.py list, add-incident, load-incidents) are deleted in L11 under AC #2; pins test_slack_command_registration_surface.py:88, :91, :207 and INVENTORY.md:121 updated there.
+
+---
+
+created: 2026-12-01T20:31:00Z
+
+---
+
+2026-12-01 (TASK-145.12.2 program-scope assessment, proposed): AC #3's first clause (list reads list_open) conflicts with retiring an unused list and stale by usage (migration.md step 4 kind (d), TASK-145.8.6 precedent); AC #2's rerun after this task and AC #7 move as in TASK-145.12.2's plan section 5. Last legacy writers were deleted by TASK-145.7.10.1 (#1901). Needs the human's yes.
+
+---
+
+created: 2026-12-01T21:14:00Z
+
+---
+
+2026-12-01 (human, TASK-145.12.2 approval): AC #3 first clause reworded (list and stale retired).
 
 ---
 <!-- COMMENTS:END -->

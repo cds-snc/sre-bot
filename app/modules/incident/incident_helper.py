@@ -1,6 +1,4 @@
-import re
 from collections.abc import Callable
-from datetime import datetime
 
 from slack_bolt import Ack, App, Respond
 from slack_sdk import WebClient
@@ -10,9 +8,6 @@ from features.incident.common.settings import get_incident_core_settings
 from features.incident.common.vocabulary import SCHEDULE_POSTMORTEM_ACTION_ID
 from features.incident.core.adapters import google_docs as incident_drive
 from integrations.slack import (
-    channels as slack_channels,
-)
-from integrations.slack import (
     commands as slack_commands,
 )
 from modules.incident import (
@@ -21,14 +16,23 @@ from modules.incident import (
     schedule_retro,
 )
 
-INCIDENT_CHANNELS_PATTERN = r"^incident-\d{4}-"
-
 UPDATES_RETIRED_POINTER = (
     "`/sre incident updates` has been retired. "
     "Use `/sre incident status-update` to draft, review and approve a public status update."
     "\n\n"
     "`/sre incident updates` a été retirée. "
     "Utilisez `/sre incident status-update` pour rédiger, réviser et approuver une mise à jour publique."
+)
+
+# TODO(TASK-145.13): deleted with the legacy dispatcher.
+LIST_RETIRED_POINTER = (
+    "`/sre incident list` and `/sre incident stale` have been retired. "
+    "The bot posts a daily notice in the channel of each open incident that has gone quiet, "
+    "and the incident list sheet shows the incidents."
+    "\n\n"
+    "`/sre incident list` et `/sre incident stale` ont été retirées. "
+    "Le bot publie un avis quotidien dans le canal de chaque incident ouvert devenu inactif, "
+    "et la feuille de la liste des incidents présente les incidents."
 )
 
 logger = get_logger()
@@ -47,7 +51,6 @@ Usage:
 
 *Incident-level actions (no resource):*
 • close        - Close the current incident
-• list         - List incidents or resources
 • summarize    - Summarize the channel to catch up someone joining the incident
 • draft        - Draft an incident report from the channel into a new document
 • help         - Show this help message
@@ -55,7 +58,6 @@ Usage:
 • show         - Show details of the current incident
 
 *Examples:*
-- `/sre incident list --stale`
 - `/sre incident close`
 - `/sre incident show`
 - `/sre incident summarize`
@@ -70,7 +72,6 @@ Usage:
 *Legacy commands (will be deprecated after 2025-11-01):*
 • create-folder
 • list-folders
-• stale
 
 _For details on each resource, use:_
 `/sre incident <resource> help`
@@ -90,7 +91,6 @@ Utilisation:
 
 *Actions pour l'incident (sans ressource):*
 • close        - Clore l'incident en cours
-• list         - Lister les incidents ou ressources
 • summarize    - Résumer le canal pour informer une personne rejoignant l'incident
 • draft        - Rédiger une ébauche de rapport d'incident à partir du canal
 • help         - Afficher ce message d'aide
@@ -98,7 +98,6 @@ Utilisation:
 • show         - Afficher les détails de l'incident en cours
 
 *Exemples:*
-- `/sre incident list --stale`
 - `/sre incident close`
 - `/sre incident show`
 - `/sre incident summarize`
@@ -113,7 +112,6 @@ Utilisation:
 *Commandes obsolètes (seront supprimées après le 2025-11-01):*
 • create-folder
 • list-folders
-• stale
 
 _Pour les détails sur chaque resource, utilisez:_
 `/sre incident <resource> help`
@@ -143,12 +141,12 @@ def get_incident_actions() -> dict[str, Callable]:
     return {
         "help": handle_help,
         "aide": handle_help,
-        "list": handle_list,
+        "list": handle_retired_list,
         "schedule": handle_schedule,
         # legacy commands
         "create-folder": handle_legacy_create_folder,
         "list-folders": handle_legacy_list_folders,
-        "stale": handle_legacy_stale,
+        "stale": handle_retired_stale,
     }
 
 
@@ -209,26 +207,24 @@ def handle_help(_client, _body, respond, _ack, args, _flags) -> None:
         respond(help_text)
 
 
-def handle_list(client, body, respond, ack, args, _flags):
-    """Handle list command."""
-    list_help_text = """`/sre incident list [options]`
+def handle_retired_list(_client, body, respond, _ack, _args, _flags):
+    """Answer every `/sre incident list` form with the retired-command pointer."""
+    _answer_list_retired("list", body, respond)
 
-*Options:*
-• `active` — lists all active incidents (default; not stale or archived)
-• `stale` — lists all incidents older than 14 days with no activity
 
-Use `/sre incident help` to see a list of commands."""
-    try:
-        option = args.pop(0)
-    except IndexError:
-        option = None
-    match option:
-        case "active":
-            respond("Upcoming feature: list all active incidents.")
-        case "stale":
-            stale_incidents(client, body, ack)
-        case _:
-            respond(list_help_text)
+def handle_retired_stale(_client, body, respond, _ack, _args, _flags):
+    """Answer `/sre incident stale` with the retired-command pointer."""
+    _answer_list_retired("stale", body, respond)
+
+
+def _answer_list_retired(command: str, body: dict, respond: Respond) -> None:
+    logger.info(
+        "incident_list_retired_command",
+        command=command,
+        user_id=body.get("user_id"),
+        channel_id=body.get("channel_id"),
+    )
+    respond(LIST_RETIRED_POINTER)
 
 
 def handle_schedule(client, body, respond, ack, args, _flags):
@@ -315,86 +311,3 @@ def handle_legacy_list_folders(client, body, respond, ack, _args, flags):
     )
     action = "list"
     handle_products(client, body, respond, ack, action, [], flags)
-
-
-def handle_legacy_stale(client, body, respond, ack, _args, _flags):
-    """Handle the legacy stale command."""
-    respond(
-        "The `/sre incident stale` command is deprecated and will be discontinued after 2025-11-01. Please use `/sre incident list --stale` instead."
-    )
-    stale_incidents(client, body, ack)
-
-
-def stale_incidents(client: WebClient, body, ack: Ack):
-    ack()
-
-    placeholder = {
-        "type": "modal",
-        "callback_id": "stale_incidents_view",
-        "title": {"type": "plain_text", "text": "SRE - Stale incidents"},
-        "close": {"type": "plain_text", "text": "Close"},
-        "blocks": [
-            {
-                "type": "section",
-                "text": {
-                    "type": "mrkdwn",
-                    "text": "Loading stale incident list ...(this may take a minute)",
-                },
-            }
-        ],
-    }
-
-    placeholder_modal = client.views_open(trigger_id=body["trigger_id"], view=placeholder)
-
-    # stale_channels = get_stale_channels(client)
-    stale_channels = slack_channels.get_stale_channels(client, INCIDENT_CHANNELS_PATTERN)
-
-    blocks = {
-        "type": "modal",
-        "callback_id": "stale_incidents_view",
-        "title": {"type": "plain_text", "text": "SRE - Stale incidents"},
-        "close": {"type": "plain_text", "text": "Close"},
-        "blocks": [item for sublist in list(map(channel_item, stale_channels)) for item in sublist],
-    }
-
-    client.views_update(view_id=placeholder_modal["view"]["id"], view=blocks)
-
-
-def channel_item(channel):
-    return [
-        {
-            "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": f"<#{channel['id']}>",
-            },
-        },
-        {
-            "type": "context",
-            "elements": [
-                {
-                    "type": "mrkdwn",
-                    "text": (channel["topic"]["value"] if channel["topic"]["value"] else "No information available"),
-                }
-            ],
-        },
-        {"type": "divider"},
-    ]
-
-
-def parse_incident_datetime_string(datetime_string: str) -> str:
-    pattern = r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6}$"
-
-    if re.match(pattern, datetime_string):
-        parsed_datetime = datetime.strptime(datetime_string, "%Y-%m-%d %H:%M:%S.%f")
-        return parsed_datetime.strftime("%Y-%m-%d %H:%M")
-    else:
-        return "Unknown"
-
-
-def convert_timestamp(timestamp: str) -> str:
-    try:
-        datetime_str = datetime.fromtimestamp(float(timestamp)).strftime("%Y-%m-%d %H:%M:%S")
-    except ValueError:
-        datetime_str = "Unknown"
-    return datetime_str

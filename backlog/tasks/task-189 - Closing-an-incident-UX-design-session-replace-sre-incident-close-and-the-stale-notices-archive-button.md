@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T13:43:00Z'
-updated_date: '2026-11-30T15:03:00Z'
+updated_date: '2026-12-01T20:31:00Z'
 labels:
   - incident
   - ux
@@ -61,6 +61,14 @@ created: 2026-11-30T15:03:00Z
 ---
 
 2026-11-30 (human, TASK-145.9.2 OQ4 and OQ8): AC added. Also resolve: the 2026-11-20 ruling (Closed comes after Reviewed, archiving waits for it) against the rebuilt archive button, which closes at once. TASK-145.9.2.4 keeps the three buttons and rewords Ignore's reply, which promised a 14-day delay that never happened.
+
+---
+
+created: 2026-12-01T20:31:00Z
+
+---
+
+2026-12-01 (TASK-145.12.2 program-scope assessment, proposed): AC #3 asks for 90-day usage evidence; the log group keeps 30 days (decisions/observability.md Log destinations, terraform/ecs.tf), so the check can cover 30 days at most. Use the query shape and control query of TASK-145.12.2's plan section 4, and count the plugin's own events (close has been a plugin command since TASK-145.8.5.3).
 
 ---
 <!-- COMMENTS:END -->
