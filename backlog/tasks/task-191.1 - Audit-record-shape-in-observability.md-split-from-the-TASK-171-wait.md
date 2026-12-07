@@ -4,10 +4,13 @@ title: Audit record shape in observability.md (split from the TASK-171 wait)
 status: To Do
 assignee: []
 created_date: '2026-12-07T16:36:00Z'
+updated_date: '2026-12-07T17:35:00Z'
 labels:
   - audit
   - observability
-dependencies: []
+dependencies:
+  - TASK-28.3
+  - TASK-116.1
 parent_task_id: TASK-191
 priority: high
 ordinal: 571000

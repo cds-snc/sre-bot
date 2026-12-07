@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: 2026-09-15 19:39
-updated_date: '2026-12-07T17:23:00Z'
+updated_date: '2026-12-07T17:35:00Z'
 labels:
   - infrastructure
   - phase-4
@@ -42,7 +42,7 @@ Out of scope: security headers and RFC 9457 problem details (TASK-28), and the l
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [x] #1 Middleware tests cover generated, echoed (valid X-Request-ID), forwarded (valid traceparent) and malformed-replaced IDs, and every response carries X-Request-ID
+- [x] #1 Middleware tests cover generated, echoed (valid X-Request-ID), forwarded (valid traceparent) and malformed-replaced IDs, and every response that passes through user middleware carries X-Request-ID; the uncaught-exception 500, answered by Starlette's ServerErrorMiddleware outside it, gets the header from TASK-28's handler
 - [x] #2 A log line emitted inside a route carries request_id, and request_id does not leak between sequential requests (test)
 - [x] #3 The correlation middleware is first in the middleware stack (test)
 - [x] #4 rg finds no correlation_id binding left in app/, or each remaining use is listed in notes with an owner
@@ -52,7 +52,7 @@ Out of scope: security headers and RFC 9457 problem details (TASK-28), and the l
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-## Plan v1 (2026-12-07, row 22.6a, awaiting approval)
+## Plan v1 (2026-12-07, row 22.6a, approved by the human the same day)
 
 Rule: decisions/observability.md Correlation: one ASGI middleware first in the stack; accept a valid inbound traceparent or X-Request-ID, else UUIDv4; bind request_id in contextvars; echo X-Request-ID; malformed inbound ids silently replaced; never an idempotency key. No ADR gap for the middleware itself.
 
@@ -64,7 +64,7 @@ Rule: decisions/observability.md Correlation: one ASGI middleware first in the s
 
 ### Steps (TDD)
 1. Tests first (tests/unit/server/test_server_request_id_binding.py): generated (UUIDv4) when no header; echoed when X-Request-ID is valid; forwarded from a valid traceparent (its trace-id); malformed replaced (bad characters, over the length cap, an all-zero trace-id, version ff); X-Request-ID wins over traceparent; every response carries X-Request-ID, including 413 from the body cap, a CORS preflight and a 500; a log line inside a route carries request_id; two sequential requests do not share it; the middleware is outermost.
-2. app/server/request_id.py: a pure ASGI middleware (not BaseHTTPMiddleware, which runs the endpoint in another task and breaks contextvars and streaming). Validation is linear with no regular expression (security.md Request limits): X-Request-ID 1 to [server] request_id_max_chars characters from [A-Za-z0-9._:@-] (the @ keeps mod_unique_id-style ids, as Rails found); traceparent per W3C Trace Context (version 00, 32 lowercase hex trace-id not all zero, 16 hex parent-id not all zero, 2 hex flags). Binds request_id with structlog.contextvars.bind_contextvars and resets its token in finally; adds X-Request-ID to http.response.start. Lifespan and websocket scopes pass through.
+2. app/server/request_id.py: a pure ASGI middleware (not BaseHTTPMiddleware, which runs the endpoint in another task and breaks contextvars and streaming). Validation is linear with no regular expression (security.md Request limits): X-Request-ID 1 to [server] request_id_max_chars characters from [A-Za-z0-9._:@-] (the @ keeps mod_unique_id-style ids, as Rails found); traceparent per W3C Trace Context (version 00 exactly 55 characters; a higher version other than ff parsed by its first 55 characters, followed by the end or a dash; 32 lowercase hex trace-id not all zero, 16 hex parent-id not all zero, 2 hex flags). Binds request_id with structlog.contextvars.bind_contextvars and resets its token when the app returns; when an exception escapes the binding is kept, so the server's traceback line in the same task carries request_id (the task's context ends with it); adds X-Request-ID to http.response.start. Lifespan and websocket scopes pass through.
 3. [server] request_id_max_chars (typed setting, default 128, 16 to 255; configuration.md: bounds are settings), in the host slice and app/config/base.toml (shared hotspot: keep both sides).
 4. server.py adds it last, so it is first in the stack.
 5. Delete infrastructure/logging/context.py's correlation helpers and their tests and exports (no caller); the module goes if nothing remains.
@@ -94,7 +94,7 @@ About 120 production LOC added, about 140 deleted, 5 production files, plus test
 2026-12-07 (TASK-37.6.1 plan v2, human-approved): taken by Lane B as row 22.6a (TASK-37.6.1.2's problem bodies and TASK-191.1's audit records carry request_id).
 
 2026-12-07 (row 22.6a, plan v1 approved by the human): implemented.
-- server/request_id.py: a pure ASGI middleware, added last in server/server.py so it is outermost. The id is a valid inbound X-Request-ID (1 to [server] request_id_max_chars characters, default 128, bounded 16 to 255, of A-Za-z0-9 . _ : @ -), else the trace-id of a valid W3C traceparent (version 00, lowercase hex, neither trace-id nor parent-id all zero), else a UUIDv4. A malformed value is replaced, never cleaned up. Validation is linear, with no regular expression.
+- server/request_id.py: a pure ASGI middleware, added last in server/server.py so it is outermost. The id is a valid inbound X-Request-ID (1 to [server] request_id_max_chars characters, default 128, bounded 16 to 255, of A-Za-z0-9 . _ : @ -), else the trace-id of a valid W3C traceparent (version 00 exactly 55 characters, or a higher version other than ff parsed by its first 55 characters as the spec requires; lowercase hex; neither trace-id nor parent-id all zero), else a UUIDv4. A malformed value is replaced, never cleaned up. Validation is linear, with no regular expression.
 - AC #1: tests/unit/server/test_server_request_id_binding.py covers generated, echoed, forwarded, malformed-replaced, the precedence and no duplicate header. tests/unit/server/test_server_request_id_wiring.py shows the real app's 413 (body cap), CORS preflight and 404 carry X-Request-ID. One exception: a 500 for an uncaught exception is answered by Starlette's ServerErrorMiddleware, which always sits outside user middleware, so it carries no X-Request-ID. The binding is kept when an exception escapes, so the server's traceback line still carries request_id. The header on that 500 belongs to TASK-28's uncaught-exception handler, which runs in the same task and can read the binding. Sending a 500 from this middleware would pre-empt that handler, so it does not.
 - AC #2: a route's log line carries request_id (LogCapture over merge_contextvars), and sequential requests do not share it.
 - AC #3: user_middleware[0] is RequestIdMiddleware.

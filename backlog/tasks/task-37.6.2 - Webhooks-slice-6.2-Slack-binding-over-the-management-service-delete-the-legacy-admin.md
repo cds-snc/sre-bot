@@ -6,13 +6,16 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-12-07T16:37:00Z'
+updated_date: '2026-12-07T17:35:00Z'
 labels:
   - migration
   - webhooks
   - phase-4
 milestone: m-4
 dependencies:
+  - TASK-37.5
+  - TASK-37.6.1
+  - TASK-36.1.4
   - TASK-47
 references:
   - decisions/webhooks.md

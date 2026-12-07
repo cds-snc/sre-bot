@@ -24,6 +24,7 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "SERVER__PUBLIC_BASE_URL",
         "SERVER__SRE_TEST_CHANNEL_ID",
         "SERVER__MAX_BODY_BYTES",
+        "SERVER__REQUEST_ID_MAX_CHARS",
     ):
         monkeypatch.delenv(name, raising=False)
 

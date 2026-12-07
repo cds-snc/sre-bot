@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-24 20:00
-updated_date: '2026-12-07T16:37:00Z'
+updated_date: '2026-12-07T17:35:00Z'
 labels:
   - plugin-architecture
   - capabilities
@@ -14,6 +14,7 @@ labels:
 milestone: m-7
 dependencies:
   - TASK-191.1
+  - TASK-116.1
 references:
   - decisions/plugin-architecture.md
   - decisions/cloud-portability.md

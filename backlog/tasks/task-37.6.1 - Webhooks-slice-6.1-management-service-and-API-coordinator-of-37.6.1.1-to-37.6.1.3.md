@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-12-07T16:37:00Z'
+updated_date: '2026-12-07T17:35:00Z'
 labels:
   - migration
   - webhooks
@@ -46,7 +46,7 @@ The legacy /sre webhooks surface stays until TASK-37.6.2.
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-## Plan v2 (2026-12-07, after the program-scope assessment; awaiting approval)
+## Plan v2 (2026-12-07, after the program-scope assessment; approved by the human the same day)
 
 Supersedes plan v1. Each item gives the ADR position, prior decisions, upcoming tasks, the fix and the task-scope changes. Decisions marked **(human)** need a ruling; the rest follow from the ADRs.
 

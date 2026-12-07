@@ -17,6 +17,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
+from structlog.testing import LogCapture
 
 from server.request_id import RequestIdMiddleware
 
@@ -93,6 +94,20 @@ def test_a_valid_traceparent_forwards_its_trace_id():
 @pytest.mark.parametrize(
     "traceparent",
     [
+        f"01-{TRACE_ID}-00f067aa0ba902b7-01",
+        f"cc-{TRACE_ID}-00f067aa0ba902b7-09-future-field",
+    ],
+)
+def test_a_future_traceparent_version_forwards_its_trace_id(traceparent):
+    """A version above 00 other than ff is parsed by its first 55 characters, as W3C Trace Context requires."""
+    response = _client().get("/context", headers={"traceparent": traceparent})
+
+    assert response.headers["x-request-id"] == TRACE_ID
+
+
+@pytest.mark.parametrize(
+    "traceparent",
+    [
         f"ff-{TRACE_ID}-00f067aa0ba902b7-01",  # version ff is invalid
         f"00-{'0' * 32}-00f067aa0ba902b7-01",  # all-zero trace-id
         f"00-{TRACE_ID}-{'0' * 16}-01",  # all-zero parent-id
@@ -100,6 +115,10 @@ def test_a_valid_traceparent_forwards_its_trace_id():
         f"00-{TRACE_ID[:-1]}-00f067aa0ba902b7-01",  # short trace-id
         f"00-{TRACE_ID}-00f067aa0ba902b7",  # no flags
         f"00-{TRACE_ID}-00f067aa0ba902b7-01-extra",  # trailing field on version 00
+        f"0g-{TRACE_ID}-00f067aa0ba902b7-01",  # version not hex
+        f"01-{TRACE_ID}-00f067aa0ba902b7-01extra",  # future version: flags not followed by a dash
+        f"01-{TRACE_ID}-00f067aa0ba902b7",  # future version shorter than 55 characters
+        f"01-{'0' * 32}-00f067aa0ba902b7-01",  # future version: all-zero trace-id
         "garbage",
     ],
 )
@@ -153,7 +172,7 @@ def test_request_id_does_not_leak_between_sequential_requests():
 
 def test_a_log_line_inside_a_route_carries_request_id():
     """A structlog event emitted in a route, rendered through merge_contextvars, carries the request id."""
-    captured = structlog.testing.LogCapture()
+    captured = LogCapture()
     saved = structlog.get_config()
     structlog.configure(processors=[structlog.contextvars.merge_contextvars, captured])
 

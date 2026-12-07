@@ -24,6 +24,7 @@ _TRACEPARENT_HEADER = b"traceparent"
 _ID_CHARACTERS = frozenset(ascii_letters + digits + "._:@-")
 _LOWER_HEX = frozenset(digits + hexdigits.lower())
 _TRACEPARENT_VERSION = "00"
+_TRACEPARENT_INVALID_VERSION = "ff"
 _TRACEPARENT_LENGTH = 55  # 2 + 1 + 32 + 1 + 16 + 1 + 2
 
 
@@ -36,14 +37,26 @@ def _lower_hex(value: str) -> bool:
 
 
 def _trace_id(traceparent: str) -> str | None:
-    """The trace-id of a version-00 traceparent, or None when any field is invalid (W3C Trace Context)."""
-    if len(traceparent) != _TRACEPARENT_LENGTH:
+    """The trace-id of a valid traceparent, or None when any field is invalid (W3C Trace Context).
+
+    Version 00 is exactly 55 characters. A higher version other than ff is parsed by its first
+    55 characters, which must be followed by the end of the value or a dash.
+    """
+    version = traceparent[:2]
+    if len(version) != 2 or not _lower_hex(version) or version == _TRACEPARENT_INVALID_VERSION:
         return None
-    fields = traceparent.split("-")
+    if version == _TRACEPARENT_VERSION:
+        well_sized = len(traceparent) == _TRACEPARENT_LENGTH
+    else:
+        rest = traceparent[_TRACEPARENT_LENGTH:]
+        well_sized = len(traceparent) >= _TRACEPARENT_LENGTH and (not rest or rest[0] == "-")
+    if not well_sized:
+        return None
+    fields = traceparent[:_TRACEPARENT_LENGTH].split("-")
     if len(fields) != 4:
         return None
-    version, trace_id, parent_id, flags = fields
-    if version != _TRACEPARENT_VERSION or len(trace_id) != 32 or len(parent_id) != 16 or len(flags) != 2:
+    _, trace_id, parent_id, flags = fields
+    if len(trace_id) != 32 or len(parent_id) != 16 or len(flags) != 2:
         return None
     if not (_lower_hex(trace_id) and _lower_hex(parent_id) and _lower_hex(flags)):
         return None
