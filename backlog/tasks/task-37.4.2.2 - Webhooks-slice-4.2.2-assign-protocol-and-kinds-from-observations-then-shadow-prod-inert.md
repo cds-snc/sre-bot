@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-01T15:42:00Z'
-updated_date: '2026-12-07T15:09:00Z'
+updated_date: '2026-12-07T16:37:00Z'
 labels:
   - migration
   - webhooks
@@ -60,5 +60,6 @@ Planning note: the app has no OpenFeature dependency and configuration.md adds t
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-01 (TASK-37.4.1.1, human-approved): rerun the shape step (dry run, apply) before the assignment, so records the legacy create wrote since have an instance_ref; this task says how long its own apply window lasts (incident-management.md rule 3).
 
+2026-12-07 (TASK-37.6.1 plan v2, human-approved): the assignment step bumps the instance revision (every writer of an admin-visible attribute does, TASK-37.6.1.1), and an aws_sns assignment sets auth_tier enforce (auth_tier applies only to protocols that can arrive unsigned).
 2026-12-07 hand-off from TASK-37.4.2.1 (plan v2 R5, human-approved): AC #10 narrowed to refusal reasons; media types and topics come from the observation attributes on each instance record: observed_<shape>_<media> (shape aws_sns, slack_json, text, access_request; media json, text, form, absent, other; value the first-seen ISO time) and observed_topic_arns (verified topics, capped) with observed_topic_revision. AC #1 reads the set of shapes: exactly one shape seen assigns a protocol, text assigns the upptime kind, aws_sns with another shape is flagged. The first-seen times allow a 'no new fact for N days' gate. Error answers and refusals are not observed. AC #12 (drift tests, row 22.3a hand-off) and AC #13 (body cap, row 22.3b hand-off) added: both guard the route mount (cloud-portability.md: before the route mounts).
 <!-- SECTION:NOTES:END -->

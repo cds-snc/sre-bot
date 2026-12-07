@@ -6,12 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
+updated_date: '2026-12-07T16:37:00Z'
 labels:
   - security
   - webhooks
 milestone: m-4
 dependencies:
-  - TASK-168
+  - TASK-131.1
 references:
   - decisions/security.md
   - decisions/service-accounts.md
@@ -48,3 +49,9 @@ Change notice: developer notice: GitHub Actions and Azure (Sentinel, Logic Apps)
 - [ ] #5 A machine principal holds only the permissions granted to it per authorization.md, and this task opens no route (test + review)
 - [ ] #6 The PR body carries the developer change notice and links a guide per caller class (review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07 (TASK-37.6.1 plan v2, human-approved): waits TASK-131.1 (row 22.6c): machine principals are granted permissions through the role map's machine-principal references; the actor reference is TASK-116.1's.
+<!-- SECTION:NOTES:END -->

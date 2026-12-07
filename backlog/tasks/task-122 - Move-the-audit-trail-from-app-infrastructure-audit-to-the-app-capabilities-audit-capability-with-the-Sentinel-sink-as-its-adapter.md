@@ -6,17 +6,15 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-24 20:00
-updated_date: '2026-11-20T22:05:00Z'
+updated_date: '2026-12-07T17:35:00Z'
 labels:
   - plugin-architecture
   - capabilities
   - audit
 milestone: m-7
 dependencies:
-  - TASK-106
-  - TASK-108
-  - TASK-109
-  - TASK-114.2
+  - TASK-191.1
+  - TASK-116.1
 references:
   - decisions/plugin-architecture.md
   - decisions/cloud-portability.md
@@ -48,6 +46,12 @@ The Sentinel sink moves out of integrations/sentinel into this capability's adap
 - [ ] #5 The adapter and the in_memory.py fake explicitly subclass the api.py Protocol; the AuditTrailService line is removed from app/bin/baselines/fake_coverage.txt and make check-fake-coverage passes
 - [ ] #6 If no earlier cross-area capability built it, this task adds the [plugins.shared] enablement table (plugins.md, product-scope.md, 2026-11-06) and puts the audit capability's key there
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07 (TASK-37.6.1 plan v2, human-approved): taken by Lane B as row 22.6d with TASK-191.1 (the shape). The existing AuditTrailService has no production consumer, so this is a rebuild in capabilities/audit (frozen event on the TASK-191.1 shape, actor reference from TASK-116.1, store on records, fake), not a move; the Pydantic AuditEvent with user_email goes.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

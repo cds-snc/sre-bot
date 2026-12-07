@@ -10,6 +10,7 @@ redaction_extra_keys = []
 public_base_url = "http://127.0.0.1:8000"
 sre_test_channel_id = ""
 max_body_bytes = 524288
+request_id_max_chars = 128
 
 [security]
 # Trusted JWT issuers: one [[security.issuers]] entry each, with issuer,

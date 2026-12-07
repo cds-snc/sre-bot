@@ -8,6 +8,7 @@ from api.router import api_router
 from infrastructure.security import setup_rate_limiter
 from server.configuration import load_host_configuration
 from server.lifespan import build_lifespan
+from server.request_id import RequestIdMiddleware
 
 sns_message_validator = SNSMessageValidator()
 
@@ -50,5 +51,7 @@ def _build_app() -> FastAPI:
         RequestBodyLimitMiddleware,
         max_body_size=configuration.server.max_body_bytes,
     )
+    # Added last, so it is outermost: every answer, the body cap's and CORS's included, carries the id.
+    app.add_middleware(RequestIdMiddleware, max_chars=configuration.server.request_id_max_chars)
     app.include_router(api_router)
     return app

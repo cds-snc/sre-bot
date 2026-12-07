@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-24 20:00
-updated_date: '2026-10-23T17:35:00Z'
+updated_date: '2026-12-07T16:37:00Z'
 labels:
   - plugin-architecture
   - security
@@ -46,3 +46,9 @@ No behaviour change: issuer, audience, algorithm pinning and the dev-bypass doub
 - [ ] #4 ruff, mypy (no new errors in touched files), lint-imports and pytest tests --ignore=tests/smoke pass
 - [ ] #5 JWT and JWKS readers take the IssuerEntry list (TASK-111.8) instead of the issuer_config dict property, which is deleted; the production dev-bypass boot refusal moves with the security code
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07 (TASK-37.6.1 plan v2, human-approved): the contract is carved out as TASK-116.1 (row 22.6b); the move of JWT, JWKS, dev bypass and the limiter to server/security with every importer rewritten stays here, unqueued.
+<!-- SECTION:NOTES:END -->
