@@ -212,7 +212,7 @@ def test_submitting_books_one_retro_event_with_the_selected_attendees(surface: I
     assert view_button(done["view"], value="view_event")["url"] == EVENT_LINK
 
 
-def test_confirm_click_on_the_event_link_is_acknowledged_without_any_call(surface: IncidentSurface) -> None:
+def test_legacy_only_confirm_click_on_the_event_link_is_acknowledged_without_any_call(surface: IncidentSurface) -> None:
     """Opening the booked event from the success view only acknowledges the click."""
     submit(surface, open_retro_modal(surface), "3", "Alice Martin")
     button = view_button(view_updates(surface)[-1]["view"], value="view_event")
@@ -244,7 +244,7 @@ def test_submitting_when_every_attendee_is_booked_shows_the_no_free_time_view(su
     assert surface.slack.client.calls_to("chat_postMessage") == []
 
 
-def test_submitting_when_the_calendar_refuses_the_event_leaves_the_loading_view(surface: IncidentSurface) -> None:
+def test_legacy_only_submitting_when_the_calendar_refuses_the_event_leaves_the_loading_view(surface: IncidentSurface) -> None:
     """A refused booking escapes the handler: the modal stays on the loading view and the channel hears nothing.
 
     The handler acknowledges before it books, so Slack sees the ack; the response is not
