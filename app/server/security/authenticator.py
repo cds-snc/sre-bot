@@ -6,12 +6,13 @@ audience, its pinned asymmetric algorithms, a required expiry) in a worker
 thread, since a key-set fetch on a key miss blocks. Then the token's own type
 decides its kind (RFC 9068 2.2): when the issuer names a token_type, the typ
 header must match it, and a user actor comes only from a Backstage user token
-whose subject is a user entity ref. Any other token has no known kind and is
+whose subject is a full user entity ref (user:<namespace>/<name>). Any other token has no known kind and is
 refused until machine principals are mapped. Neither the token nor its claims
 are logged; a refusal logs the issuer and the reason.
 """
 
 import asyncio
+import re
 from collections.abc import Mapping
 
 import jwt
@@ -29,13 +30,23 @@ from infrastructure.security.settings import SecuritySettings
 logger = structlog.get_logger(__name__)
 
 BACKSTAGE_USER_TYPE = "vnd.backstage.user"
-BACKSTAGE_USER_REF_PREFIX = "user:"
+# A full Backstage user entity ref, as the sign-in resolver issues it in sub: user:<namespace>/<name>.
+# Namespace: [a-zA-Z0-9] runs separated by "-"; name: [a-zA-Z0-9] runs separated by "-", "_" or ".";
+# each at most 63 characters (Backstage descriptor format). Separators split the runs, so no two
+# repeats can match the same characters (security.md, request limits).
+_BACKSTAGE_USER_REF = re.compile(r"user:([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)/([A-Za-z0-9]+(?:[-_.][A-Za-z0-9]+)*)")
+_ENTITY_PART_MAX = 63
 DEV_BYPASS_ISSUER = "urn:sre-bot:dev-bypass"
 DEV_BYPASS_SUBJECT = "dev@local"
 
 
 def _refused() -> OperationResult[ActorReference]:
     return OperationResult.error(OperationStatus.UNAUTHORIZED, "Invalid token", ErrorCode.UNAUTHENTICATED)
+
+
+def _is_backstage_user_ref(subject: str) -> bool:
+    match = _BACKSTAGE_USER_REF.fullmatch(subject)
+    return match is not None and all(len(part) <= _ENTITY_PART_MAX for part in match.groups())
 
 
 class JwtAuthenticator:
@@ -75,7 +86,7 @@ class JwtAuthenticator:
         if not isinstance(subject, str) or not subject:
             logger.warning("token_refused", issuer=issuer, reason="no_subject")
             return _refused()
-        if token_type != BACKSTAGE_USER_TYPE or not subject.startswith(BACKSTAGE_USER_REF_PREFIX):
+        if token_type != BACKSTAGE_USER_TYPE or not _is_backstage_user_ref(subject):
             logger.warning("token_refused", issuer=issuer, reason="unknown_actor_kind")
             return _refused()
 

@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@me'
 created_date: '2026-12-07T16:36:00Z'
-updated_date: '2026-12-07T21:46:00Z'
+updated_date: '2026-12-07T21:55:00Z'
 labels:
   - security
   - contracts
@@ -104,6 +104,8 @@ Evidence:
 - flock ... uv run pytest tests --ignore=tests/smoke: first run 1 failed (the masked-name pin above), 9446 passed; after the fix 9447 passed, 0 failed.
 
 Left for the human: commit, push, PR; the developer FYI change notice ships with the PR. No post-deploy check beyond the deploy itself.
+
+2026-12-07 review fixes (#1941, two Copilot threads): (1) an unverified iss that is not a non-empty string (an array or object raised TypeError in the issuer lookup, a 500) is now 'Issuer not found in token' on both paths (get_issuer_from_token), tests on the contract and on get_current_user; (2) a user actor needs a full Backstage user entity ref user:<namespace>/<name> within Backstage's naming rules (namespace [a-zA-Z0-9] runs separated by '-', name runs separated by '-', '_' or '.', each at most 63; sub is canonical per the Backstage identity-resolver docs), not just the user: prefix; 17 malformed subjects refused, 4 valid forms accepted. tests/fixtures/bearer_tokens.py signs raw claims through the JWS layer so malformed claims can be minted. security.md wording aligned.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

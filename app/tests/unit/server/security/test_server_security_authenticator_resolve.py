@@ -76,11 +76,48 @@ async def test_an_rs256_issuer_is_verified_with_its_pinned_algorithm() -> None:
     assert result.is_success
 
 
+@pytest.mark.parametrize(
+    "subject", ["user:default/test.person", "user:team-a/first_last.name-2", "user:default/" + "a" * 63, "user:Default/Jane"]
+)
+async def test_a_full_user_entity_ref_is_a_user(subject: str) -> None:
+    result = await _authenticator().authenticate(mint(_KEY, claims={"sub": subject}))
+
+    assert result.is_success
+    assert result.data is not None and result.data.subject == subject
+
+
+@pytest.mark.parametrize("issuer", [["https://idp.test.invalid/api/auth"], {"a": 1}, 42])
+async def test_a_token_whose_issuer_is_not_a_string_is_refused(issuer: object) -> None:
+    """An unverified iss of the wrong type is refused, never raised past the contract."""
+    _assert_refused(await _authenticator().authenticate(mint(_KEY, claims={"iss": issuer})))
+
+
 async def test_a_token_without_a_subject_is_refused() -> None:
     _assert_refused(await _authenticator().authenticate(mint(_KEY, drop=("sub",))))
 
 
-@pytest.mark.parametrize("subject", ["component:default/some-service", "group:default/team", "user-123"])
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "component:default/some-service",
+        "group:default/team",
+        "user-123",
+        "user:",
+        "user:default",
+        "user:default/",
+        "user:/test.person",
+        "user:jane",
+        "user:default/test person",
+        "user:default/-leading",
+        "user:default/trailing.",
+        "user:default/a..b",
+        "user:de_fault/test.person",
+        "user:default/test.person/extra",
+        "user:default/" + "a" * 64,
+        "user:" + "a" * 64 + "/test.person",
+        "User:default/test.person",
+    ],
+)
 async def test_a_subject_that_is_not_a_user_entity_ref_is_refused(subject: str) -> None:
     _assert_refused(await _authenticator().authenticate(mint(_KEY, claims={"sub": subject})))
 

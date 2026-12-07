@@ -69,8 +69,9 @@ def test_a_missing_token_keeps_the_bare_bearer_challenge(client: TestClient) -> 
         (mint(generate_ec_key()), "Invalid token"),
         (mint(_KEY, claims={"iss": "https://untrusted.test.invalid"}), "Untrusted or missing token issuer"),
         ("not-a-jwt", "Issuer not found in token"),
+        (mint(_KEY, claims={"iss": ["https://idp.test.invalid/api/auth"]}), "Issuer not found in token"),
     ],
-    ids=["wrong-audience", "foreign-key", "untrusted-issuer", "garbage"],
+    ids=["wrong-audience", "foreign-key", "untrusted-issuer", "garbage", "issuer-not-a-string"],
 )
 def test_a_refused_token_gets_the_invalid_token_challenge_and_the_same_body(client: TestClient, token: str, detail: str) -> None:
     response = client.get("/me", headers={"Authorization": f"Bearer {token}"})

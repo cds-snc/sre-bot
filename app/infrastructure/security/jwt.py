@@ -29,11 +29,13 @@ def get_issuer_from_token(token: str) -> str | None:
         token: The JWT token
 
     Returns:
-        The issuer (iss) claim from the token, or None if not present
+        The issuer (iss) claim from the token, or None if it is absent or not a non-empty string
     """
     try:
         unverified_payload = decode(token, options={"verify_signature": False})
-        return unverified_payload.get("iss")
+        issuer = unverified_payload.get("iss")
+        # An unverified claim may be any JSON value; only a non-empty string names an issuer.
+        return issuer if isinstance(issuer, str) and issuer else None
     except Exception as e:
         log = logger.bind(error=str(e))
         log.debug("issuer_extraction_failed")

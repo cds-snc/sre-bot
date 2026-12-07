@@ -6,6 +6,7 @@ real JWT validation (issuer, audience, pinned algorithms, expiry) runs with no
 network call.
 """
 
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -45,7 +46,10 @@ def mint(
     claims: dict[str, Any] | None = None,
     drop: tuple[str, ...] = (),
 ) -> str:
-    """A signed token shaped like a Backstage user identity token, with claims overridden or dropped."""
+    """A signed token shaped like a Backstage user identity token, with claims overridden or dropped.
+
+    The claims are signed as given, with no PyJWT claim validation, so malformed claims can be minted.
+    """
     now = datetime.now(UTC)
     payload: dict[str, Any] = {
         "iss": TEST_ISSUER,
@@ -61,7 +65,9 @@ def mint(
     headers: dict[str, Any] = {"kid": "test-key"}
     if typ is not None:
         headers["typ"] = typ
-    return jwt.encode(payload, private_key, algorithm=algorithm, headers=headers)
+    # Signed through the JWS layer so a claim PyJWT would refuse to encode (a non-string
+    # iss) can still be minted, as a hostile token would carry it.
+    return jwt.api_jws.encode(json.dumps(payload).encode(), private_key, algorithm=algorithm, headers=headers)
 
 
 @dataclass(frozen=True)
