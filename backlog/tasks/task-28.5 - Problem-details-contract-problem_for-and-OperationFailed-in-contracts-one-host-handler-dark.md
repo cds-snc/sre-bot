@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T16:36:00Z'
+updated_date: '2026-12-07T21:17:00Z'
 labels:
   - errors
   - http
@@ -38,3 +39,9 @@ Production: dark (no route raises OperationFailed yet). Revert: one revert.
 - [ ] #3 No existing route's response changes (existing tests pass)
 - [ ] #4 errors-and-http.md records the contract location, 412 and 428 (review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07 (TASK-116.1 plan, human-approved): for UNAUTHORIZED with error code UNAUTHENTICATED the problem handler sends the RFC 6750 3.1 challenge on the 401: bare WWW-Authenticate: Bearer when no token was sent, Bearer error="invalid_token" when one was refused, never an error_description (OWASP generic errors). It replaces the HTTPException the TASK-116.1 route dependency raises today.
+<!-- SECTION:NOTES:END -->

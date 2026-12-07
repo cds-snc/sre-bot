@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-24 20:00
-updated_date: '2026-12-07T16:37:00Z'
+updated_date: '2026-12-07T21:17:00Z'
 labels:
   - plugin-architecture
   - security
@@ -51,4 +51,6 @@ No behaviour change: issuer, audience, algorithm pinning and the dev-bypass doub
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-07 (TASK-37.6.1 plan v2, human-approved): the contract is carved out as TASK-116.1 (row 22.6b); the move of JWT, JWKS, dev bypass and the limiter to server/security with every importer rewritten stays here, unqueued.
+
+2026-12-07 (TASK-116.1 plan, human-approved): the remainder also cuts every route over to the Authenticator contract (contracts/security) and retires get_current_user and the User model; infrastructure.security then joins import-linter contract (k).
 <!-- SECTION:NOTES:END -->

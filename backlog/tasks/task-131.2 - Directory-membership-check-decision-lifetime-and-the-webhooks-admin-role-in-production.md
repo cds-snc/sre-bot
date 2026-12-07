@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T16:36:00Z'
+updated_date: '2026-12-07T21:17:00Z'
 labels:
   - security
   - authorization
@@ -40,3 +41,9 @@ Production: prod. Revert: one revert closes the API again. Change notice: follow
 - [ ] #3 The interim email identity is recorded as tolerated in authorization.md until TASK-83 (review)
 - [ ] #4 Production configuration grants webhooks:admin to one role; a caller outside it gets 403 (smoke)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07 (TASK-116.1 plan, human-approved, Q2): R1-D1's membership by email holds: the forwarded Backstage user token carries an email claim (the CDS sign-in resolver adds it), exposed as ActorReference.display_email. A caller without one is not a member.
+<!-- SECTION:NOTES:END -->

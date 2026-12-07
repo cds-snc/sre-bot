@@ -14,7 +14,8 @@ request_id_max_chars = 128
 
 [security]
 # Trusted JWT issuers: one [[security.issuers]] entry each, with issuer,
-# jwks_uri (https), algorithms (asymmetric) and audience. None by default.
+# jwks_uri (https), algorithms (asymmetric), audience and an optional
+# token_type (the JWT typ header its tokens must carry). None by default.
 issuers = []
 cors_allowed_origins = []
 cors_allowed_methods = ["GET", "POST"]

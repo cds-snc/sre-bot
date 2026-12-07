@@ -156,6 +156,36 @@ def test_invalid_issuer_entry_error_names_the_issuer(tmp_path: Path, old: str, n
         SecuritySettings(_env_file=None)
 
 
+def test_an_entry_without_a_token_type_leaves_the_token_type_unchecked(tmp_path: Path) -> None:
+    """token_type is optional: an entry without it keeps the issuer map it always had."""
+    _install_ci_with(tmp_path, _VALID_ENTRY)
+
+    settings = SecuritySettings(_env_file=None)
+
+    assert settings.issuers[0].token_type is None
+    assert "token_type" not in settings.issuer_config["https://issuer.example.com"]
+
+
+def test_a_token_type_is_kept_on_its_issuer(tmp_path: Path) -> None:
+    """A token_type names the JWT typ header the issuer's tokens must carry."""
+    _install_ci_with(tmp_path, _VALID_ENTRY + 'token_type = "vnd.backstage.user"\n')
+
+    settings = SecuritySettings(_env_file=None)
+
+    assert settings.issuers[0].token_type == "vnd.backstage.user"
+
+
+@pytest.mark.parametrize("value", ['""', '"two words"', '"vnd.backstage.user; q=1"', "1"])
+def test_an_invalid_token_type_fails_naming_the_issuers_key(tmp_path: Path, value: str) -> None:
+    """An empty, spaced, parameterised or non-string token_type fails boot naming [security] issuers."""
+    _install_ci_with(tmp_path, _VALID_ENTRY + f"token_type = {value}\n")
+
+    with pytest.raises(ConfigurationError, match=r"\[security\] issuers") as error:
+        SecuritySettings(_env_file=None)
+
+    assert "token_type" in str(error.value)
+
+
 def test_duplicate_issuer_fails_naming_it(tmp_path: Path) -> None:
     """Two entries for the same issuer are ambiguous and fail boot naming the issuer."""
     _install_ci_with(tmp_path, _VALID_ENTRY + _VALID_ENTRY)

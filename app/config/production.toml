@@ -76,4 +76,8 @@ base_url = "https://canada-holidays.ca/api/v1"
 issuer = "https://backstage.cdssandbox.xyz/api/auth"
 jwks_uri = "https://backstage.cdssandbox.xyz/api/auth/.well-known/jwks.json"
 algorithms = ["ES256"]
+# Backstage cannot audience a token for an outside service, so aud is its own
+# (an accepted risk, decisions/security.md); the typ header keeps its
+# limited-user and legacy tokens out.
 audience = "backstage"
+token_type = "vnd.backstage.user"

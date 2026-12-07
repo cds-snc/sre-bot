@@ -94,10 +94,11 @@ def edge_violations(
 
 
 def authentication_violations(routes: Iterable[MountedRoute], prefix: str, public: Mapping[str, str]) -> list[str]:
-    """Return one message per route under ``prefix`` that skips get_current_user without a recorded decision."""
+    """Return one message per route under ``prefix`` that reads no authenticated caller without a recorded decision."""
     routes = [route for route in routes if route.path.startswith(prefix)]
     problems = [
-        f"{_label(route)} has no get_current_user dependency: authenticate it or record it as public by decision"
+        f"{_label(route)} reads no authenticated caller (neither get_current_user nor an ActorReference dependency"
+        " over an HTTPBearer scheme): authenticate it or record it as public by decision"
         for route in routes
         if not route.authenticated and route.path not in public
     ]

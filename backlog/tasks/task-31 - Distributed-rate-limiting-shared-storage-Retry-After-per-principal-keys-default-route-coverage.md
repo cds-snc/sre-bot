@@ -5,8 +5,8 @@ title: >-
   default route coverage
 status: To Do
 assignee: []
-created_date: '2026-07-07 19:56'
-updated_date: '2026-07-08 16:58'
+created_date: 2026-07-07 19:56
+updated_date: '2026-12-07T21:17:00Z'
 labels:
   - security
   - phase-4
@@ -16,7 +16,7 @@ dependencies:
   - TASK-28
 references:
   - decisions/security.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1285'
+  - https://github.com/cds-snc/sre-bot/issues/1285
 priority: medium
 ordinal: 31000
 ---
@@ -46,3 +46,9 @@ Steps:
 - [ ] #1 Deployment config includes the Redis URL per environment
 - [ ] #2 PR references decisions/security.md
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07 (TASK-116.1 plan, human-approved): step 2's per-principal key is the actor reference's (issuer, subject), not sub alone: a subject is unique only within its issuer.
+<!-- SECTION:NOTES:END -->

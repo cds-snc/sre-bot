@@ -80,9 +80,7 @@ def test_every_mounted_route_is_reachable_or_listed_internal(routes: list[Mounte
 
 def test_every_api_route_authenticates_unless_public_by_decision(routes: list[MountedRoute]) -> None:
     """Opening the /api/v1/ prefix at the edge leaves the app's authentication as the only gate."""
-    assert any(route.authenticated for route in routes), (
-        "probe found no authenticated route: get_current_user detection is broken"
-    )
+    assert any(route.authenticated for route in routes), "probe found no authenticated route: authentication detection is broken"
     assert authentication_violations(routes, API_PREFIX, PUBLIC_BY_DECISION) == []
 
 
