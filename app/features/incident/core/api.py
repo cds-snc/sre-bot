@@ -696,11 +696,15 @@ def get_calendar_availability() -> CalendarAvailability:
 class IncidentListProjection(Protocol):
     """Write-only view of the incident list sheet, one row per incident keyed by its id; never read back as a source of truth.
 
-    Both methods upsert on ``incident.id``, so a retried or repeated write
-    converges and a missing row is written in full. An incident without a
-    report, conversation or product is written with blank or plain cells, never
-    refused. ``append_row`` and ``update_status`` are async: an implementation
-    over a blocking SDK offloads inside its own methods (decisions/outbound-clients.md).
+    Every method upserts on ``incident.id``, so a retried or repeated write
+    converges and a missing row is written in full. A change writes only its own
+    cells on a keyed row (a status D, times F to J), so writes of different
+    changes never overwrite each other; two writes of the same kind that land
+    out of order leave the older values until the next such write or the
+    scheduled rebuild (decisions/workplace-systems.md, rule 5). An incident
+    without a report, conversation or product is written with blank or plain
+    cells, never refused. The methods are async: an implementation over a
+    blocking SDK offloads inside its own methods (decisions/outbound-clients.md).
     Platform failures are classified results, never exceptions.
     """
 
@@ -715,6 +719,10 @@ class IncidentListProjection(Protocol):
 
     async def update_status(self, incident: Incident, status: IncidentStatus) -> OperationResult[None]:
         """Set the Status cell of the incident's row; with no row, write the full row carrying ``status``."""
+        ...
+
+    async def update_times(self, incident: Incident) -> OperationResult[None]:
+        """Set the time cells (F to J) of the incident's row from ``incident``; with no keyed row, write the full row."""
         ...
 
 

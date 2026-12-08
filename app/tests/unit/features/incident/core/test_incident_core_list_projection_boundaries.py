@@ -31,19 +31,19 @@ def _imported_modules(path: Path) -> set[str]:
     return modules
 
 
-def test_protocol_has_exactly_append_row_and_update_status() -> None:
+def test_protocol_has_exactly_its_three_write_methods() -> None:
     """The port is write-only: no read, delete or list method."""
     members = {name for name, _ in inspect.getmembers(api.IncidentListProjection, inspect.isfunction) if not name.startswith("_")}
 
-    assert members == {"append_row", "update_status"}
-    assert inspect.iscoroutinefunction(api.IncidentListProjection.append_row)
-    assert inspect.iscoroutinefunction(api.IncidentListProjection.update_status)
+    assert members == {"append_row", "update_status", "update_times"}
+    assert all(inspect.iscoroutinefunction(getattr(api.IncidentListProjection, name)) for name in members)
 
 
 def test_adapter_methods_are_coroutines() -> None:
     """The adapter offloads inside itself; callers await."""
     assert inspect.iscoroutinefunction(GoogleSheetsIncidentListProjection.append_row)
     assert inspect.iscoroutinefunction(GoogleSheetsIncidentListProjection.update_status)
+    assert inspect.iscoroutinefunction(GoogleSheetsIncidentListProjection.update_times)
 
 
 def test_adapter_uses_the_google_workspace_gateway() -> None:

@@ -5,7 +5,8 @@ the incident id in K gets only D<n>. A row found through a fallback (the id in F
 written before the key moved to K, or a legacy row's channel link) is rewritten
 in full, A<n>:K<n>, so the id moves to K and F to J come from the record. With no
 row the full row is appended carrying the given status. The status is the
-argument, not the incident's own.
+argument, not the incident's own. A status-only write sets no number format; a
+full-row write formats F to J as the other writes do.
 """
 
 import threading
@@ -92,3 +93,24 @@ async def test_lookup_and_write_share_one_thread_off_the_loop(monkeypatch: pytes
     threads = {request.thread for request in sheet.requests}
     assert len(threads) == 1
     assert threads != {threading.get_ident()}
+
+
+async def test_a_status_cell_write_sets_no_format(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Writing D alone reads no tab properties and sends no format request."""
+    sheet = FakeSheetsService([listed_row()])
+    install_sheet(monkeypatch, sheet)
+
+    await GoogleSheetsIncidentListProjection().update_status(listed_incident(), IncidentStatus.CLOSED)
+
+    assert sheet.sent("spreadsheets.get") == []
+    assert sheet.sent("spreadsheets.batchUpdate") == []
+
+
+async def test_a_full_row_write_formats_the_time_cells(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With no row, the appended row's I and J get the elapsed-hours format."""
+    sheet = FakeSheetsService()
+    install_sheet(monkeypatch, sheet)
+
+    await GoogleSheetsIncidentListProjection().update_status(listed_incident(), IncidentStatus.CLOSED)
+
+    assert sheet.number_format(2, "I") == {"type": "TIME", "pattern": "[h]:mm"}

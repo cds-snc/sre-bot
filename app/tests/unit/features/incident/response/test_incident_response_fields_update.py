@@ -20,7 +20,7 @@ import pytest
 
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
-from features.incident.common.vocabulary import Severity
+from features.incident.common.vocabulary import IncidentStatus, Severity
 from features.incident.core.adapters.in_memory import (
     InMemoryIncidentConversation,
     InMemoryIncidentListProjection,
@@ -280,9 +280,9 @@ async def test_the_list_row_is_written_after_the_record_and_before_the_notice() 
             return await super().update_fields(incident_id, changes, by=by, at=at)
 
     class Projection(InMemoryIncidentListProjection):
-        async def append_row(self, incident: Incident) -> OperationResult[None]:
+        async def update_times(self, incident: Incident) -> OperationResult[None]:
             calls.append("list")
-            return await super().append_row(incident)
+            return await super().update_times(incident)
 
     class Conversation(InMemoryIncidentConversation):
         async def post(self, conversation: ConversationReference, text: str, *, blocks=()) -> OperationResult[MessageReference]:  # type: ignore[no-untyped-def]
@@ -302,3 +302,23 @@ async def test_the_list_row_is_written_after_the_record_and_before_the_notice() 
     )
 
     assert calls == ["record", "list", "channel"]
+
+
+async def test_a_time_change_keeps_a_status_the_list_already_shows() -> None:
+    """The list follower writes the times only: a status already in the row's D is left as it is."""
+    projection = InMemoryIncidentListProjection()
+    store = _store()
+    stored = await _stored(store)
+    await projection.update_status(stored, IncidentStatus.CLOSED)
+
+    _changed(
+        await _update(
+            store,
+            InMemoryIncidentConversation(open_ids=[CHANNEL_ID]),
+            IncidentChanges(detected_at=datetime(2026, 10, 1, 9, 0, tzinfo=UTC)),
+            projection=projection,
+        )
+    )
+
+    (row,) = projection.rows
+    assert (row[3], row[6]) == ("Closed", "2026-10-01 09:00")

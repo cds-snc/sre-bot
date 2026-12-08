@@ -7,7 +7,8 @@ update modal changes (entrypoints/slack_show.py); the status field goes through
 The record write is the commit point (decisions/incident-management.md): a
 refused command check or a failed record write returns that failure and writes
 and posts nothing. The list sheet projects the three times (F to J), so a change
-naming one of them rewrites the incident's list row; any other change skips it. A lost guard is already re-read and recomputed once inside the store,
+naming one of them writes the time cells of the incident's list row (its full
+row when it has none keyed), never its status; any other change skips it. A lost guard is already re-read and recomputed once inside the store,
 so nothing here retries (decisions/outbound-clients.md). The notice goes to the
 record's conversation only when it is writable; a failed list write or a failed
 or skipped notice is reported and never rolls the record back. Repeating a value writes no change and
@@ -63,7 +64,7 @@ async def update_fields(
 
     Args:
         incidents: The incident store; its write is the commit point.
-        projection: Rewrites the incident's list row when ``changes`` names a time.
+        projection: Writes the incident's list row times when ``changes`` names a time.
         conversations: Checks and posts to the record's conversation.
         conversation: The conversation the modal was opened from.
         changes: The fields to write.
@@ -94,7 +95,7 @@ async def update_fields(
         )
 
     listed = (
-        stage_result(await projection.append_row(written.data))
+        stage_result(await projection.update_times(written.data))
         if _LISTED_FIELDS & changes.named().keys()
         else StageResult(StageOutcome.SKIPPED, reason="not_listed")
     )

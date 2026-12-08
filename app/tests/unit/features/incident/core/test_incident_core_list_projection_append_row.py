@@ -4,8 +4,9 @@ The Sheets service is a stateful stand-in at the gateway factory; settings are
 stubbed at their getters. The incident's row is looked up on E:K with formulas
 rendered as typed: found (by K, the id in F or the channel), it is rewritten in
 place (A:K, retryable because it is idempotent); not found, it is appended with ``INSERT_ROWS`` and no SDK retry,
-since an append has no idempotency key. An incident missing its report,
-conversation or product is written with blank or plain cells.
+since an append has no idempotency key. The written row's F to H are then
+formatted as a date and time and I to J as elapsed hours. An incident missing
+its report, conversation or product is written with blank or plain cells.
 """
 
 import dataclasses
@@ -138,3 +139,17 @@ async def test_all_requests_of_a_call_run_in_one_thread_off_the_loop(monkeypatch
     threads = {request.thread for request in sheet.requests}
     assert len(threads) == 1
     assert threads != {threading.get_ident()}
+
+
+@pytest.mark.parametrize("rows", [[], [listed_row()]], ids=["appended", "rewritten"])
+async def test_the_written_row_gets_date_and_elapsed_formats(monkeypatch: pytest.MonkeyPatch, rows: list[list[str]]) -> None:
+    """After the write, F-H of that row are yyyy-mm-dd hh:mm and I-J [h]:mm; other columns keep theirs."""
+    sheet = FakeSheetsService(rows)
+    install_sheet(monkeypatch, sheet)
+
+    await GoogleSheetsIncidentListProjection().append_row(listed_incident())
+
+    date_time = {"type": "DATE_TIME", "pattern": "yyyy-mm-dd hh:mm"}
+    elapsed = {"type": "TIME", "pattern": "[h]:mm"}
+    assert [sheet.number_format(2, column) for column in "FGHIJ"] == [date_time] * 3 + [elapsed] * 2
+    assert sheet.number_format(2, "K") is None

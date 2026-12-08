@@ -4,7 +4,7 @@ title: Incident list columns F to J from the record, key in column K
 status: In Progress
 assignee: []
 created_date: '2026-12-07T21:00:00Z'
-updated_date: '2026-12-07T21:45:00Z'
+updated_date: '2026-12-08T14:19:00Z'
 labels:
   - incident
   - features
@@ -145,4 +145,10 @@ Implemented in a throwaway clone on stack-l2/task-145.12.6-list-columns at 28b14
 - Gates (clone, venv /workspace/app/.venv): ruff clean; make check-import-contracts (16 kept), check-settings-key-ownership, check-package-shape, check-test-seams (41/4), check-task-references, check-fake-coverage OK; mypy: the identical 30 errors as at 28b14fb4.
 
 pytest tests --ignore=tests/smoke on the layer (clone, under the shared lock): 9307 passed. AC #7 is the human's: K1 typed 2026-12-07; after the deploy the next declare's row has the id in K and an empty F. The task stays In Progress until then.
+
+2026-12-08, Copilot review on #1942 (two threads):
+- Overlapping writes: a time change rewrote A:K from its copy of the incident, so an older copy could put back a status a later change had written to D. IncidentListProjection gains update_times(incident): on a row keyed in K it writes F:J only (a fallback match still rewrites A:K and keys it; no row appends); update_fields calls it instead of append_row. A status change already writes D only, so writes of different changes never overwrite each other. Two time writes landing out of order still leave the older times until the next time write or the daily rebuild (18.L11b), recorded in workplace-systems.md rule 5; a per-incident lease around commit and write was not added (same-incident time edits within a second are rare, and the rebuild bounds the staleness).
+- Duration display: every write that puts values in F:J now sets that row's number formats (F-H DATE_TIME yyyy-mm-dd hh:mm, I-J TIME [h]:mm) with one spreadsheets.batchUpdate of repeatCell requests on Sheet1's tab id (read with spreadsheets.get); a D-only write sets none. _time_formats moves down from 18.L11b.
+- Tests: update_times adapter suite (F:J only, a newer status kept, fallback rewrite, append, formats on keyed/fallback/appended rows, tab id read), parity (interleaving both orders, unknown incident), append_row and update_status format pins, fields update (update_times called; a status in D kept), boundaries (three methods).
+- Gates (clone): ruff clean; make checks OK; mypy the identical 30 in 9 files; incident and integration tests 4345 passed.
 <!-- SECTION:NOTES:END -->
