@@ -7,7 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-18 16:51
-updated_date: '2026-11-20T22:05:00Z'
+updated_date: '2026-12-08T18:53:00Z'
 labels:
   - clients
   - phase-3
@@ -95,6 +95,14 @@ created: 2026-11-20T22:05:00Z
 ---
 
 2026-11-20: the audit event catalogue task is TASK-191.
+
+---
+
+created: 2026-12-08T18:53:00Z
+
+---
+
+2026-12-08 (TASK-122): infrastructure/audit and the vendor package's log_audit_event are deleted; the vendor package no longer imports infrastructure. The sink is an adapter in capabilities/audit/adapters/, fed by the capabilities/audit AuditEvent, and ships the whole audit stream: audit records and security_audit events (authorization denials included; observability.md Audit records). The design question about infrastructure/audit and a decisions/layers.md is answered: that ADR does not exist and the capability owns the sink; whether Sentinel stays is TASK-171's ruling.
 
 ---
 <!-- COMMENTS:END -->

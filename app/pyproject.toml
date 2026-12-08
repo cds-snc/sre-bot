@@ -52,6 +52,7 @@ rant = "packages.rant"
 oncall = "capabilities.oncall.plugin"
 ai_writing = "capabilities.ai_writing.plugin"
 webhooks = "capabilities.webhooks.plugin"
+audit = "capabilities.audit.plugin"
 notify_key_leak = "features.notify_key_leak.plugin"
 
 # Dependency cooldown (decisions/toolchain.md). A security fix inside the window:
@@ -270,7 +271,6 @@ unmatched_ignore_imports_alerting = "error"
 ignore_imports = [
     # Existing violations, seeded 2026-09-28 by TASK-18 (decisions/plugin-architecture.md Migration and decisions/outbound-clients.md Migration).
     # Shrink-only: remove an entry when its import is fixed; never add one.
-    "integrations.sentinel.client -> infrastructure.audit.models",
     "integrations.slack.formatter -> infrastructure.i18n",
     "integrations.slack.provider -> infrastructure.i18n",
 ]
@@ -337,7 +337,6 @@ unmatched_ignore_imports_alerting = "error"
 ignore_imports = [
     # Existing violations, seeded 2026-09-28 by TASK-18 (decisions/outbound-clients.md Migration).
     # Shrink-only: remove an entry when its import is fixed; never add one.
-    "integrations.sentinel.client -> infrastructure.audit.models",
     "integrations.slack.formatter -> infrastructure.i18n",
     "integrations.slack.provider -> infrastructure.i18n",
 ]
@@ -425,7 +424,7 @@ type = "forbidden"
 # A service family joins forbidden_modules when its contract is registered. The
 # infrastructure siblings are listed one by one: "infrastructure" as a source would
 # flag a family importing its own modules. Direct imports only.
-source_modules = ["packages", "features", "api", "jobs", "models", "utils", "modules", "integrations", "contracts", "infrastructure.audit", "infrastructure.configuration", "infrastructure.directory", "infrastructure.drive", "infrastructure.events", "infrastructure.i18n", "infrastructure.logging", "infrastructure.security", "infrastructure.spreadsheets", "capabilities"]
+source_modules = ["packages", "features", "api", "jobs", "models", "utils", "modules", "integrations", "contracts", "infrastructure.configuration", "infrastructure.directory", "infrastructure.drive", "infrastructure.events", "infrastructure.i18n", "infrastructure.logging", "infrastructure.security", "infrastructure.spreadsheets", "capabilities"]
 forbidden_modules = ["infrastructure.records", "infrastructure.coordination", "infrastructure.content"]
 allow_indirect_imports = true
 unmatched_ignore_imports_alerting = "error"
@@ -435,7 +434,6 @@ ignore_imports = [
     "packages.access.sync.providers -> infrastructure.records",  # TASK-124.1
     "packages.access.sync.providers -> infrastructure.coordination",  # TASK-124.1
     "jobs.scheduled_tasks -> infrastructure.coordination",  # TASK-64
-    "infrastructure.audit.service -> infrastructure.records",  # TASK-122
 ]
 
 [[tool.importlinter.contracts]]
@@ -467,6 +465,7 @@ protected_modules = [
     "capabilities.oncall.plugin",
     "capabilities.ai_writing.plugin",
     "capabilities.webhooks.plugin",
+    "capabilities.audit.plugin",
     "features.notify_key_leak.plugin",
 ]
 allowed_importers = []

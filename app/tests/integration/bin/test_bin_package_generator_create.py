@@ -20,6 +20,7 @@ matrix is checked against the shape guard for every capability combination.
 import ast
 import importlib.util
 import itertools
+import re
 import shutil
 import subprocess
 import sys
@@ -224,7 +225,32 @@ def test_a_capability_takes_its_consumers_area_without_an_area_flag(root: Path) 
     _assert_consistent(root)
 
 
+def test_a_capability_whose_consumers_span_areas_takes_its_key_in_the_shared_table(root: Path) -> None:
+    _run(root, "feature", "shop", "--area", AREA)
+    _run(root, "feature", "orders", "--area", "incident_response")
+
+    _run(
+        root,
+        "capability",
+        "pricing",
+        "--classification",
+        "generic",
+        "--consumer",
+        "features.shop",
+        "--consumer",
+        "features.orders",
+    )
+
+    plugins = _base(root)["plugins"]
+    assert plugins["shared"]["pricing"] is True
+    assert "pricing" not in plugins[AREA]
+    assert "pricing" not in plugins["incident_response"]
+
+
 def test_a_capability_whose_consumers_span_areas_needs_the_shared_table(root: Path) -> None:
+    base = root / "config" / "base.toml"
+    without_shared = re.sub(r"\[plugins\.shared\]\n(?:#.*\n|\w+ = true\n)*", "", base.read_text(encoding="utf-8"))
+    base.write_text(without_shared, encoding="utf-8")
     _run(root, "feature", "shop", "--area", AREA)
     _run(root, "feature", "orders", "--area", "incident_response")
 
