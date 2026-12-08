@@ -24,7 +24,7 @@ Current state:
 - **The bot never receives a Google OIDC `sub`.** No Google page says it equals the Directory `id`, so the two are treated as different values.
 - **The Slack runtime lives in `integrations/slack/`,** so callers can't yet be resolved at an entry point ([platform-entrypoints.md](platform-entrypoints.md)). Directory access is Google-only; there is no Microsoft Graph client.
 
-Deferred: whether the Backstage resolver adds the IdP subject as a claim or the bot looks up the entity ref in the catalog. The Backstage configuration repository is private and wasn't reachable when this was decided.
+Deferred: whether the Backstage resolver adds the IdP subject as a claim or the bot looks up the entity ref in the catalog. The Backstage configuration repository is private and wasn't reachable when this was decided. Observed 2026-12-07: the organisation's sign-in resolver adds an `email` claim to Backstage user identity tokens, and a sampled token carried no IdP subject, so Backstage accounts link by `sso_email` unless a subject claim is added.
 
 ## Decision
 
@@ -122,7 +122,8 @@ Tolerated until then:
 - chat adapters resolving an email to a platform account for invites and usergroup sync (the incident core's `IncidentConversation.account_ids_for`, `oncall_sync`'s Slack adapter), until TASK-83.6 links Slack accounts through the IdP-asserted email;
 - Backstage callers resolved by `sso_email` until the deferred resolver-claim question is settled;
 - `actor_email` sort keys in access request decisions and the `user_email` audit index;
-- existing records that refer to humans by email or Slack id.
+- existing records that refer to humans by email or Slack id;
+- new records naming an HTTP caller by the `ActorReference` key (issuer, subject) instead of a person id, audit actors included, against the person-id rule above (TASK-116.1, R1-D1). That key is this record's platform account: for a Backstage caller the platform is `backstage`, the tenant is the trusted issuer and the account id is the user entity ref in `sub`. TASK-83 resolves the account to a person and adds an optional person id to the reference, so a key stored meanwhile stays resolvable through the account's link. The token's `email` claim travels as the reference's display email, used for display and, until TASK-83, for the role membership lookup ([authorization.md](authorization.md)); it is never stored as a key.
 
 **Changes:**
 - 2026-09-24: Migration names epic tickets only, and the capability's home is `app/capabilities/people/` per plugin-architecture.md.
@@ -130,3 +131,4 @@ Tolerated until then:
 - 2026-09-25: A person is offered a join across IdPs, proved by signing in to both, and merges leave a tombstone that resolves to the survivor.
 - 2026-10-13: the storage contract is the records contract (`RecordStore`, TASK-27.4).
 - 2026-11-18: chat-adapter email-to-account resolution tolerated until TASK-83.6 (TASK-145.7.9 OQ7): the on-call capability answers people by email or account, and invites need accounts.
+- 2026-12-07: new records may name an HTTP caller by the actor reference's (issuer, subject), the platform-account key, until TASK-83 adds a person id; the Backstage sign-in resolver adds an `email` claim, display and interim membership only (TASK-116.1, human).

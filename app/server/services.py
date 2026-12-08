@@ -15,17 +15,22 @@ import structlog
 import svcs
 from structlog.stdlib import BoundLogger
 
+from contracts.configuration import host_info
 from contracts.coordination import ConditionalWriteStore
 from contracts.languages import LanguagePolicy
 from contracts.records import RecordStore
+from contracts.security import Authenticator
 from contracts.services import ServiceResolver
 from contracts.workplace import ConfiguredSystems, TenantVerifier
 from infrastructure.coordination import DynamoDBConditionalWriteStore, get_conditional_write_settings
 from infrastructure.records.service import DynamoDBRecordStore
+from infrastructure.security.jwks import get_jwks_manager
+from infrastructure.security.settings import get_security_settings
 from integrations.aws.client import get_aws_client
 from server.configured_systems import read_configured_systems
 from server.languages.policy import ConfiguredLanguagePolicy
 from server.languages.settings import get_language_settings
+from server.security.authenticator import JwtAuthenticator
 from server.tenant_verification import HostTenantVerifier
 
 logger = structlog.get_logger(__name__)
@@ -67,6 +72,12 @@ def _build_language_policy() -> LanguagePolicy:
     return ConfiguredLanguagePolicy.from_settings(get_language_settings())
 
 
+def _build_authenticator() -> Authenticator:
+    # Builds no key-set client: the JWKS warmup stays in the security initialization,
+    # and a key set is fetched on the first token.
+    return JwtAuthenticator(get_jwks_manager(), get_security_settings(), host_info().environment)
+
+
 def _build_tenant_verifier() -> TenantVerifier:
     # Reads no settings and builds no client: both are read per verification call.
     return HostTenantVerifier()
@@ -78,6 +89,7 @@ CORE_SERVICES: tuple[CoreService, ...] = (
     CoreService(ConfiguredSystems, _build_configured_systems),
     CoreService(TenantVerifier, _build_tenant_verifier),
     CoreService(LanguagePolicy, _build_language_policy),
+    CoreService(Authenticator, _build_authenticator),
 )
 
 

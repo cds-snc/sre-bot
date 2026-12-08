@@ -4,7 +4,7 @@ title: 'People and accounts: identity foundation and first adoption'
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-11-26T19:07:00Z'
+updated_date: '2026-12-07T21:17:00Z'
 labels:
   - identity
 dependencies: []
@@ -68,6 +68,8 @@ RULES FOR EVERY CHILD:
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-26 (TASK-37.2.3, human-approved): the webhooks Slack poster turns email addresses in a sender's text into mentions with a direct, capped users_lookupByEmail, tolerated in decisions/webhooks.md until the people capability serves account lookup. Add webhook mentions to this epic's adoption step.
+
+2026-12-07 (TASK-116.1 plan, human-approved, V8): a Backstage token's sub is the user entity ref, and the CDS sign-in resolver adds an email claim. The actor reference (contracts/security, TASK-116.1) names a caller by (issuer, subject): the people-and-accounts.md platform-account key (platform backstage, tenant = the trusted issuer, account_id = the entity ref). This epic adds an optional person id to the reference (additive), and resolves the stored (issuer, subject) through the account's link.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

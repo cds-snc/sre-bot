@@ -48,6 +48,19 @@ def test_production_trusts_exactly_one_issuer() -> None:
     assert entry.audience
 
 
+def test_production_requires_the_backstage_user_token_type() -> None:
+    """The bot is called with the signed-in user's Backstage identity token, whose typ header names it."""
+    settings = _settings_for("production")
+
+    assert settings.issuers[0].token_type == "vnd.backstage.user"
+
+
+@pytest.mark.parametrize("environment", ("local", "ci"))
+def test_other_environments_set_no_token_type(environment: str) -> None:
+    """Local and ci trust no issuer from the files, so no token rule applies there."""
+    assert all(entry.token_type is None for entry in _settings_for(environment).issuers)
+
+
 def test_production_cors_policy_is_unchanged() -> None:
     """Production allows no browser origin, and only the methods and headers the API serves."""
     settings = _settings_for("production")

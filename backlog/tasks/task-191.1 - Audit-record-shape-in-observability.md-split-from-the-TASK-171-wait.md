@@ -4,7 +4,7 @@ title: Audit record shape in observability.md (split from the TASK-171 wait)
 status: To Do
 assignee: []
 created_date: '2026-12-07T16:36:00Z'
-updated_date: '2026-12-07T17:35:00Z'
+updated_date: '2026-12-07T21:17:00Z'
 labels:
   - audit
   - observability
@@ -30,3 +30,9 @@ Shape (NIST SP 800-53 AU-3 what, when, where, source, outcome, identity; OCSF AP
 <!-- AC:BEGIN -->
 - [ ] #1 observability.md records the audit record shape with its AU-3 mapping and the reason field (review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07 (TASK-116.1 plan, human-approved): the actor is TASK-116.1's ActorReference, the people-and-accounts.md platform-account key (V8). OCSF mapping to record: kind user -> actor.user.type_id 1, machine -> 4 (System); issuer -> idp; subject -> uid. Decide whether display_email enters audit records (it is display only, never a key).
+<!-- SECTION:NOTES:END -->

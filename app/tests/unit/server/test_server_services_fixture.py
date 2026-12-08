@@ -4,18 +4,22 @@ The fixture builds a fresh svcs registry with the in-memory fakes under the core
 contract keys, so a test resolves services without AWS clients and without
 clearing any provider cache. Two tests write to the record store to show that
 each test gets its own fakes. The configured-systems fake is Slack only unless a
-test passes its own tenants to build_fake_service_registry.
+test passes its own tenants to build_fake_service_registry. The authenticator is
+the static fake: one known token resolves to its actor, any other is refused.
 """
 
 import pytest
 import svcs
 
 from contracts.coordination import ClaimResult, ConditionalWriteStore
+from contracts.operations import ErrorCode, OperationStatus
 from contracts.records import RecordStore
+from contracts.security import Authenticator
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from infrastructure.coordination import InMemoryConditionalWriteStore
 from infrastructure.records.in_memory import InMemoryRecordStore
 from tests.fixtures.service_registry import build_fake_service_registry
+from tests.fixtures.static_authenticator import FAKE_USER_ACTOR, FAKE_USER_TOKEN
 
 pytestmark = pytest.mark.unit
 
@@ -49,3 +53,16 @@ async def test_configured_tenants_override_the_default() -> None:
         systems = await container.aget(ConfiguredSystems)
 
     assert dict(systems.tenants()) == tenants
+
+
+async def test_fixture_authenticator_resolves_the_fake_token_and_refuses_others(service_registry: svcs.Registry) -> None:
+    """The static authenticator gives route tests one known caller and refuses every other token."""
+    async with svcs.Container(service_registry) as container:
+        authenticator = await container.aget(Authenticator)
+
+    accepted = await authenticator.authenticate(FAKE_USER_TOKEN)
+    refused = await authenticator.authenticate("any-other-token")
+
+    assert accepted.data == FAKE_USER_ACTOR
+    assert refused.status is OperationStatus.UNAUTHORIZED
+    assert refused.error_code == ErrorCode.UNAUTHENTICATED

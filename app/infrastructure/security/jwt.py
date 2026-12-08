@@ -16,6 +16,11 @@ from infrastructure.security.settings import ASYMMETRIC_ALGORITHMS
 
 logger = structlog.get_logger()
 
+# RFC 6750 3.1: the challenge on a 401 for a token that was sent and refused. RFC 9110
+# 15.5.2 requires WWW-Authenticate on every 401; no error_description is sent, so the
+# answer never says which check failed.
+REFUSED_BEARER_CHALLENGE = 'Bearer error="invalid_token"'
+
 
 def get_issuer_from_token(token: str) -> str | None:
     """Extract issuer from JWT token without verifying signature.
@@ -24,11 +29,13 @@ def get_issuer_from_token(token: str) -> str | None:
         token: The JWT token
 
     Returns:
-        The issuer (iss) claim from the token, or None if not present
+        The issuer (iss) claim from the token, or None if it is absent or not a non-empty string
     """
     try:
         unverified_payload = decode(token, options={"verify_signature": False})
-        return unverified_payload.get("iss")
+        issuer = unverified_payload.get("iss")
+        # An unverified claim may be any JSON value; only a non-empty string names an issuer.
+        return issuer if isinstance(issuer, str) and issuer else None
     except Exception as e:
         log = logger.bind(error=str(e))
         log.debug("issuer_extraction_failed")
@@ -79,39 +86,46 @@ def validate_jwt_token(
         The decoded and verified JWT payload
 
     Raises:
-        HTTPException: 401 if token is invalid, untrusted, or missing
+        HTTPException: 401 if token is invalid, untrusted, or missing, with the
+            RFC 6750 challenge (error="invalid_token" for a refused token)
     """
     if not jwks_manager:
         raise HTTPException(status_code=500, detail="JWKS manager not configured")
 
     # Validate credentials structure
     if credentials is None or not credentials.scheme == "Bearer" or not credentials.credentials:
-        raise HTTPException(status_code=401, detail="Missing or invalid token")
+        raise HTTPException(status_code=401, detail="Missing or invalid token", headers={"WWW-Authenticate": "Bearer"})
 
     token = credentials.credentials
 
     # Extract issuer from token
     issuer = get_issuer_from_token(token)
     if not issuer:
-        raise HTTPException(status_code=401, detail="Issuer not found in token")
+        raise HTTPException(
+            status_code=401, detail="Issuer not found in token", headers={"WWW-Authenticate": REFUSED_BEARER_CHALLENGE}
+        )
 
     # Get JWKS client for issuer
     jwks_client = jwks_manager.get_jwks_client(issuer)
     if not jwks_client or not jwks_manager.issuer_config:
         log = logger.bind(issuer=issuer)
         log.warning("untrusted_or_missing_issuer")
-        raise HTTPException(status_code=401, detail="Untrusted or missing token issuer")
+        raise HTTPException(
+            status_code=401, detail="Untrusted or missing token issuer", headers={"WWW-Authenticate": REFUSED_BEARER_CHALLENGE}
+        )
 
     # Get issuer configuration
     cfg = jwks_manager.issuer_config.get(issuer)
     if not cfg:
-        raise HTTPException(status_code=401, detail="Invalid token issuer")
+        raise HTTPException(
+            status_code=401, detail="Invalid token issuer", headers={"WWW-Authenticate": REFUSED_BEARER_CHALLENGE}
+        )
 
     audience = cfg.get("audience")
     if not audience:
         log = logger.bind(issuer=issuer)
         log.warning("issuer_missing_audience")
-        raise HTTPException(status_code=401, detail="Invalid token")
+        raise HTTPException(status_code=401, detail="Invalid token", headers={"WWW-Authenticate": REFUSED_BEARER_CHALLENGE})
 
     configured_algorithms = cfg.get("algorithms", ["RS256"])
     if isinstance(configured_algorithms, str):
@@ -120,7 +134,7 @@ def validate_jwt_token(
     if not algorithms:
         log = logger.bind(issuer=issuer, configured_algorithms=configured_algorithms)
         log.warning("issuer_no_permitted_algorithms")
-        raise HTTPException(status_code=401, detail="Invalid token")
+        raise HTTPException(status_code=401, detail="Invalid token", headers={"WWW-Authenticate": REFUSED_BEARER_CHALLENGE})
 
     # Verify and decode token
     try:
@@ -139,4 +153,6 @@ def validate_jwt_token(
     except (PyJWTError, Exception) as e:
         log = logger.bind(issuer=issuer, error=str(e))
         log.warning("jwt_validation_failed")
-        raise HTTPException(status_code=401, detail="Invalid token") from e
+        raise HTTPException(
+            status_code=401, detail="Invalid token", headers={"WWW-Authenticate": REFUSED_BEARER_CHALLENGE}
+        ) from e

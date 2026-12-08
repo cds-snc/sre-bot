@@ -21,8 +21,17 @@ ASYMMETRIC_ALGORITHMS = frozenset({"RS256", "RS384", "RS512", "ES256", "ES384", 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
+# A JWT typ header value: a media type without parameters (RFC 7515 4.1.9, RFC 6838 4.2).
+_TYP_HEADER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*(/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*)?$"
+
+
 class IssuerEntry(BaseModel):
-    """One trusted JWT issuer: where its keys are, which algorithms it signs with, and the audience it must name."""
+    """One trusted JWT issuer: where its keys are, which algorithms it signs with, and the audience it must name.
+
+    token_type, when set, is the typ header every token of this issuer must carry
+    to authenticate through the Authenticator contract (decisions/security.md):
+    vnd.backstage.user keeps Backstage's limited-user and legacy tokens out.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -30,6 +39,7 @@ class IssuerEntry(BaseModel):
     jwks_uri: str
     algorithms: list[str] = Field(default_factory=lambda: ["RS256"])
     audience: str | list[str]
+    token_type: str | None = Field(default=None, pattern=_TYP_HEADER_PATTERN)
 
     @model_validator(mode="after")
     def validate_entry(self) -> IssuerEntry:
@@ -52,7 +62,8 @@ class SecuritySettings(ConfigurationSlice):
 
     Keys of [security]:
         issuers: trusted JWT issuers, one [[security.issuers]] entry each
-            (issuer, jwks_uri, algorithms, audience). Default: none.
+            (issuer, jwks_uri, algorithms, audience, and an optional token_type,
+            the typ header its tokens must carry). Default: none.
         cors_allowed_origins: browser origins allowed to call the API (default: none).
         cors_allowed_methods: methods allowed cross-origin (default: GET and POST,
             the methods the API serves).
@@ -101,7 +112,7 @@ class SecuritySettings(ConfigurationSlice):
     @property
     def issuer_config(self) -> dict[str, dict[str, Any]]:
         """The issuers keyed by issuer, in the shape the JWKS and JWT readers take."""
-        return {entry.issuer: entry.model_dump(exclude={"issuer"}) for entry in self.issuers}
+        return {entry.issuer: entry.model_dump(exclude={"issuer"}, exclude_none=True) for entry in self.issuers}
 
 
 @lru_cache(maxsize=1)

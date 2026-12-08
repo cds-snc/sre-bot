@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-12-07T16:37:00Z'
+updated_date: '2026-12-07T21:17:00Z'
 labels:
   - security
   - webhooks
@@ -44,7 +44,7 @@ Change notice: developer notice: GitHub Actions and Azure (Sentinel, Logic Apps)
 <!-- AC:BEGIN -->
 - [ ] #1 A decision record amendment (security.md or service-accounts.md) states the trusted issuers, the audience per deployment, the claim-to-principal mapping and deny by default (review)
 - [ ] #2 Trusted issuers, audiences and claim mappings are typed settings with defaults, set per environment in the configuration files; make check-settings-key-ownership is green (test + check)
-- [ ] #3 A GitHub Actions OIDC token for the configured audience from a mapped repository_id and job_workflow_ref resolves to a machine principal through get_current_user; a wrong issuer or audience, or an unmapped claim set, answers 401 or 403 (tests)
+- [ ] #3 A GitHub Actions OIDC token for the configured audience from a mapped repository_id and job_workflow_ref resolves to a machine principal through the Authenticator contract (contracts/security), its kind taken from the token's claims (RFC 9068 2.2); a wrong issuer or audience, or an unmapped claim set, answers 401 or 403 (tests)
 - [ ] #4 An Entra managed-identity token (oid or appid plus aud) resolves to a machine principal the same way (test)
 - [ ] #5 A machine principal holds only the permissions granted to it per authorization.md, and this task opens no route (test + review)
 - [ ] #6 The PR body carries the developer change notice and links a guide per caller class (review)
@@ -54,4 +54,6 @@ Change notice: developer notice: GitHub Actions and Azure (Sentinel, Logic Apps)
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-07 (TASK-37.6.1 plan v2, human-approved): waits TASK-131.1 (row 22.6c): machine principals are granted permissions through the role map's machine-principal references; the actor reference is TASK-116.1's.
+
+2026-12-07 (TASK-116.1 plan, human-approved): AC #3 and #4 resolve machine principals through the Authenticator contract (contracts/security, TASK-116.1), not get_current_user. ActorKind comes from the token's claims (RFC 9068 2.2: the typ header and the subject), never from the issuer alone; until this task the Backstage path refuses any subject that is not a user: entity ref.
 <!-- SECTION:NOTES:END -->

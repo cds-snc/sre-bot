@@ -46,7 +46,7 @@ from contracts.configuration import host_info
 from infrastructure.security.jwks import JWKSManager, get_jwks_manager
 from infrastructure.security.jwt import validate_jwt_token
 from infrastructure.security.models import AuthPrincipalSource, User
-from infrastructure.security.settings import get_security_settings
+from infrastructure.security.settings import SecuritySettings, get_security_settings
 
 logger = structlog.get_logger()
 
@@ -96,18 +96,7 @@ def get_current_user(
         )
 
     # Non-production static bypass — allows local smoke testing without Backstage.
-    security_settings = get_security_settings()
-    host = host_info()
-    bypass_token = security_settings.dev_bypass_token
-    if (
-        host.environment != "production"
-        and security_settings.dev_bypass_enabled
-        and bypass_token is not None
-        and bypass_token.get_secret_value()
-        and secrets.compare_digest(credentials.credentials.encode(), bypass_token.get_secret_value().encode())
-    ):
-        log = logger.bind(bypass="dev_token", environment=host.environment)
-        log.warning("dev_bypass_token_used")
+    if dev_bypass_accepts(credentials.credentials, get_security_settings(), host_info().environment):
         return User(
             user_id="dev@local",
             email="dev@local",
@@ -134,6 +123,27 @@ def get_current_user(
         )
 
     return _build_user_from_jwt_payload(payload)
+
+
+def dev_bypass_accepts(token: str, settings: SecuritySettings, environment: str) -> bool:
+    """Whether the token is the dev bypass token and the bypass may be used here.
+
+    The one bypass check, shared by get_current_user and the host Authenticator:
+    never in production, only with dev_bypass_enabled and a non-empty token, and
+    compared in constant time. An accepted bypass logs dev_bypass_token_used at WARNING.
+    """
+    bypass_token = settings.dev_bypass_token
+    if (
+        environment != "production"
+        and settings.dev_bypass_enabled
+        and bypass_token is not None
+        and bypass_token.get_secret_value()
+        and secrets.compare_digest(token.encode(), bypass_token.get_secret_value().encode())
+    ):
+        log = logger.bind(bypass="dev_token", environment=environment)
+        log.warning("dev_bypass_token_used")
+        return True
+    return False
 
 
 def _build_user_from_jwt_payload(payload: dict[str, Any]) -> User:

@@ -3,7 +3,8 @@
 The AWS client factory used by server.services is replaced with a MagicMock, so
 the real DynamoDB-backed stores are constructed without any client or network.
 The tests assert resolution by Protocol key, the per-registry singleton
-lifetime, that a fake registered later replaces the host factory, and an AST
+lifetime, that a fake registered later replaces the host factory, that the
+authenticator builds with no connection opened (socket connects raise), and an AST
 scan proving the concrete store classes are named only in server/services.py
 outside the infrastructure that defines them.
 """
@@ -18,9 +19,12 @@ import svcs
 from contracts.coordination import ConditionalWriteStore
 from contracts.languages import LanguagePolicy
 from contracts.records import RecordStore
+from contracts.security import Authenticator
 from contracts.workplace import ConfiguredSystems, TenantVerifier
 from infrastructure.coordination import DynamoDBConditionalWriteStore
 from infrastructure.records.service import DynamoDBRecordStore
+from infrastructure.security.jwks import get_jwks_manager
+from server.security.authenticator import JwtAuthenticator
 from server.services import CORE_SERVICES, register_core_services
 
 pytestmark = pytest.mark.unit
@@ -42,8 +46,9 @@ def _registry() -> svcs.Registry:
     return registry
 
 
-def test_core_services_cover_records_coordination_configured_systems_tenant_verification_and_languages() -> None:
+def test_core_services_cover_records_coordination_configured_systems_tenant_verification_languages_and_authentication() -> None:
     assert {entry.contract for entry in CORE_SERVICES} == {
+        Authenticator,
         RecordStore,
         ConditionalWriteStore,
         ConfiguredSystems,
@@ -58,6 +63,24 @@ def test_the_language_policy_resolves_from_the_validated_slice() -> None:
         policy = container.get(LanguagePolicy)
 
     assert policy.reply_languages(None) == ("en-US", "fr-FR")
+
+
+def test_the_authenticator_resolves_to_the_jwt_authenticator_without_a_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Building the authenticator opens no connection: key sets are fetched on the first token only."""
+
+    def _no_connection(*args: object, **kwargs: object) -> None:
+        raise AssertionError("building the authenticator must not open a connection")
+
+    monkeypatch.setattr("socket.socket.connect", _no_connection)
+    monkeypatch.setattr("socket.create_connection", _no_connection)
+    get_jwks_manager.cache_clear()
+    try:
+        with svcs.Container(_registry()) as container:
+            assert isinstance(container.get(Authenticator), JwtAuthenticator)
+    finally:
+        get_jwks_manager.cache_clear()
 
 
 def test_registered_contracts_resolve_to_the_dynamodb_stores() -> None:

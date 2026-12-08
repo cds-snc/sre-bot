@@ -4,6 +4,7 @@ title: WebhookAdmin service, revision and legacy readers that prefer state (dark
 status: To Do
 assignee: []
 created_date: '2026-12-07T16:36:00Z'
+updated_date: '2026-12-07T21:17:00Z'
 labels:
   - migration
   - webhooks
@@ -47,3 +48,9 @@ Production: dark (no caller writes state until TASK-37.6.1.2). Revert: one rever
 - [ ] #7 Every write and refusal emits one audit event with the TASK-191.1 fields (test)
 - [ ] #8 The legacy route, toggle and list prefer state over active; the toggle and the upgrade job bump revision; behaviour is unchanged for records without state (tests, TASK-36 pins)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07 (TASK-116.1 plan, human-approved), planning flag: Owner.contact is a team contact (a channel or a group mailbox), never a person's email, per people-and-accounts.md line 31; define and validate it as such, or it becomes a new human reference keyed by email.
+<!-- SECTION:NOTES:END -->

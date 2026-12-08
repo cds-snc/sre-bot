@@ -90,7 +90,10 @@ def test_an_unmodelled_route_type_is_reported() -> None:
 def test_an_unauthenticated_route_under_the_prefix_is_reported() -> None:
     routes = [_route("/api/v1/open"), _route("/api/v1/closed", authenticated=True), _route("/version")]
     problems = authentication_violations(routes, "/api/v1/", {})
-    assert problems == ["GET /api/v1/open has no get_current_user dependency: authenticate it or record it as public by decision"]
+    assert problems == [
+        "GET /api/v1/open reads no authenticated caller (neither get_current_user nor an ActorReference dependency"
+        " over an HTTPBearer scheme): authenticate it or record it as public by decision"
+    ]
 
 
 def test_a_public_by_decision_route_passes_and_a_stale_one_is_reported() -> None:
