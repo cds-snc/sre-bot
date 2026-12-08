@@ -55,6 +55,7 @@ from features.incident.core.domain import (
     Incident,
     IncidentBinding,
     IncidentChanges,
+    MeetingBooking,
     MeetingChange,
     MeetingRequest,
     MeetingStatus,
@@ -968,15 +969,15 @@ class InMemoryMeetingScheduler(MeetingScheduler):
         """Replace fields of a stored meeting, as a hand edit on the calendar does."""
         self.meetings[meeting_id] = replace(self.meetings[meeting_id], **fields)
 
-    async def create(self, request: MeetingRequest) -> OperationResult[ScheduledMeeting]:
-        """Book the meeting under the id its key derives; a replay returns it, a deleted one's key is a 409."""
+    async def create(self, request: MeetingRequest) -> OperationResult[MeetingBooking]:
+        """Book the meeting under the id its key derives; a replay returns it marked replayed, a deleted one's key is a 409."""
         if (failure := self._failure("create")) is not None:
             return failure
         meeting_id = meeting_event_id(request.idempotency_key)
         if meeting_id in self.deleted:
             return OperationResult.permanent_error(f"meeting {meeting_id} was deleted; a new booking needs a new key", "409")
         if meeting_id in self.meetings:
-            return OperationResult.success(self.meetings[meeting_id])
+            return OperationResult.success(MeetingBooking(meeting=self.meetings[meeting_id], replayed=True))
         meeting = ScheduledMeeting(
             id=meeting_id,
             title=meeting_summary(request),
@@ -989,7 +990,7 @@ class InMemoryMeetingScheduler(MeetingScheduler):
         )
         self.meetings[meeting_id] = meeting
         self.requests.append(request)
-        return OperationResult.success(meeting)
+        return OperationResult.success(MeetingBooking(meeting=meeting))
 
     async def get(self, meeting_id: str) -> OperationResult[ScheduledMeeting]:
         """Return the stored meeting; a deleted or unknown one is not found."""

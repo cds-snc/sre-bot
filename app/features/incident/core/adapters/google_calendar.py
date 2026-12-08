@@ -27,6 +27,7 @@ from contracts.operations.status import OperationStatus
 from features.incident.core.domain import (
     AttendeeBusy,
     BusyInterval,
+    MeetingBooking,
     MeetingChange,
     MeetingRequest,
     MeetingStatus,
@@ -162,6 +163,15 @@ def _video_url(payload: Mapping[str, Any]) -> str | None:
     return None
 
 
+def _booking(result: OperationResult[ScheduledMeeting], *, replayed: bool) -> OperationResult[MeetingBooking]:
+    """The meeting result as a booking's answer; a failure passes through unchanged."""
+    if not result.is_success or result.data is None:
+        return OperationResult.error(
+            status=result.status, message=result.message or "", error_code=result.error_code, retry_after=result.retry_after
+        )
+    return OperationResult.success(MeetingBooking(meeting=result.data, replayed=replayed))
+
+
 def _meeting(event: str, payload: Mapping[str, Any]) -> OperationResult[ScheduledMeeting]:
     """Map an event resource to the meeting it is now; cancelled is not found, all-day or incomplete is invalid."""
     meeting_id = payload.get("id")
@@ -215,8 +225,8 @@ class GoogleCalendarMeetingScheduler:
     def _events(self) -> Any:
         return get_calendar_service(scopes=CALENDAR_SCOPES).events()
 
-    async def create(self, request: MeetingRequest) -> OperationResult[ScheduledMeeting]:
-        """Book the meeting; a replay of the key returns the booked meeting, a deleted one's key is a 409."""
+    async def create(self, request: MeetingRequest) -> OperationResult[MeetingBooking]:
+        """Book the meeting; a replay of the key returns the booked meeting marked replayed, a deleted one's key is a 409."""
         event_id = meeting_event_id(request.idempotency_key)
         body = _event_body(request, event_id)
 
@@ -242,15 +252,15 @@ class GoogleCalendarMeetingScheduler:
             return _failed("incident_meeting_create_failed", exc)
         except GoogleCredentialsRefused as exc:
             return _failed("incident_meeting_create_failed", exc)
-        return _meeting("incident_meeting_create_failed", payload)
+        return _booking(_meeting("incident_meeting_create_failed", payload), replayed=False)
 
-    async def _replayed(self, event_id: str) -> OperationResult[ScheduledMeeting]:
-        """The key booked an event before: return it, or a permanent 409 when it was deleted since."""
+    async def _replayed(self, event_id: str) -> OperationResult[MeetingBooking]:
+        """The key booked an event before: return it marked replayed, or a permanent 409 when it was deleted since."""
         existing = await self.get(event_id)
         if existing.status is OperationStatus.NOT_FOUND:
             logger.warning("incident_meeting_create_failed", meeting_id=event_id, reason="key_of_a_deleted_meeting")
             return OperationResult.permanent_error(f"meeting {event_id} was deleted; a new booking needs a new key", "409")
-        return existing
+        return _booking(existing, replayed=True)
 
     async def get(self, meeting_id: str) -> OperationResult[ScheduledMeeting]:
         """Return the meeting as the calendar holds it now; deleted or cancelled is NOT_FOUND."""

@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-07T16:35:00Z'
-updated_date: '2026-12-08T15:28:00Z'
+updated_date: '2026-12-08T19:54:00Z'
 labels:
   - incident
   - features
@@ -66,6 +66,14 @@ Evidence (from app/): ruff check . -> All checks passed!; make check-import-cont
 Gates rerun after the M3a fix commit (Copilot thread on #1936, its own commit on M3a's branch in the block): mypy -> Found 28 errors in 8 files (unchanged); pytest tests --ignore=tests/smoke -> 9264 passed, exit=0.
 
 2026-12-08 rebase onto main 7fcf3013 (#1935 and #1942 merged): both sides kept in the lazy probe test and incident-management.md (core/ paragraph from main with this PR's EnabledPlugins sentence; both Changes entries). modules/incident/incident_conversation.py (is_incident_channel only) and tests/modules/incident/test_incident_conversation.py are deleted: its last caller, modules/dev/incident.py, left with #1935 (rg over app/: no importer); the two import probes drop it.
+
+2026-12-08 rebase onto main 17e36a57 (#1941 merged): people-and-accounts.md keeps both Changes lines.
+
+Review (Copilot, two threads): (1) on a legacy record the reference write conflicts until the upgrade runs, so every later schedule replayed the booking key and posted a second notice and a second incident_retro_scheduled. MeetingScheduler.create now answers MeetingBooking(meeting, replayed); both adapters set replayed on the key's replay (Google: the 409 read back). schedule() writes the reference on a replay, logs postmortem_meeting_replayed and returns ALREADY_SCHEDULED with the meeting: one notice and one event per booked meeting. Tests: the service replay test now expects ALREADY_SCHEDULED, the reference written and one notice and event; a second schedule on a ConflictingStore posts and sends nothing more; parity and create tests assert replayed; the retro surface pins a second submission (the fake calendar now answers 409 on a used id and reads an event back, as Google does), which fails without the service change. (2) the pin module docstring now states behaviour and stubs only; NC citations stay at the assertions. ADR Postmortem availability paragraph and a Changes line.
+
+Gates after the review commit (from app/): ruff check . -> All checks passed!; check-import-contracts 16 kept, 0 broken; settings-key-ownership, package-shape (2 baselined), test-seams (4 baselined), task-references (89 baselined) OK; mypy -> Found 28 errors in 8 files (none in a touched file); pytest tests --ignore=tests/smoke -> 9456 passed.
+
+2026-12-08 rebase onto main 984fda85 (Lane B's #1944): outbound-clients.md keeps both Changes lines; range-diff otherwise identical. Gates: ruff All checks passed!; check-import-contracts 17 kept, 0 broken (#1944 added contract q); settings-key-ownership, package-shape, test-seams, task-references OK; mypy Found 28 errors in 8 files (none in a touched file); pytest tests --ignore=tests/smoke 9534 passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

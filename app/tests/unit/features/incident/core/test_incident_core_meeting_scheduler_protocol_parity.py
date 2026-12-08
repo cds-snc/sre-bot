@@ -70,8 +70,9 @@ def test_both_schedulers_satisfy_the_protocol(scheduler: MeetingScheduler) -> No
 async def test_create_then_get_returns_the_booked_meeting(scheduler: MeetingScheduler) -> None:
     created = await scheduler.create(_request())
     assert created.data is not None
+    assert created.data.replayed is False
 
-    read = await scheduler.get(created.data.id)
+    read = await scheduler.get(created.data.meeting.id)
 
     assert read.status is OperationStatus.SUCCESS
     assert read.data is not None
@@ -87,8 +88,9 @@ async def test_the_meeting_id_depends_only_on_the_key(scheduler: MeetingSchedule
     other = await scheduler.create(_request("key-2"))
 
     assert first.data is not None and replay.data is not None and other.data is not None
-    assert replay.data == first.data
-    assert other.data.id != first.data.id
+    assert replay.data.meeting == first.data.meeting
+    assert (first.data.replayed, replay.data.replayed, other.data.replayed) == (False, True, False)
+    assert other.data.meeting.id != first.data.meeting.id
 
 
 async def test_patch_applies_the_change(scheduler: MeetingScheduler) -> None:
@@ -97,10 +99,10 @@ async def test_patch_applies_the_change(scheduler: MeetingScheduler) -> None:
     moved = START + timedelta(days=1)
 
     patched = await scheduler.patch(
-        created.data.id,
+        created.data.meeting.id,
         MeetingChange(start=moved, end=moved + timedelta(hours=1), time_zone="UTC", attendees=("c@example.test",)),
     )
-    read = await scheduler.get(created.data.id)
+    read = await scheduler.get(created.data.meeting.id)
 
     assert patched.data is not None and read.data is not None
     assert (read.data.start, read.data.attendees) == (moved, ("c@example.test",))
@@ -110,7 +112,7 @@ async def test_patch_applies_the_change(scheduler: MeetingScheduler) -> None:
 async def test_a_deleted_meeting_is_gone_and_its_key_cannot_book_again(scheduler: MeetingScheduler) -> None:
     created = await scheduler.create(_request())
     assert created.data is not None
-    meeting_id = created.data.id
+    meeting_id = created.data.meeting.id
 
     assert (await scheduler.delete(meeting_id)).status is OperationStatus.SUCCESS
     assert (await scheduler.delete(meeting_id)).status is OperationStatus.SUCCESS
@@ -133,9 +135,9 @@ async def test_the_adapter_runs_its_requests_off_the_event_loop(stub_calendar: S
     scheduler = _adapter(stub_calendar)
     created = await scheduler.create(_request())
     assert created.data is not None
-    await scheduler.get(created.data.id)
-    await scheduler.patch(created.data.id, MeetingChange(title="x"))
-    await scheduler.delete(created.data.id)
+    await scheduler.get(created.data.meeting.id)
+    await scheduler.patch(created.data.meeting.id, MeetingChange(title="x"))
+    await scheduler.delete(created.data.meeting.id)
     await GoogleCalendarAvailability().busy_periods(["a@example.test"], START, END)
 
     assert {call.method for call in stub_calendar.calls} == {"insert", "get", "patch", "delete", "query"}
@@ -195,4 +197,4 @@ async def test_a_labelled_meeting_is_titled_with_its_label_in_every_language_the
 
     assert booked.is_success
     assert booked.data is not None
-    assert booked.data.title == "Retro / Rétro — Payments down"
+    assert booked.data.meeting.title == "Retro / Rétro — Payments down"

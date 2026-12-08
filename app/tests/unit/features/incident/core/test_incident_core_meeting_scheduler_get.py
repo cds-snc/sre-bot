@@ -38,7 +38,7 @@ async def _booked(scheduler: GoogleCalendarMeetingScheduler) -> str:
     )
     result = await scheduler.create(request)
     assert result.data is not None
-    return result.data.id
+    return result.data.meeting.id
 
 
 @pytest.fixture

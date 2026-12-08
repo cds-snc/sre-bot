@@ -11,9 +11,10 @@ picks the slot. The writes then run in a fixed order: the meeting (the commit
 point), the incident's reference to it, the channel notice when the conversation is
 writable, and one scheduled event. A failed reference write or notice is logged and
 never undoes the booking. After a failed reference write the next schedule replays the
-same key, gets the same meeting back and runs the writes again. A notice that was not
-posted is reported to the person through ``notice_posted`` and not retried: once the
-reference is written the next schedule shows the meeting and posts nothing.
+same key and gets the same meeting back, marked replayed: it writes the reference again
+and shows the meeting, and posts no second notice and sends no second event (one of each
+per booked meeting). A notice that was not posted is reported to the person through
+``notice_posted`` and not retried: a later schedule shows the meeting and posts nothing.
 
 ``prepare_schedule`` fills the view's two pickers, and ``preview`` names who cannot
 be counted on before the person submits.
@@ -259,9 +260,12 @@ async def schedule(
     booked = await ports.scheduler.create(_meeting_request(incident, attendees, search.slot, policy, texts, key))
     if not booked.is_success or booked.data is None:
         return _failure(booked)
-    meeting = booked.data
+    meeting = booked.data.meeting
 
     await _write_reference(ports, incident, meeting, meeting_tenant)
+    if booked.data.replayed:
+        logger.info("postmortem_meeting_replayed", incident_id=incident.id, meeting_id=meeting.id)
+        return OperationResult.success(ScheduleOutcome(state=ScheduleState.ALREADY_SCHEDULED, meeting=meeting))
     recreated = previous is not None
     notice_posted = await _post_notice(ports, incident, conversation, texts, meeting, recreated, holidays_unavailable)
     await ports.events.send_meeting_scheduled(

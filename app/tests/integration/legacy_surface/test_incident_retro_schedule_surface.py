@@ -1,30 +1,24 @@
 """Pinning tests for the retro scheduling view opened by ``/sre incident schedule``.
 
-Each test opens the view with the durable ``/sre incident schedule`` command, sent through
-``slack_bolt.App.dispatch``, and reads every id it sends back from the opened view; the
-provider routes the command to the rebuilt ``incident.postmortem`` plugin. These pins were
-first run against the legacy ``schedule_retro`` modal on its own edges and then rewired to
-the target's fakes (decisions/migration.md step 4): the plugin's scope opener resolves an
-in-memory record store holding the channel's legacy incident; the postmortem providers
-return the core in-memory conversation (Alice, Bob and the bot as members, each person with
-an email), the attendee directory over it and the in-memory holiday calendar (no
-holidays); the meeting scheduler and calendar availability are the real Google Calendar
-adapters on a test calendar id, reached through the faked Google client factory; Sentinel
-stays faked at the client's ``send_event``. The slot depends on today's date, so it is
-asserted by its rules (a weekday, 30 minutes, after the chosen delay), never by a frozen
-clock.
+Each test opens the view with ``/sre incident schedule``, sent through
+``slack_bolt.App.dispatch``, and reads every id it sends back from the opened view. The
+view shows two user pickers prefilled from the record (who must attend, who is invited)
+and previews who cannot be counted on. Submitting books one meeting titled from the
+record in the instance languages, posts one channel notice and sends one Sentinel event;
+the outcome view shows the meeting link. A second submission shows the booked meeting and
+announces nothing more. The channel's incident is a legacy record that cannot keep the
+meeting reference, so the booking stands without it. A channel with no incident is
+answered privately, and a refused booking shows a failure view.
 
-Named changes, each cited where a pin was edited: the view is the availability model's,
-with two user pickers prefilled from the record and a preview of who cannot be counted on
-(NC9, NC12, kind b); not-an-incident is decided by the record and answered privately in the
-invoker's language (NC2, kind b); the meeting is titled from the record in the instance
-languages (NC4, kind b); the meeting reference is stored on an end-state record (NC3, kind
-b; a legacy record not upgraded yet keeps none and the booking stands); one
-Sentinel event per booked meeting (NC5, kind b); the modal-internal ids retire, so the
-outcome view shows the meeting link instead of a ``confirm_click`` button (NC14, kind b); a
-refused booking shows a failure view (NC1, kind a). The ended behaviours were pinned in
-``test_legacy_only_*`` tests, deleted with them; the new flow is tested under
-tests/unit/features/incident/postmortem/.
+Stubs: the plugin's scope opener resolves an in-memory record store holding the channel's
+legacy incident; the postmortem providers return the core in-memory conversation (Alice,
+Bob and the bot as members, each person with an email), the attendee directory over it
+and the in-memory holiday calendar (no holidays); the meeting scheduler and calendar
+availability are the real Google Calendar adapters on a test calendar id, reached through
+the faked Google client factory, whose calendar refuses an id already inserted as Google
+does; Sentinel is faked at the client's ``send_event``. The slot depends on today's date,
+so it is asserted by its rules (a weekday, 30 minutes, after the chosen delay), never by
+a frozen clock.
 """
 
 import asyncio
@@ -305,9 +299,31 @@ def test_submitting_books_one_retro_event_with_the_selected_attendees(surface: R
     assert "The retro is booked for " in view_text(done["view"])
     assert EVENT_LINK in view_text(done["view"])
     # NC3 (kind b): the reference is stored on an end-state record only; this legacy record is
-    # not upgraded yet, so the booking stands without it and the next schedule retries the write.
+    # not upgraded yet, so the booking stands without it and the next schedule writes it again.
     assert surface.stored_meeting_url() is None
     # NC5 (kind b): one minimal Sentinel event per booked meeting.
+    assert [sent["event"] for sent in surface.slack.sentinel_events] == ["incident_retro_scheduled"]
+
+
+def test_submitting_again_before_the_reference_is_stored_shows_the_meeting_and_announces_nothing_more(
+    surface: RetroSurface,
+) -> None:
+    """A second submission on a record that cannot keep the reference books, posts and sends nothing more."""
+    view = open_retro_view(surface)
+    submit(surface, view, "3", [ALICE], [BOB])
+
+    response = submit(surface, view, "3", [ALICE], [BOB])
+
+    assert response.status == 200
+    # NC3 (kind b): the second submission replays the booking key, so the calendar keeps one
+    # event, and the outcome view shows that meeting.
+    assert len(surface.calendar.events) == 1
+    shown = view_text(view_updates(surface)[-1]["view"])
+    assert "This incident's retro is already scheduled for " in shown
+    assert EVENT_LINK in shown
+    assert surface.stored_meeting_url() is None
+    # NC5 (kind b): one channel notice and one Sentinel event per booked meeting, not per submission.
+    assert len(surface.channel_posts()) == 1
     assert [sent["event"] for sent in surface.slack.sentinel_events] == ["incident_retro_scheduled"]
 
 
