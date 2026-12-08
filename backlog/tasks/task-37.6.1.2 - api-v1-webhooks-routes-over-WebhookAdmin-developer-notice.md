@@ -4,6 +4,7 @@ title: /api/v1/webhooks routes over WebhookAdmin (developer notice)
 status: To Do
 assignee: []
 created_date: '2026-12-07T16:36:00Z'
+updated_date: '2026-12-08T16:14:00Z'
 labels:
   - migration
   - webhooks
@@ -23,7 +24,7 @@ Slice 2 of TASK-37.6.1 (plan v2, human-approved 2026-12-07), row 22.6f.
 
 Scope:
 - entrypoints/http.py admin router via register_routes: GET list, GET one (ETag), GET observations, PATCH (If-Match required: 412, 428), POST disable and enable (If-Match optional), GET deliveries, POST replay.
-- Each route authenticates through the TASK-116.1 contract and requires webhooks:admin through TASK-131.1 (declared by the webhooks plugin); deny by default. Until TASK-131.2 every call answers 403.
+- Each route authenticates through the TASK-116.1 contract and requires webhooks.admin through TASK-131.1 (declared by the webhooks plugin); deny by default. Until TASK-131.2 every call answers 403.
 - Errors through TASK-28.5's OperationFailed; one OpenAPI tag, summary and description per route, described fields, explicit non-2xx mappings.
 - The ingest router stays unmounted (test updated accordingly).
 
@@ -32,10 +33,16 @@ Production: new authenticated routes, 403 for everyone. Revert: one revert. Chan
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every route answers 401 without a valid token and 403 without webhooks:admin, and succeeds with it (tests per route)
+- [ ] #1 Every route answers 401 without a valid token and 403 without webhooks.admin, and succeeds with it (tests per route)
 - [ ] #2 PATCH answers 428 without If-Match and 412 on a stale one (tests)
 - [ ] #3 The router has one OpenAPI tag, a summary and description per route, described schema fields and explicit non-2xx mappings (test + review)
 - [ ] #4 No response carries a URL token (test)
 - [ ] #5 Ingest is unaffected and the legacy /sre webhooks surface still works (TASK-36 pins)
 - [ ] #6 The PR body carries the developer change notice (review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-08 (TASK-131.1, TASK-28.5): routes follow the reference dependencies in tests/unit/server/test_server_security_contract_route.py: Authenticator, then Authorizer.require(actor, "webhooks.admin"), each refusal raised as OperationFailed; responses= from contracts.http.problem_responses(401, 403, ...). webhooks.admin is declared write, so an admin read also fails closed in an IdP outage unless a webhooks.read is split (not proposed).
+<!-- SECTION:NOTES:END -->

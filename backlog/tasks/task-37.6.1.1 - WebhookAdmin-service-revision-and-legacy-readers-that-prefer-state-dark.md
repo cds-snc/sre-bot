@@ -4,7 +4,7 @@ title: WebhookAdmin service, revision and legacy readers that prefer state (dark
 status: To Do
 assignee: []
 created_date: '2026-12-07T16:36:00Z'
-updated_date: '2026-12-07T21:17:00Z'
+updated_date: '2026-12-08T16:14:00Z'
 labels:
   - migration
   - webhooks
@@ -53,4 +53,6 @@ Production: dark (no caller writes state until TASK-37.6.1.2). Revert: one rever
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-07 (TASK-116.1 plan, human-approved), planning flag: Owner.contact is a team contact (a channel or a group mailbox), never a person's email, per people-and-accounts.md line 31; define and validate it as such, or it becomes a new human reference keyed by email.
+
+2026-12-08 (TASK-28.5): a guarded write found already applied by its own call answers 2xx (errors-and-http.md); precondition failures are PERMANENT_ERROR PRECONDITION_FAILED (412) and PRECONDITION_REQUIRED (428), both in ErrorCode now.
 <!-- SECTION:NOTES:END -->

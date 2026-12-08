@@ -29,10 +29,12 @@ Current practice:
 **The bot decides, on every entry point.** Authorization is host code in `app/server/security/`, behind the current-user contract in `app/contracts/`. Slack, Teams and Backstage callers all go through the same policy. Backstage token scopes only say that a caller may use the bot API; they grant no feature permission.
 
 **Features declare permissions; they never name groups.**
-- A feature declares its permission ids (for example `incident.declare`) through the host's extension point at startup. Each permission has a default level:
+- A feature declares its permission ids (for example `incident.declare`) through the host hookspec `register_permissions` at startup ([plugins.md](plugins.md)). Each permission has a default level:
   - `everyone`: any caller, including unlinked callers and Slack guests;
   - `authenticated`: a caller resolved to an active person;
-  - `role`: an active person holding a role that grants the permission.
+  - `role`: an active person, or a machine principal, holding a role that grants the permission.
+- **Permission ids** (amended 2026-12-08) are lowercase dotted segments (`[a-z][a-z0-9_]*`, at least two, at most 100 characters) naming an action on a resource: `<root>.<resource>.<action>`, or `<root>.<action>` for a one-resource plugin, as Backstage (`catalog.entity.read`) and Google IAM (`service.resource.verb`) name theirs. The root is the first segment of the declaring plugin's entry-point name (`webhooks.admin` from `webhooks`, `incident.declare` from `incident.response`), so a plugin declares only in its own namespace. Plugins of one root may declare the same permission when the declarations are identical (the shared constant lives in the umbrella's `core/` or `common/`); differing declarations abort boot naming both plugins. An id never names a scope (which team or incident is an object check in the service) or a level. Each permission also declares its `action` (`read` or `write`, default `write`) and whether it is `privileged` (default no), which the decision lifetime's outage and re-check rules read; the defaults fail closed. Token scopes are not permissions.
+- **Machine principals** (amended 2026-12-08): a role may also list machine principals `(issuer, subject)` with a display label (TASK-194 maps workload tokens to them). A machine actor gets nothing from the `authenticated` level; it holds a permission only through a role that lists it.
 - The central configuration ([configuration.md](configuration.md)) maps roles to permissions, and roles to IdP group references `(idp, tenant, group_id)` with a display label. Group names are never keys. A role may list groups from several IdPs, and a person's roles are the union across their linked identities. A join that adds an identity ([people-and-accounts.md](people-and-accounts.md)) discards the person's cached verdict, so the added roles are checked with the IdP.
 - Moving to Entra, or adding it, changes that configuration and the directory adapters, not the features.
 - A feature checks a permission through the contract and never reads group membership itself. Object-level checks (who may act on *this* resource) stay in the feature's service layer ([security.md](security.md)).
@@ -45,7 +47,7 @@ Current practice:
 - A time-bound grant ends on the bot's own clock. Its `expires_at` is kept in the bot's grant record from the approval, and no verdict outlives it, whatever the IdP holds. The bot never reads an IdP's expiry field, since IdPs differ on whether they have one.
 - Before a privileged permission is used, the bot re-checks active status and membership with the IdP, whatever the cached verdict says.
 - After an absolute ceiling of 8 hours, the caller is resolved again through the entry point.
-- Each decision is logged with `decided_at`, `source` (cached or re-checked) and `expires_at`.
+- Each decision is logged with `decided_at`, `source` (cached or re-checked) and `expires_at`, as one `authorization_decision` event on the `security_audit` logger ([observability.md](observability.md)): the permission, the outcome (granted, denied, unavailable), the reason, the level, the granting role, and the actor's kind, issuer and subject, never its email. A denial is logged there once; the problem handler logs no 4xx. A refusal answers 401 without a caller and 403 otherwise ([errors-and-http.md](errors-and-http.md)); a membership read that fails with no other role granting answers 503.
 - **If the IdP is unreachable** once a verdict has lapsed:
   - privileged and state-changing actions are refused;
   - non-privileged reads keep the last verdict for at most 15 more minutes, never past a grant's `expires_at`, with an alert and an audit entry;
@@ -92,15 +94,19 @@ Current practice:
 
 ## Migration
 
-Tickets: TASK-129 (this record and its follow-ups), TASK-116 (`app/server/security/` and the current-user contract), TASK-60 (approvals capability), TASK-130 (access-review design).
+Tickets: TASK-129 (this record and its follow-ups), TASK-116 (`app/server/security/` and the current-user contract), TASK-131 (the permission contract, the membership check and the access routes on permissions), TASK-60 (approvals capability), TASK-130 (access-review design).
+
+In place (TASK-131): `contracts/security` holds `Permission`, the `Authorizer` and the `GroupMembership` port; `server/plugins/permissions.py` collects the declarations; `server/security/` holds the `[authorization]` slice and the host authorizer, registered in the lifespan; import-linter contract (q) keeps features and capabilities off the membership port. No permission is declared yet.
 
 Tolerated until then:
 - Backstage per-feature scopes on the access routes;
 - `is_user_member_of_groups` and the admin group list in legacy Slack AWS commands (`[cloud_operations] aws_admin_groups` since TASK-111.14; TASK-88 deletes both);
 - approver resolution and group writes inside `packages/access/`;
-- no decision lifetime and no membership comparison.
+- no decision lifetime and no membership comparison;
+- no membership adapter in production, so no group grants a role, and the `authenticated` level grants any authenticated user, active or not, until people are resolved (TASK-131).
 
 **Changes:**
 - 2026-09-25: Accepted.
 - 2026-09-25: membership checks use the Directory API `members.hasMember` per role, and time-bound grants end on the bot's own grant record, not an IdP expiry field.
 - 2026-10-28: the unread directory cache TTL setting is deleted; the decision lifetime stays authorization's.
+- 2026-12-08: features declare through the `register_permissions` host hookspec; permission id format and namespace, shared identical declarations, `action` and `privileged`; roles may bind machine principals, which get no `authenticated` grant; decisions go to the `security_audit` logger; Migration names TASK-131 (TASK-131.1, human).

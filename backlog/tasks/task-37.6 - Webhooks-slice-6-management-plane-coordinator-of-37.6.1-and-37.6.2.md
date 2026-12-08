@@ -26,7 +26,7 @@ ordinal: 546000
 <!-- SECTION:DESCRIPTION:BEGIN -->
 Coordinator only. Do not write production code against this task; pick up a child.
 
-The webhooks control plane (decisions/webhooks.md Two planes; managed-content.md one write path; TASK-168 research packet Q10). A WebhookAdmin service is the only writer of webhook instances, behind the webhooks:admin permission (authorization.md, deny by default), with every write audited (AU-3). API first (/api/v1/webhooks); /sre webhooks becomes one Slack binding over the same service, and Backstage can be another. Replaces the legacy admin in modules/slack/webhooks*.py and modules/sre/webhook_helper.py, which has no permission check today.
+The webhooks control plane (decisions/webhooks.md Two planes; managed-content.md one write path; TASK-168 research packet Q10). A WebhookAdmin service is the only writer of webhook instances, behind the webhooks.admin permission (authorization.md, deny by default), with every write audited (AU-3). API first (/api/v1/webhooks); /sre webhooks becomes one Slack binding over the same service, and Backstage can be another. Replaces the legacy admin in modules/slack/webhooks*.py and modules/sre/webhook_helper.py, which has no permission check today.
 
 Children:
 - TASK-37.6.1 Management service and API (prod: new authenticated routes). Runs in parallel with the data-plane cutover once TASK-37.2.2 and TASK-37.4.1 are in.

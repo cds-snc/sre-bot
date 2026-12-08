@@ -24,6 +24,14 @@ cors_allowed_headers = ["Authorization", "Content-Type", "X-Request-ID", "tracep
 # SECURITY__DEV_BYPASS_ENABLED and SECURITY__DEV_BYPASS_TOKEN in app/.env.
 dev_bypass_enabled = false
 
+[authorization]
+# Roles grant declared permissions to identity-provider groups and machine principals
+# (decisions/authorization.md). One [authorization.roles.<name>] table each, with
+# permissions (ids), groups ({ idp, tenant, group_id, label }) and
+# machine_principals ({ issuer, subject, label }). Groups are named by id, never by name.
+# None by default: nothing above the authenticated level is granted.
+roles = {}
+
 [languages]
 # Languages of shared and generic messages (a post to an incident channel, a notice to many readers),
 # in display order; one or more, each a language the app has catalogues for (decisions/languages.md).

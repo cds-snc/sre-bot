@@ -5,8 +5,8 @@ title: >-
   UNAUTHENTICATED from FORBIDDEN
 status: To Do
 assignee: []
-created_date: '2026-09-28 14:55'
-updated_date: '2026-10-15 17:50'
+created_date: 2026-09-28 14:55
+updated_date: '2026-12-08T16:14:00Z'
 labels:
   - operation-result
   - clients
@@ -16,7 +16,7 @@ dependencies:
 references:
   - decisions/operation-result.md
   - decisions/outbound-clients.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1678'
+  - https://github.com/cds-snc/sre-bot/issues/1678
 priority: medium
 ordinal: 288000
 ---
@@ -37,3 +37,9 @@ Make both classifiers emit registry members (UNAUTHENTICATED for 401-class, FORB
 - [ ] #4 Every caller that compared error_code against a raw vendor value is updated; grep finds no such comparison
 - [ ] #5 ruff, mypy (no new errors in touched files), lint-imports and pytest tests --ignore=tests/smoke pass
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-08 (TASK-28.5, human-approved Q1): the problem map sends only the caller codes CREDENTIALS_MISSING, TOKEN_REFUSED (401) and PERMISSION_DENIED (403) to 401/403. Every other UNAUTHORIZED code, the UNAUTHENTICATED/FORBIDDEN pair these classifiers will emit included, is the bot's own credential and answers a generic 502 at the edge; no classifier may emit a caller code (decisions/outbound-clients.md).
+<!-- SECTION:NOTES:END -->

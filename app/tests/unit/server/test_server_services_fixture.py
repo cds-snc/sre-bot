@@ -5,7 +5,8 @@ contract keys, so a test resolves services without AWS clients and without
 clearing any provider cache. Two tests write to the record store to show that
 each test gets its own fakes. The configured-systems fake is Slack only unless a
 test passes its own tenants to build_fake_service_registry. The authenticator is
-the static fake: one known token resolves to its actor, any other is refused.
+the static fake: one known token resolves to its actor, any other is refused. The
+authorizer is the static fake with no grant.
 """
 
 import pytest
@@ -14,7 +15,7 @@ import svcs
 from contracts.coordination import ClaimResult, ConditionalWriteStore
 from contracts.operations import ErrorCode, OperationStatus
 from contracts.records import RecordStore
-from contracts.security import Authenticator
+from contracts.security import Authenticator, Authorizer
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from infrastructure.coordination import InMemoryConditionalWriteStore
 from infrastructure.records.in_memory import InMemoryRecordStore
@@ -65,4 +66,16 @@ async def test_fixture_authenticator_resolves_the_fake_token_and_refuses_others(
 
     assert accepted.data == FAKE_USER_ACTOR
     assert refused.status is OperationStatus.UNAUTHORIZED
-    assert refused.error_code == ErrorCode.UNAUTHENTICATED
+    assert refused.error_code == ErrorCode.TOKEN_REFUSED
+
+
+async def test_fixture_authorizer_grants_nothing(service_registry: svcs.Registry) -> None:
+    """The fake registry's authorizer denies by default, so a route test grants what it needs explicitly."""
+    async with svcs.Container(service_registry) as container:
+        authorizer = await container.aget(Authorizer)
+
+    with_actor = await authorizer.require(FAKE_USER_ACTOR, "webhooks.admin")
+    without_actor = await authorizer.require(None, "webhooks.admin")
+
+    assert with_actor.error_code == ErrorCode.PERMISSION_DENIED
+    assert without_actor.error_code == ErrorCode.CREDENTIALS_MISSING

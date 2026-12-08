@@ -17,7 +17,7 @@ Consumers of external calls need to branch on expected outcomes (success, not-fo
 
 - `status: OperationStatus` — closed enum: `SUCCESS`, `NOT_FOUND`, `TRANSIENT_ERROR`, `PERMANENT_ERROR`, `UNAUTHORIZED`.
 - `data` — the typed payload; present only on `SUCCESS`.
-- `error_code: str` — machine-readable, mandatory on non-success, drawn from the project registry (`SCREAMING_SNAKE`; the registry is the enum-like module next to the dataclass — adding a code is a reviewed one-line change). `UNAUTHORIZED` distinguishes `UNAUTHENTICATED` vs `FORBIDDEN` via `error_code`, mapping to 401/403 at the HTTP edge.
+- `error_code: str` — machine-readable, mandatory on non-success, drawn from the project registry (`SCREAMING_SNAKE`; the registry is the enum-like module next to the dataclass — adding a code is a reviewed one-line change). `UNAUTHORIZED` means a credential or permission was refused, and `error_code` says whose: the caller codes (`CREDENTIALS_MISSING`, `TOKEN_REFUSED`, `PERMISSION_DENIED`) are the HTTP caller's and map to 401/403 at the edge; any other code (a vendor's `UNAUTHENTICATED` or `FORBIDDEN`) means this process's own credential was refused, which the edge answers as 502 ([errors-and-http.md](errors-and-http.md)).
 - `message: str | None` — for logs/operators, never for end users; capability-level, no SDK internals. Optional on `SUCCESS`.
 - `retry_after: float | None` — only when the upstream provided a hint; consumers apply their own backoff when absent.
 - `cause: BaseException | None` — internal-only diagnostic; never rendered or serialized; preserves the traceback that string-flattening destroys.
@@ -48,3 +48,4 @@ No open divergences: `OperationResult`, `OperationStatus` and the `ErrorCode` re
 - 2026-09-28: TASK-105 froze the dataclass, removed `map`/`bind`/`unwrap`/`unwrap_or`, made `message` optional on success, added `cause`, widened `retry_after` to `float` and fixed the stale docstring pointer; `provider`/`operation` deferred to TASK-105.1.
 - 2026-09-28: TASK-105.1 dropped the `provider`/`operation` fields; adapters log that context as structured fields instead.
 - 2026-09-28: TASK-105.2 added the `ErrorCode` registry; TASK-106 moved it with `OperationResult` and `OperationStatus` to `app/contracts/operations/` and deleted `app/infrastructure/operations/` with no re-export.
+- 2026-12-08: `UNAUTHORIZED` maps to 401/403 only with a caller code; without one it is this process's credential, a 502 at the HTTP edge (TASK-28.5, human).

@@ -2,6 +2,7 @@
 
 Covers the full lifecycle of a feature package:
   - Requirements: the vendors and capabilities the plugin cannot run without
+  - Permissions: the permission ids the plugin's entry points check
   - Slack command, block action and view submission registration
   - HTTP route registration
   - Startup settings validation / cache warmup
@@ -20,6 +21,7 @@ from contracts.plugins.extension_points import ExtensionPointRegistrar
 from contracts.plugins.namespace import hookspec
 from contracts.plugins.requirements import Requirement
 from contracts.scheduler.registry import BackgroundJobRegistry
+from contracts.security.permissions import Permission
 from contracts.slack.registrar import SlackCommandRegistrar
 from contracts.workplace import ConfiguredSystems
 
@@ -40,6 +42,7 @@ class FeatureLifecycleSpecs:
 
     This includes:
         - Requirements, resolved before any registration
+        - Permissions, collected by the host after the requirements
         - Startup validation and warmup
         - Slack command, block action and view submission registration (through the registrar Protocol)
         - HTTP route registration
@@ -63,6 +66,20 @@ class FeatureLifecycleSpecs:
 
         Returns:
             The settings the plugin requires, such as ``Requirement("slack.tenant")``.
+        """
+        raise NotImplementedError
+
+    @hookspec
+    def register_permissions(self) -> Sequence[Permission]:
+        """Declare each permission the plugin's entry points check (decisions/authorization.md).
+
+        Called once per plugin, at startup, after the requirements resolve. Each
+        id's first segment is the first segment of the plugin's entry-point name;
+        a malformed id, one outside that namespace, or a declaration differing from
+        another plugin's for the same id aborts boot naming the plugin.
+
+        Returns:
+            The permissions, such as ``Permission("webhooks.admin", PermissionLevel.ROLE)``.
         """
         raise NotImplementedError
 
