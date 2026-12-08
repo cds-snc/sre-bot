@@ -81,6 +81,11 @@ variable "dynamodb_budget_actual_alert_percentages" {
   default     = [80, 100]
 
   validation {
+    condition     = length(var.dynamodb_budget_actual_alert_percentages) > 0
+    error_message = "At least one actual alert percentage is required: an empty list leaves the budget without actual alerts."
+  }
+
+  validation {
     condition     = alltrue([for p in var.dynamodb_budget_actual_alert_percentages : p > 0 && p <= 1000])
     error_message = "Each actual alert percentage must be above 0 and at most 1000."
   }
@@ -90,6 +95,11 @@ variable "dynamodb_budget_forecast_alert_percentages" {
   description = "Percentages of the monthly DynamoDB budget at which forecast cost alerts the warning topic"
   type        = list(number)
   default     = [100]
+
+  validation {
+    condition     = length(var.dynamodb_budget_forecast_alert_percentages) > 0
+    error_message = "At least one forecast alert percentage is required: an empty list leaves the budget without forecast alerts."
+  }
 
   validation {
     condition     = alltrue([for p in var.dynamodb_budget_forecast_alert_percentages : p > 0 && p <= 1000])

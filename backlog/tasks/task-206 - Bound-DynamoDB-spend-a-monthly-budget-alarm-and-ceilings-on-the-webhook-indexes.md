@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-08T19:59:00Z'
-updated_date: '2026-12-08T21:23:00Z'
+updated_date: '2026-12-08T21:31:00Z'
 labels:
   - terraform
   - cost
@@ -84,4 +84,8 @@ Verified: terraform fmt -check -recursive clean; terraform init -backend=false a
 Open: AC #2 after the apply: a read-only listing of the budget and its three notifications and the topic policy statements; then Done. Merge waits on 18.L11c.2 applied green.
 
 Gates 2026-12-08 (cd app, under flock, sequential): mypy . --exclude .venv: Found 30 errors in 9 files, all untouched (features/incident/core/adapters/google_calendar.py, infrastructure/i18n/resolvers.py and service.py, modules/role/role.py, modules/webhooks/*), the same baseline the 22.6d session recorded; none in this change. pytest tests --ignore=tests/smoke: 9612 passed, 1 failed: test_bin_package_shape_check::test_the_repository_tree_matches_its_baseline on capabilities/audit:readme-missing, the bytecode-only directory left by the #1946 branch (no source on this branch); rerun after its removal.
+
+Plan comment read 2026-12-08 (human): add aws_budgets_budget.dynamodb and aws_sns_topic_policy.cloudwatch_warning; update the two webhook tables, aws_kms_key.sns_cloudwatch and aws_iam_policy.sre-bot_secrets_manager; nothing replaced or destroyed. The IAM policy line is a deferred read: its document reads every table ARN, so an update to any listed table defers it to apply, and the ARNs do not change (the 2026-12-08 21:01 apply showed the same line and ended 0 added, 4 changed, the four tables only). Expected apply: 2 added, 3 changed, 0 destroyed.
+
+Review (Copilot, #1948, two threads): an empty actual or forecast percentage list passed the validation and left the budget without that alert; each list now also requires length > 0. Exercised in a scratch module holding only the budget variables: defaults plan clean; [] for either list and [0] are refused with their messages. terraform fmt and validate pass.
 <!-- SECTION:NOTES:END -->
