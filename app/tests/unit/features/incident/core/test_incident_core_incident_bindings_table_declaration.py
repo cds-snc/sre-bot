@@ -35,8 +35,8 @@ def test_the_table_is_keyed_by_incident_and_binding_key_under_the_given_name() -
 
     assert table.name == "bindings"
     assert table.key == KeySchema(partition="incident_id", sort="binding_key")
-    assert f'hash_key       = "{table.key.partition}"' in resource
-    assert f'range_key      = "{table.key.sort}"' in resource
+    assert re.search(rf'^  hash_key\s*=\s*"{table.key.partition}"$', resource, re.MULTILINE)
+    assert re.search(rf'^  range_key\s*=\s*"{table.key.sort}"$', resource, re.MULTILINE)
 
 
 def test_the_index_matches_the_deployed_table() -> None:
