@@ -11,7 +11,7 @@ Changes that count:
 - a deprecation, a sunset date or a brownout
 - a contributor-facing workflow, such as a new content root, a schema check or a generator
 
-Changes that don't count: dark layers with no consumer, internal refactors, and logging that nobody outside reads.
+Changes that don't count: dark layers with no consumer, internal refactors, logging that nobody outside reads, and alerts that reach only the team's own alarm channel.
 
 A change that end users also see in Slack gets the user announcement too ([user-announcement.md](user-announcement.md)). The two are written separately, because their readers differ.
 
