@@ -8,7 +8,6 @@ from typing import Any
 import requests
 import structlog
 
-from infrastructure.audit.models import AuditEvent
 from integrations.sentinel.settings import get_sentinel_settings
 
 logger = structlog.get_logger()
@@ -131,51 +130,3 @@ def log_to_sentinel(event: Any, message: Any) -> None:
             payload_size_bytes=_payload_size_bytes(payload),
             payload_message_type=type(message).__name__,
         )
-
-
-def log_audit_event(audit_event: AuditEvent) -> bool:
-    """Send audit event to Sentinel with flat payload structure.
-
-    Accepts an AuditEvent model and sends it to Sentinel for compliance logging.
-    The event is converted to a flat payload via to_sentinel_payload() for
-    maximum queryability in SIEM.
-
-    Args:
-        audit_event: AuditEvent instance to log.
-
-    Returns:
-        bool: True if event was successfully sent to Sentinel, False otherwise.
-              Never raises exceptions; always logs and returns a status bool.
-    """
-    log = logger.bind(
-        correlation_id=audit_event.correlation_id,
-        action=audit_event.action,
-    )
-    is_event_sent = False
-
-    try:
-        # Convert AuditEvent to flat Sentinel payload
-        payload = audit_event.to_sentinel_payload()
-        is_event_sent = send_event(payload)
-    except Exception as e:
-        log.error(
-            "log_audit_event_error",
-            error=str(e),
-            exc_info=True,
-        )
-        return False
-
-    if is_event_sent:
-        log.info(
-            "audit_event_sent_to_sentinel",
-            resource_type=audit_event.resource_type,
-            resource_id=audit_event.resource_id,
-        )
-    else:
-        log.error(
-            "audit_event_failed_to_sentinel",
-            resource_type=audit_event.resource_type,
-            resource_id=audit_event.resource_id,
-        )
-
-    return is_event_sent

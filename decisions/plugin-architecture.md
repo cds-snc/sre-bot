@@ -136,7 +136,7 @@ Tickets to create:
 - rescope TASK-18 to these contracts;
 - hold TASK-60 and rescope it to `capabilities/approvals/`;
 - build the package generator and the shape check;
-- move, one package at a time: `contracts/`, workplace systems to `capabilities/`, audit and notifications to `capabilities/`, framework services to `server/`, existing features to `features/`;
+- move, one package at a time: `contracts/`, workplace systems to `capabilities/`, audit (done, TASK-122) and notifications to `capabilities/`, framework services to `server/`, existing features to `features/`;
 - inventory every legacy surface with its target feature or capability, then rebuild them surface by surface.
 
 Tolerated until then:

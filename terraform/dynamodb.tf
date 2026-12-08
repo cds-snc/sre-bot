@@ -192,10 +192,11 @@ resource "aws_dynamodb_table" "sre_bot_access_requests" {
 
 # One item per incident status update: PK INCIDENT#<incident uuid>, SK UPDATE#<sequence>
 resource "aws_dynamodb_table" "sre_bot_incident_status_updates" {
-  name         = "sre_bot_incident_status_updates"
-  hash_key     = "PK"
-  range_key    = "SK"
-  billing_mode = "PAY_PER_REQUEST"
+  name                        = "sre_bot_incident_status_updates"
+  hash_key                    = "PK"
+  range_key                   = "SK"
+  billing_mode                = "PAY_PER_REQUEST"
+  deletion_protection_enabled = true
 
   on_demand_throughput {
     max_read_request_units  = var.dynamodb_max_read_request_units
@@ -219,9 +220,10 @@ resource "aws_dynamodb_table" "sre_bot_incident_status_updates" {
 }
 
 resource "aws_dynamodb_table" "incidents_table" {
-  name         = "incidents"
-  hash_key     = "id"
-  billing_mode = "PAY_PER_REQUEST"
+  name                        = "incidents"
+  hash_key                    = "id"
+  billing_mode                = "PAY_PER_REQUEST"
+  deletion_protection_enabled = true
 
   on_demand_throughput {
     max_read_request_units  = var.dynamodb_max_read_request_units
@@ -295,10 +297,11 @@ resource "aws_dynamodb_table" "incidents_table" {
 # Incident timeline: one item per timeline entry.
 # entry_key is '<posted_at ISO-8601>#<entry_id>', so entries sort by posting time.
 resource "aws_dynamodb_table" "sre_bot_incident_timeline" {
-  name         = "sre_bot_incident_timeline"
-  hash_key     = "incident_id"
-  range_key    = "entry_key"
-  billing_mode = "PAY_PER_REQUEST"
+  name                        = "sre_bot_incident_timeline"
+  hash_key                    = "incident_id"
+  range_key                   = "entry_key"
+  billing_mode                = "PAY_PER_REQUEST"
+  deletion_protection_enabled = true
 
   on_demand_throughput {
     max_read_request_units  = var.dynamodb_max_read_request_units
@@ -325,10 +328,11 @@ resource "aws_dynamodb_table" "sre_bot_incident_timeline" {
 # a Backstage page later). binding_key is '<kind>#<system>#<tenant>#<vendor_id>'.
 # conversation_id is set only on chat bindings, so the by_conversation index is sparse.
 resource "aws_dynamodb_table" "sre_bot_incident_bindings" {
-  name         = "sre_bot_incident_bindings"
-  hash_key     = "incident_id"
-  range_key    = "binding_key"
-  billing_mode = "PAY_PER_REQUEST"
+  name                        = "sre_bot_incident_bindings"
+  hash_key                    = "incident_id"
+  range_key                   = "binding_key"
+  billing_mode                = "PAY_PER_REQUEST"
+  deletion_protection_enabled = true
 
   on_demand_throughput {
     max_read_request_units  = var.dynamodb_max_read_request_units

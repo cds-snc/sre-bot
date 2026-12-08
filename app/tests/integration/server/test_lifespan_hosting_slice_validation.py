@@ -17,8 +17,8 @@ import pytest
 from fastapi import FastAPI
 from structlog.testing import capture_logs
 
+from capabilities.audit.settings import AuditSettings, get_audit_settings
 from contracts.configuration import ConfigurationError
-from infrastructure.audit.settings import AuditSettings, get_audit_settings
 from infrastructure.coordination.settings import ConditionalWriteSettings, get_conditional_write_settings
 from infrastructure.directory.settings import DirectorySettings, get_directory_settings
 from server.configuration import host_configuration

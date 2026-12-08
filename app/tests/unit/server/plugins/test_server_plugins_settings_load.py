@@ -18,6 +18,9 @@ from server.plugins.settings import PluginsSettings
 pytestmark = pytest.mark.unit
 
 _AREAS = """
+[plugins.shared]
+audit = true
+
 [plugins.incident_response]
 "incident.comms" = true
 
@@ -34,7 +37,7 @@ rant = true
 
 @pytest.fixture(autouse=True)
 def _no_plugins_variables(monkeypatch: pytest.MonkeyPatch) -> None:
-    for area in ("INCIDENT_RESPONSE", "CLOUD_OPERATIONS", "PLATFORM_ACCESS", "WORKPLACE_UTILITIES"):
+    for area in ("SHARED", "INCIDENT_RESPONSE", "CLOUD_OPERATIONS", "PLATFORM_ACCESS", "WORKPLACE_UTILITIES"):
         monkeypatch.delenv(f"PLUGINS__{area}", raising=False)
     monkeypatch.setitem(PluginsSettings.model_config, "env_file", None)
 
@@ -45,11 +48,12 @@ def _install(tmp_path: Path, base: str) -> None:
     install_configuration_files(load_configuration_files("ci", tmp_path))
 
 
-def test_the_four_area_tables_load_with_dotted_names_as_single_keys(tmp_path: Path) -> None:
+def test_the_shared_and_four_area_tables_load_with_dotted_names_as_single_keys(tmp_path: Path) -> None:
     _install(tmp_path, _AREAS)
 
     settings = PluginsSettings()
 
+    assert settings.shared == {"audit": True}
     assert settings.incident_response == {"incident.comms": True}
     assert settings.cloud_operations == {}
     assert settings.platform_access == {"access.sync": False, "access.catalog": False}
@@ -60,6 +64,13 @@ def test_a_missing_area_table_fails_naming_the_area(tmp_path: Path) -> None:
     _install(tmp_path, _AREAS.replace("[plugins.cloud_operations]\n", ""))
 
     with pytest.raises(ConfigurationError, match="cloud_operations"):
+        PluginsSettings()
+
+
+def test_a_missing_shared_table_fails_naming_it(tmp_path: Path) -> None:
+    _install(tmp_path, _AREAS.replace("[plugins.shared]\naudit = true\n", ""))
+
+    with pytest.raises(ConfigurationError, match="shared"):
         PluginsSettings()
 
 

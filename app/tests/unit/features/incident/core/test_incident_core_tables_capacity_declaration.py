@@ -1,8 +1,8 @@
 """Behavior tests for how terraform/dynamodb.tf provisions the four incident tables.
 
 Each incident table is on-demand under the two ceiling variables, on the table and
-on each of its global secondary indexes, keeps no fixed capacity, has 35 days
-of point-in-time recovery, and is backed up. The test reads
+on each of its global secondary indexes, keeps no fixed capacity, has deletion
+protection and 35 days of point-in-time recovery, and is backed up. The test reads
 the terraform file as text, like
 the tables' key and index drift tests, so a later edit that drops one of these
 settings fails here rather than in review.
@@ -69,10 +69,11 @@ def test_each_incident_index_has_its_own_ceiling(name: str, count: int) -> None:
 
 
 @pytest.mark.parametrize("name", sorted(INCIDENT_TABLES))
-def test_each_incident_table_is_recoverable(name: str) -> None:
-    """Point-in-time recovery is on and keeps 35 days."""
+def test_each_incident_table_is_protected_and_recoverable(name: str) -> None:
+    """Deletion protection is on and point-in-time recovery keeps 35 days."""
     resource = _resource(name)
 
+    assert re.search(r"^  deletion_protection_enabled\s*=\s*true$", resource, re.MULTILINE)
     assert re.search(
         r"^  point_in_time_recovery \{\s*enabled\s*=\s*true\s*recovery_period_in_days\s*=\s*35\s*\}", resource, re.MULTILINE
     )

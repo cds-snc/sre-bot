@@ -8,6 +8,7 @@ import structlog
 from pydantic import ValidationError
 
 from capabilities.ai_writing.settings import get_ai_writing_settings
+from capabilities.audit.settings import get_audit_settings
 from contracts.configuration import (
     ConfigurationError,
     HostInfo,
@@ -23,7 +24,6 @@ from features.incident.postmortem.settings import get_incident_postmortem_settin
 from features.incident.response.settings import get_incident_response_settings
 from features.notify_key_leak.settings import get_notify_api_key_leak_settings
 from features.talent.settings import get_talent_settings
-from infrastructure.audit.settings import get_audit_settings
 from infrastructure.configuration.features.aws_ops import get_aws_feature_settings
 from infrastructure.configuration.features.sre_ops import SreOpsSettings, get_sre_ops_settings
 from infrastructure.content.settings import get_content_settings

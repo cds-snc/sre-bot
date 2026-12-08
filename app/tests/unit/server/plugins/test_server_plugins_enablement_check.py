@@ -17,9 +17,7 @@ from server.plugins.settings import PluginsSettings, check_plugin_enablement
 
 pytestmark = pytest.mark.unit
 
-_EMPTY_AREAS = (
-    "[plugins.incident_response]\n[plugins.cloud_operations]\n[plugins.platform_access]\n[plugins.workplace_utilities]\n"
-)
+_EMPTY_AREAS = "[plugins.shared]\n[plugins.incident_response]\n[plugins.cloud_operations]\n[plugins.platform_access]\n[plugins.workplace_utilities]\n"
 
 
 @pytest.fixture(autouse=True)
@@ -27,7 +25,7 @@ def _empty_area_tables(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "base.toml").write_text(_EMPTY_AREAS, encoding="utf-8")
     (tmp_path / "ci.toml").write_text("", encoding="utf-8")
     install_configuration_files(load_configuration_files("ci", tmp_path))
-    for area in ("INCIDENT_RESPONSE", "CLOUD_OPERATIONS", "PLATFORM_ACCESS", "WORKPLACE_UTILITIES"):
+    for area in ("SHARED", "INCIDENT_RESPONSE", "CLOUD_OPERATIONS", "PLATFORM_ACCESS", "WORKPLACE_UTILITIES"):
         monkeypatch.delenv(f"PLUGINS__{area}", raising=False)
     monkeypatch.setitem(PluginsSettings.model_config, "env_file", None)
 

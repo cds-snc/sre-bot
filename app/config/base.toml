@@ -156,9 +156,14 @@ model = ""
 require_startup_warmup = false
 
 [audit]
-# The record table holding audit events; the default is the table this repository's terraform
-# creates, and a deployment that names its own overrides it in its environment file.
+# The audit capability (capabilities/audit/README.md). The record table holding audit records;
+# the default is the table this repository's terraform creates, and a deployment that names its
+# own overrides it in its environment file. Records expire after retention_days; long-term
+# retention is the audit sink's (decisions/observability.md, Audit records). A caller's reason is
+# kept to reason_max_chars characters.
 table_name = "sre_bot_audit_trail"
+retention_days = 90
+reason_max_chars = 500
 
 [coordination]
 # The conditional-write store behind idempotency and leases: its table (the default is the one this
@@ -352,6 +357,11 @@ sheet_id = ""
 # names no entry point, or a name sits under two areas. A disabled plugin is
 # never imported. An environment file overrides a key; a developer can switch
 # one on from app/.env, for example PLUGINS__PLATFORM_ACCESS='{"access.sync": true}'.
+
+[plugins.shared]
+# Capabilities consumed by two or more product areas (decisions/plugins.md): no area switch turns
+# them off. A key switches only what the capability's plugin module registers, never its api.py.
+audit = true
 
 [plugins.incident_response]
 "incident.comms" = true

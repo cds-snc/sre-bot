@@ -1,8 +1,8 @@
 """Plugin enablement settings slice.
 
 Owns which plugins this deployment runs, read from one [plugins.<area>] table
-per product area (decisions/product-scope.md), each mapping an entry-point name
-to a boolean (decisions/plugins.md). The host never names a plugin in code: the
+per product area (decisions/product-scope.md) and [plugins.shared] for the capabilities
+several areas consume, each mapping an entry-point name to a boolean (decisions/plugins.md). The host never names a plugin in code: the
 configuration phase checks the keys against the installed entry points
 (server/configuration/host_configuration.py), and the plugin loader blocks the
 disabled names before loading, so a disabled plugin is never imported.
@@ -23,6 +23,9 @@ class PluginsSettings(ConfigurationSlice):
 
     model_config = SettingsConfigDict(toml_table_header=("plugins",), env_prefix="PLUGINS__")
 
+    shared: dict[str, bool] = Field(
+        description="Capabilities two or more areas consume, by entry-point name; no area switch turns them off."
+    )
     incident_response: dict[str, bool] = Field(description="Incident response plugins, by entry-point name.")
     cloud_operations: dict[str, bool] = Field(description="Cloud operations plugins, by entry-point name.")
     platform_access: dict[str, bool] = Field(description="Platform access plugins, by entry-point name.")

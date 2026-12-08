@@ -3,10 +3,10 @@ id: TASK-205.1
 title: >-
   Incident tables on-demand and recoverable first; deletion protection out of
   this apply
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-08T20:41:00Z'
-updated_date: '2026-12-08T20:49:00Z'
+updated_date: '2026-12-08T21:11:00Z'
 labels:
   - incident
   - terraform
@@ -31,7 +31,7 @@ Row 18.L11c.1. #1945's Terraform Apply failed on the four incident tables: AWS r
 - [x] #2 test_incident_core_tables_capacity_declaration.py checks on-demand, ceilings, 35-day recovery and backup, not deletion protection
 - [x] #3 decisions/deployment.md Protection states that an existing table's deletion protection changes alone in its own PR and apply, citing the AWS refusal and the provider behaviour; Checks and Changes updated
 - [x] #4 ruff, the targeted test, the make checks, mypy (no new errors in touched files) and pytest tests --ignore=tests/smoke pass
-- [ ] #5 After merge: the Terraform Apply run succeeds and describe-table shows the four tables and three indexes on-demand under the ceilings with point-in-time recovery enabled at 35 days (human)
+- [x] #5 After merge: the Terraform Apply run succeeds and describe-table shows the four tables and three indexes on-demand under the ceilings with point-in-time recovery enabled at 35 days (human)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -59,6 +59,8 @@ Merge: alone, in working hours, after deploy-checks pre and the plan comment; ne
 - decisions/deployment.md: Protection (an existing table's deletion protection changes alone in its own PR and apply; the AWS refusal quoted; the provider's resourceTableUpdate cited), Tolerated (the four incident tables until TASK-205.2), Checks (the declaration test), Changes line.
 - Gates: ruff All checks passed; make check-import-contracts (17 kept), check-package-shape, check-test-seams, check-task-references, check-fake-coverage, check-settings-key-ownership OK; mypy: Found 30 errors in 9 files (main's baseline, none in a touched file); pytest tests --ignore=tests/smoke: 9609 passed.
 - AC #5 (human): after the merge, the Terraform Apply run and describe-table/describe-continuous-backups on the four tables. TASK-205.1 stays In Progress until then; TASK-205.2 follows once it has applied.
+
+2026-12-08 after #1947 merged (5c722368): Terraform Apply succeeded (human). describe-table and describe-continuous-backups (account 283582579564, 21:09 UTC): incidents, sre_bot_incident_timeline, sre_bot_incident_status_updates and sre_bot_incident_bindings ACTIVE, PAY_PER_REQUEST, OnDemandThroughput 1000/1000, DeletionProtectionEnabled false, PITR ENABLED 35; by_channel, open and by_conversation ACTIVE with 1000/1000. deploy-checks post (tmp/deploy-checks/post-20261208T210905Z.txt): rollout, boot_errors, runtime_errors, slack_up, version PASS; non_json_lines WARN on 4 import-time lines (coordination.factory debug, starlette TestClient warning), no app change in this PR. AC #5 checked; Done.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

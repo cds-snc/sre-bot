@@ -46,6 +46,7 @@ ENABLED_PLUGINS = {
     "oncall",
     "ai_writing",
     "webhooks",
+    "audit",
     "notify_key_leak",
 }
 RAISING_MODULE = "fake_plugin_raising_i18n"

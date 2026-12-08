@@ -35,23 +35,6 @@ def _autouse_stub_aws_assume_role(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _autouse_mock_dynamodb_audit(monkeypatch):
-    """Automatically mock DynamoDB audit writes for all integration tests.
-
-    Integration tests should not write to actual DynamoDB tables.
-    This autouse fixture mocks the audit persistence layer to prevent
-    actual database writes during testing.
-    """
-    mock = MagicMock()
-    monkeypatch.setattr(
-        "infrastructure.audit.service.DynamoDBAuditTrailService.write_audit_event",
-        mock,
-        raising=False,
-    )
-    return mock
-
-
-@pytest.fixture(autouse=True)
 def _autouse_mock_sentinel_client(monkeypatch):
     """Automatically mock Sentinel client for all integration tests.
 
@@ -68,17 +51,6 @@ def _autouse_mock_sentinel_client(monkeypatch):
     # Patch at all possible import locations
     monkeypatch.setattr(
         "integrations.sentinel.client.log_to_sentinel",
-        mock,
-        raising=False,
-    )
-    monkeypatch.setattr(
-        "integrations.sentinel.client.log_audit_event",
-        mock,
-        raising=False,
-    )
-    # Patch where sentinel is called from the audit service
-    monkeypatch.setattr(
-        "integrations.sentinel.client.log_audit_event",
         mock,
         raising=False,
     )
