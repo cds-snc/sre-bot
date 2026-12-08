@@ -25,6 +25,11 @@ resource "aws_dynamodb_table" "webhooks_table" {
     name            = "by_instance_ref"
     projection_type = "ALL"
 
+    on_demand_throughput {
+      max_read_request_units  = var.dynamodb_max_read_request_units
+      max_write_request_units = var.dynamodb_max_write_request_units
+    }
+
     key_schema {
       attribute_name = "instance_ref"
       key_type       = "HASH"
@@ -89,6 +94,11 @@ resource "aws_dynamodb_table" "sre_bot_webhook_inbox" {
     name            = "by_due"
     projection_type = "ALL"
 
+    on_demand_throughput {
+      max_read_request_units  = var.dynamodb_max_read_request_units
+      max_write_request_units = var.dynamodb_max_write_request_units
+    }
+
     key_schema {
       attribute_name = "due"
       key_type       = "HASH"
@@ -103,6 +113,11 @@ resource "aws_dynamodb_table" "sre_bot_webhook_inbox" {
   global_secondary_index {
     name            = "by_instance"
     projection_type = "ALL"
+
+    on_demand_throughput {
+      max_read_request_units  = var.dynamodb_max_read_request_units
+      max_write_request_units = var.dynamodb_max_write_request_units
+    }
 
     key_schema {
       attribute_name = "instance_ref"
