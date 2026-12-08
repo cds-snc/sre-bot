@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-01T21:14:00Z'
-updated_date: '2026-12-08T19:50:00Z'
+updated_date: '2026-12-08T20:41:00Z'
 labels:
   - incident
   - terraform
@@ -143,4 +143,6 @@ Open: AC #3, the human's pre before the merge, then after it the Terraform Apply
 Full gates on the branch: mypy 30 errors in 9 files (baseline); pytest tests --ignore=tests/smoke 9447 passed.
 
 Review (Copilot, #1945, 2026-12-08): the capacity test docstring no longer cites the decision record; deployment.md Consequences and the plan say the app deletes only timeline entries (TimelineStore.remove), never incidents, status updates or bindings; AC #5 reworded to the program's standard mypy gate, mypy (no new errors in touched files), approved by the human 2026-12-08: mypy 30 errors in 9 files, all pre-existing, none in a touched file.
+
+2026-12-08 Terraform Apply after #1945 merged (628dbb37) failed: UpdateTable on sre_bot_incident_bindings refused with ValidationException 'DeletionProtection modification must be the only operation in the request'. The AWS provider (v6.75.0, unpinned; resourceTableUpdate in internal/service/dynamodb/table.go) sends deletion_protection_enabled in the same UpdateTable as the billing mode, on-demand ceilings and index ceilings, so the whole request is refused and the PITR call after it never runs. describe-table and describe-continuous-backups on production (account 283582579564, 2026-12-08): incidents, sre_bot_incident_timeline, sre_bot_incident_status_updates and sre_bot_incident_bindings all ACTIVE, provisioned 2/2, GSIs (by_channel, open, by_conversation) at 1 read, no OnDemandThroughput, DeletionProtectionEnabled false, PITR DISABLED: nothing applied. App deployed 628dbb37 (tests only). Proposed fix: 18.L11c.1 drops deletion_protection_enabled (on-demand, ceilings, PITR applied), then 18.L11c.2 adds it alone in its own apply. AC #3 stays open.
 <!-- SECTION:NOTES:END -->
