@@ -4,7 +4,7 @@ title: 'Incident tables: deletion protection on, alone in its own apply'
 status: In Progress
 assignee: []
 created_date: '2026-12-08T20:41:00Z'
-updated_date: '2026-12-08T21:37:00Z'
+updated_date: '2026-12-08T21:48:00Z'
 labels:
   - incident
   - terraform
@@ -58,7 +58,7 @@ Merge: alone, in working hours, after deploy-checks pre; not in the same deploy 
 - terraform/dynamodb.tf: deletion_protection_enabled = true after billing_mode on the four incident tables, terraform fmt realigned their first lines; the file is now identical to 628dbb37's (#1945) and no other table changes. terraform fmt -check clean; terraform validate: Success! The configuration is valid.
 - decisions/deployment.md: Tolerated loses the four-tables clause; Checks line says protected; Changes line.
 - Gates: ruff All checks passed; targeted declaration, bindings-table and devcontainer-script tests 32 passed; make check-import-contracts (17 kept), check-package-shape, check-test-seams, check-task-references, check-fake-coverage, check-settings-key-ownership OK; mypy: Found 30 errors in 9 files (baseline, none in a touched file); pytest tests --ignore=tests/smoke: 9609 passed.
-- AC #1's plan-comment half is checked before merge by the human (each table changes only deletion_protection_enabled). AC #4 (apply, describe-table) keeps the task In Progress; then TASK-205 AC #3 and Done.
+- AC #1 verified on #1949 at abae2e3e: the terraform plan comment (0 to add, 5 to change, 0 to destroy) shows incidents_table, sre_bot_incident_bindings, sre_bot_incident_status_updates and sre_bot_incident_timeline each changing only deletion_protection_enabled false -> true in place (billing, ceilings, indexes and point-in-time recovery unchanged and hidden); the fifth change is aws_iam_policy.sre-bot_secrets_manager re-rendered from its policy document read during apply (same ARNs). The human still reads the plan comment of the head being merged before the merge. AC #4 (apply, describe-table) keeps the task In Progress; then TASK-205 AC #3 and Done.
 - Lane B: TASK-206 merges after this apply and rebases onto it (doc-11 hand-off note).
 
 - 2026-12-08 rebased onto main bd8d4137 (Lane B's #1946) without conflict; dynamodb.tf still equals #1945's declaration. Gates on the rebase (own venv: #1946 adds the audit entry point): ruff All checks passed; targeted tests 32 passed; the make checks OK; mypy Found 30 errors in 9 files (baseline); pytest 9587 passed. Conflicts with Lane B's #1948 (TASK-206) in decisions/deployment.md (Tolerated line, the Checks lines, the Changes end): both sides kept by whichever rebases second (TASK-206 merges after this apply).
