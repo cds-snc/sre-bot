@@ -35,8 +35,8 @@ Bottom first. A layer is one task, one branch, one PR.
 | 18.L10d.3 | TASK-145.9.4.3 organisation switch for AI on security incidents | `stack-l2/task-145.9.4.3-security-ai-switch` | #1924 | merged | 2026-12-01 22:03 UTC (8a1f946a); task Done on main |
 | 18.L11 | TASK-145.12.2 retire /sre incident list and stale (the list sheet is write-only) | `stack-l2/task-145.12.2-list-write-only` | #1929 | merged | ed9d1256 on main; task Done with the PR |
 | 18.L11.1 | TASK-145.12.4 delete /sre dev incident and db_operations.py | `stack-l2/task-145.12.4-delete-dev-incident` | #1935 | merged | 2026-12-07 as 6f8551a8; task Done with the PR |
-| 18.L11.2 | TASK-145.12.6 list columns F-J from the record, key in column K (production-changing) | `stack-l2/task-145.12.6-list-columns` | #1942 | in review | bottom layer (base main 801cad68), below #1940; implemented 2026-12-07 (f96cd30f), gates green (pytest 9307); opened by tmp/task-145.12.6/restack.zsh; 2026-12-08 Copilot's two threads fixed in a second commit (update_times writes F:J only on a keyed row; F:J number formats on every live write), delivered by tmp/task-145.12.6/review.zsh; merges alone; AC #7 (the next declare's row) keeps it In Progress after the deploy |
-| 18.L11b | TASK-145.12.3 list rebuild job (dark), eleven columns | `stack-l2/task-145.12.3-list-rebuild` | #1940 | in review | above 18.L11.2, reworked (plan v3 delta): key K, an id in F moves to K, time formats in the swap; gates green (pytest 9369); rebuilt above #1942's review commit on 2026-12-08; AC #2 (human runs, Sheet1 protection) keeps it In Progress |
+| 18.L11.2 | TASK-145.12.6 list columns F-J from the record, key in column K (production-changing) | `stack-l2/task-145.12.6-list-columns` | #1942 | **merged** 2026-12-08 15:13 UTC (7fcf3013), deployed (production /version 7fcf3013) | was the bottom layer; Copilot's two threads fixed in de391049 and resolved; AC #7 (the next declare's row: id in K, F empty) keeps it In Progress until the human confirms it |
+| 18.L11b | TASK-145.12.3 list rebuild job (dark), eleven columns | `stack-l2/task-145.12.3-list-rebuild` | #1940 | in review | now the only open layer, base main: GitHub rebased it onto 7fcf3013 as 1851f2ab (range-diff: same patch); 2026-12-08 Copilot's three threads fixed in a review commit (the staging tab is formatted as Sheet1 and its read-back must equal every planned cell; any apply that is not blocked deletes a staging tab an earlier run left; TASK-145.12.5 rescoped to column K), delivered by tmp/task-145.12.3/review.zsh; gates green (mypy 30/9; full pytest in the notes); AC #2 (human runs, Sheet1 protection) keeps it In Progress; dark, merges once approved |
 | 18.L11b.1 | TASK-145.12.5 delete the list's channel-id fallback | - | - | planned | after the first production apply of 18.L11b has filled column K; plan in full at pickup |
 
 ## Side rows (single PRs from main, not layers)
@@ -52,21 +52,21 @@ Bottom first. A layer is one task, one branch, one PR.
 
 ## Position
 
-- 2026-12-07 (end): main 801cad68 (#1937); #1935 (18.L11.1) merged as 6f8551a8 and GitHub rebased #1940 onto it (04135129, same patch). The restack block put 18.L11.2 (#1942) on main 801cad68 and #1940 above it, as a new two-layer stack; on 2026-12-08 #1942 gained a review commit and #1940 was rebuilt above it. Stack M's M3b #1938 conflicts with #1935 (now on main): it needs a rebase delivered as a bundle.
+- 2026-12-08: main 7fcf3013 (#1942 merged and deployed). GitHub rebased #1940 onto main cleanly (1851f2ab); local refs move by `git reset --keep` (same tree), never a rebase and push. The local branch stack-l2/task-145.12.6-list-columns is merged and may be deleted. Stack M's M3b #1938 is rebased by bundle onto 7fcf3013 (tmp/task-145.10.4.2/, 095ffdfb). #1940 and #1938 now conflict only in decisions/incident-management.md and outbound-clients.md (Changes lines): the second to merge rebases.
 - 18.L11b is dark: the job registers only when `[incident_response] list_rebuild_mode` is not `off`, and every environment resolves `off`. The human runs: local dry run then apply on the dev sheet, a production.toml PR to `dry_run`, read `incident_list_rebuild_report`, a PR to `apply` (left on, daily), then protect Sheet1 by hand (Restrict who can edit).
 - Baselines: mypy 30/9 from 18.L11 up (the identical 30 at 28b14fb4 and at 18.L11b's head, checked in a throwaway clone); test seams 41 strict / 4 legacy; aws_platform seam 8 consumers (no incident entry from 18.L11.1 up).
 - Attachment aliases: the archive_channel aliases are carried by incident.response.archive_attachment and incident.response.ignore_attachment (TASK-145.13 deletes both, and the alert-button alias).
 - Order coupling seen only in a targeted run: tests/modules/webhooks/ before test_webhook_route_payload_surface.py fails 4 payload pins; passes in the full suite's order (Lane B's area).
 - The upgrade job is off; no legacy writer is left. 18.L12 reruns it once TASK-205 (incident tables on-demand) is deployed (reports on TASK-145.13).
-- Tooling: `gh stack sync` aborts a rebase on conflict; `gh stack rebase` refuses untracked files (core.excludesFile for that shell; never stash them). Before any push or PR command, `gh pr list --head <branch> --state all`. Check runs are not visible from the Codespace token (every PR reads 0); production's deployed merge is `GET https://sre-bot.cdssandbox.xyz/version`.
+- Tooling: `gh stack sync` aborts a rebase on conflict; `gh stack rebase` refuses untracked files (core.excludesFile for that shell; never stash them). Before any push or PR command, `gh pr list --head <branch> --state all`. `gh pr checks <n>` lists check runs again (2026-12-08); Actions runs stay hidden; production's deployed merge is `GET https://sre-bot.cdssandbox.xyz/version`.
 - Background agents: none.
 
 ## Next actions
 
-1. **human**: run tmp/task-145.12.6/review.zsh (pushes #1942's review commit and #1940 rebuilt above it, replies to and resolves the two Copilot threads).
-2. **human**: review and merge #1942 (18.L11.2) alone; after its deploy, check that the next declared incident's row has the id in K and F empty (AC #7). Then review #1940; it may merge once approved (dark).
+1. **human**: run tmp/task-145.12.3/review.zsh (moves the local refs to GitHub's rebase, commits and pushes #1940's review commit, replies to and resolves the three Copilot threads, pushes M3b's rebase from its bundle).
+2. **human**: after the next declare in production, confirm its list row has the id in K and F empty (TASK-145.12.6 AC #7); the agent then closes TASK-145.12.6. Review #1940; it may merge once approved (dark).
 3. **human**, after 18.L11b deploys: the runs named under Position, recording each `incident_list_rebuild_report` on TASK-145.12.3; the agent then checks AC #2 and closes the task.
-4. **agent**: 18.L11b.1 (TASK-145.12.5) once the first production apply has filled column K. TASK-205 (incident tables on-demand) is a single PR from main that 18.L12 waits on.
+4. **agent**: 18.L11b.1 (TASK-145.12.5) once the first production apply has filled column K. TASK-205 (row 18.L11c, incident tables on-demand) is planned in full (2026-12-08) and waits on approval; 18.L12 waits on its deploy.
 5. **human**: ask the security officer whether the configured model is approved for security incidents; not approved: a one-line production.toml PR (`security_incident_ai = "off"`); #1924 is deployed.
 
 ## Open decisions

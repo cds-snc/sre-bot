@@ -4,7 +4,7 @@ title: 'Incident list rebuild job: rewrite the list sheet from the stored record
 status: In Progress
 assignee: []
 created_date: '2026-11-16T13:16:00Z'
-updated_date: '2026-12-07T21:52:00Z'
+updated_date: '2026-12-08T15:40:00Z'
 labels:
   - incident
   - features
@@ -144,6 +144,10 @@ Gates: ruff clean; make check-import-contracts (16 kept), check-settings-key-own
 - Docs: response/README.md List rebuild (lookup order, formats, report field); the ADR lines merged with TASK-145.12.6's.
 
 Gates after the rework (clone at the reworked head, venv /workspace/app/.venv): ruff clean; make check-import-contracts (16 kept), check-settings-key-ownership, check-package-shape, check-test-seams, check-task-references, check-fake-coverage OK; mypy: the identical 30 errors as at 28b14fb4 (one new typeddict error from the format helper fixed with a Literal); pytest tests --ignore=tests/smoke: 9369 passed (under the shared lock). AC #2 stays open (human runs and Sheet1 protection).
+
+2026-12-08 (Copilot review on #1940): the staging tab's add batch now sets the planned rows' formats as Sheet1 has them (A yyyy-mm-dd, F-H DATE_TIME yyyy-mm-dd hh:mm, I-J TIME [h]:mm) under an id the run picks (one above the highest tab id), and the read-back (FORMULA, dateTimeRenderOption FORMATTED_STRING, as Sheet1 is read) must equal every planned cell, so a blanked or altered cell stops the run before the swap. Any apply that is not blocked deletes a staging tab an earlier run left, in its swap (or alone when nothing else changes); a dry run and a blocked apply leave it. TASK-145.12.5's description and AC #1 now name column K.
+
+2026-12-08 gates for the review commit (on 1851f2ab + the fix): ruff clean; mypy 30 errors in 9 files (baseline, none in touched files); pytest tests --ignore=tests/smoke 9498 passed.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

@@ -61,7 +61,6 @@ _INPUT: Literal["USER_ENTERED"] = "USER_ENTERED"
 _UNPARSABLE_RANGE = "Unable to parse range"
 _SHEET = "Sheet1"
 STAGING_TAB = "incident-list-rebuild"
-_LINK = "=HYPERLINK"
 _APPENDED_ROW = re.compile(r"!A(\d+)")
 
 # The cells one change writes on a row keyed in K: the full row, D, or F to J.
@@ -238,15 +237,20 @@ def _rebuild(spreadsheet_id: str, rows: list[RebuiltRow], kept_ids: Collection[s
         .execute()
     )
     plan = plan_rebuild(read.get("values", []), rows, kept_ids=kept_ids)
-    if not apply or plan.blocked or not (plan.writes or plan.cleared):
+    leftover: int | None = tabs.get(STAGING_TAB, {}).get("sheetId")
+    if not apply or plan.blocked or not (plan.writes or plan.cleared or leftover is not None):
         return plan
     target = tabs[_SHEET]["sheetId"]
     row_count = tabs[_SHEET].get("gridProperties", {}).get("rowCount", 0)
-    staging = _stage(sheets, spreadsheet_id, plan, tabs.get(STAGING_TAB, {}).get("sheetId")) if plan.writes else None
+    if plan.writes:
+        new_id = max(tab["sheetId"] for tab in tabs.values()) + 1
+        staging: int | None = _stage(sheets, spreadsheet_id, plan, leftover, new_id)
+        dropped = staging
+    else:
+        staging, dropped = None, leftover
+    swap = _swap(plan, target, staging, row_count, dropped)
     try:
-        sheets.batchUpdate(spreadsheetId=spreadsheet_id, body={"requests": _swap(plan, target, staging, row_count)}).execute(
-            num_retries=0
-        )
+        sheets.batchUpdate(spreadsheetId=spreadsheet_id, body={"requests": swap}).execute(num_retries=0)
     except Exception:
         if staging is not None:
             _drop_staging(sheets, spreadsheet_id, staging)
@@ -254,26 +258,43 @@ def _rebuild(spreadsheet_id: str, rows: list[RebuiltRow], kept_ids: Collection[s
     return plan
 
 
-def _stage(sheets: SheetsResource.SpreadsheetsResource, spreadsheet_id: str, plan: ListRebuildPlan, leftover: int | None) -> int:
-    """Add the hidden staging tab (replacing one a crashed run left), write the planned rows, read them back; its id."""
+def _stage(
+    sheets: SheetsResource.SpreadsheetsResource, spreadsheet_id: str, plan: ListRebuildPlan, leftover: int | None, staging: int
+) -> int:
+    """Add the hidden staging tab with id ``staging`` (replacing one a crashed run left), formatted as Sheet1's rows are,
+    write the planned rows and read them back as Sheet1 is read; its id."""
     requests: list[SheetsRequest] = [] if leftover is None else [{"deleteSheet": {"sheetId": leftover}}]
     last = plan.writes[-1][0]
     requests.append(
         {
             "addSheet": {
-                "properties": {"title": STAGING_TAB, "hidden": True, "gridProperties": {"rowCount": last, "columnCount": COLUMNS}}
+                "properties": {
+                    "sheetId": staging,
+                    "title": STAGING_TAB,
+                    "hidden": True,
+                    "gridProperties": {"rowCount": last, "columnCount": COLUMNS},
+                }
             }
         }
     )
-    added = sheets.batchUpdate(spreadsheetId=spreadsheet_id, body={"requests": requests}).execute(num_retries=0)
-    staging: int = added["replies"][-1]["addSheet"]["properties"]["sheetId"]
+    for first, final in _blocks([number for number, _ in plan.writes]):
+        requests.append(_date_format(staging, first, final))
+        requests.extend(_time_formats(staging, first, final))
+    sheets.batchUpdate(spreadsheetId=spreadsheet_id, body={"requests": requests}).execute(num_retries=0)
     try:
         data: list[ValueRange] = [
             {"range": f"'{STAGING_TAB}'!A{number}:K{number}", "values": [list(cells)]} for number, cells in plan.writes
         ]
         sheets.values().batchUpdate(spreadsheetId=spreadsheet_id, body={"valueInputOption": _INPUT, "data": data}).execute()
         check = (
-            sheets.values().get(spreadsheetId=spreadsheet_id, range=f"'{STAGING_TAB}'!A:K", valueRenderOption="FORMULA").execute()
+            sheets.values()
+            .get(
+                spreadsheetId=spreadsheet_id,
+                range=f"'{STAGING_TAB}'!A:K",
+                valueRenderOption="FORMULA",
+                dateTimeRenderOption="FORMATTED_STRING",
+            )
+            .execute()
         )
         _validate(check.get("values", []), plan)
     except Exception:
@@ -283,23 +304,24 @@ def _stage(sheets: SheetsResource.SpreadsheetsResource, spreadsheet_id: str, pla
 
 
 def _validate(values: Sequence[Sequence[Any]], plan: ListRebuildPlan) -> None:
-    """Every planned row reads back with its id in K and its links as formulas, and no other row holds a value."""
+    """Every planned row reads back with each of its cells as planned, and no other row holds a value."""
     planned = dict(plan.writes)
     for number, cells in enumerate(values, start=1):
-        read = [str(cell) for cell in cells] + [""] * (COLUMNS - len(cells))
+        read = tuple(str(cell) for cell in cells[:COLUMNS]) + ("",) * (COLUMNS - len(cells[:COLUMNS]))
         expected = planned.get(number)
         if expected is None:
             if any(read):
                 raise _StagingMismatch
             continue
-        if read[10] != expected[10] or any(expected[c].startswith(_LINK) and not read[c].startswith(_LINK) for c in (1, 4)):
+        if read != tuple(expected):
             raise _StagingMismatch
     if len(values) < max(planned):
         raise _StagingMismatch
 
 
-def _swap(plan: ListRebuildPlan, target: int, staging: int | None, row_count: int) -> list[SheetsRequest]:
-    """The one batch that moves the staged rows into Sheet1, formats their times, clears duplicates and dates appended rows."""
+def _swap(plan: ListRebuildPlan, target: int, staging: int | None, row_count: int, dropped: int | None) -> list[SheetsRequest]:
+    """The one batch that moves the staged rows into Sheet1, formats their times, clears duplicates, dates appended rows
+    and deletes the ``dropped`` tab (the staging tab, or one a crashed run left)."""
     requests: list[SheetsRequest] = []
     numbers = [number for number, _ in plan.writes]
     if numbers and numbers[-1] > row_count:
@@ -313,20 +335,22 @@ def _swap(plan: ListRebuildPlan, target: int, staging: int | None, row_count: in
     for number in plan.cleared:
         requests.append({"updateCells": {"range": {"sheetId": target, **_rows(number, number)}, "fields": "userEnteredValue"}})
     if plan.appended:
-        first_appended = numbers[-len(plan.appended)]
-        dates: GridRange = {**_rows(first_appended, numbers[-1]), "sheetId": target, "endColumnIndex": 1}
-        requests.append(
-            {
-                "repeatCell": {
-                    "range": dates,
-                    "cell": {"userEnteredFormat": {"numberFormat": {"type": "DATE", "pattern": "yyyy-mm-dd"}}},
-                    "fields": "userEnteredFormat.numberFormat",
-                }
-            }
-        )
-    if staging is not None:
-        requests.append({"deleteSheet": {"sheetId": staging}})
+        requests.append(_date_format(target, numbers[-len(plan.appended)], numbers[-1]))
+    if dropped is not None:
+        requests.append({"deleteSheet": {"sheetId": dropped}})
     return requests
+
+
+def _date_format(sheet: int, first: int, last: int) -> SheetsRequest:
+    """The ``yyyy-mm-dd`` date format on column A of rows ``first`` to ``last``."""
+    dates: GridRange = {**_rows(first, last), "sheetId": sheet, "endColumnIndex": 1}
+    return {
+        "repeatCell": {
+            "range": dates,
+            "cell": {"userEnteredFormat": {"numberFormat": {"type": "DATE", "pattern": "yyyy-mm-dd"}}},
+            "fields": "userEnteredFormat.numberFormat",
+        }
+    }
 
 
 def _rows(first: int, last: int) -> GridRange:

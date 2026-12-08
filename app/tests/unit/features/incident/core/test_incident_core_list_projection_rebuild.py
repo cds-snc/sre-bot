@@ -3,10 +3,12 @@
 The Sheets service is the stateful stand-in at the gateway factory, holding
 Sheet1 and any other tab, and applying a spreadsheet batchUpdate all or nothing
 as the API documents. A dry run reads and plans only. An apply writes the
-planned rows to a hidden staging tab, reads them back, then makes one batchUpdate
+planned rows to a hidden staging tab formatted as Sheet1's rows are, reads them back
+cell for cell, then makes one batchUpdate
 that pastes the formulas into Sheet1's own rows, formats their times (F-H as
 dates and times, I-J as elapsed hours, as the bot writes them), clears
-duplicates, dates the appended rows and deletes the staging tab. Assertions read Sheet1's rows and the
+duplicates, dates the appended rows and deletes the staging tab; an apply also
+deletes a staging tab an earlier run left. Assertions read Sheet1's rows and the
 recorded requests: no failed run changes Sheet1, and neither the staging tab
 add nor the swap is ever resent.
 """
@@ -122,7 +124,7 @@ async def test_the_swap_is_one_batch_never_resent(monkeypatch: pytest.MonkeyPatc
 
     batches = sheet.sent("spreadsheets.batchUpdate")
     assert [request.num_retries for request in batches] == [0, 0]
-    added = batches[0].kwargs["body"]["requests"][-1]["addSheet"]["properties"]
+    added = batches[0].kwargs["body"]["requests"][0]["addSheet"]["properties"]
     assert added["title"] == STAGING_TAB and added["hidden"] is True
     kinds = [next(iter(request)) for request in batches[1].kwargs["body"]["requests"]]
     assert kinds == ["copyPaste", "repeatCell", "repeatCell", "deleteSheet"]
@@ -163,7 +165,7 @@ async def test_a_blocked_plan_is_not_applied(monkeypatch: pytest.MonkeyPatch) ->
 
 
 async def test_a_staging_tab_left_by_a_crashed_run_is_replaced(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The first batch deletes the old staging tab before adding the new one."""
+    """The first batch deletes the old staging tab before adding the new one, under a new id."""
     sheet = _sheet(monkeypatch)
     await GoogleSheetsIncidentListProjection().rebuild([listed_incident("id-1")], apply=False)
     sheet.tabs[STAGING_TAB] = sheet.tabs["Sheet1"].__class__(sheet_id=7, rows=[["junk"]])
@@ -173,6 +175,7 @@ async def test_a_staging_tab_left_by_a_crashed_run_is_replaced(monkeypatch: pyte
     assert result.is_success
     first = sheet.sent("spreadsheets.batchUpdate")[0].kwargs["body"]["requests"]
     assert first[0] == {"deleteSheet": {"sheetId": 7}}
+    assert first[1]["addSheet"]["properties"]["sheetId"] == 8
     assert sheet.data_rows() == [_row(listed_incident("id-1"))]
 
 
@@ -188,6 +191,85 @@ async def test_a_staging_tab_that_does_not_read_back_stops_before_the_swap(monke
     assert result.error_code == ErrorCode.INVALID_RESPONSE
     assert sheet.data_rows() == [stale]
     assert sheet.tab(STAGING_TAB) is None
+
+
+async def test_a_staging_row_differing_in_any_cell_stops_before_the_swap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A read-back with the right id and links but another status fails the run and leaves Sheet1 unchanged."""
+    stale = _row(listed_incident("id-1", status=IncidentStatus.OPEN))
+    sheet = _sheet(monkeypatch, lambda: [list(stale)])
+    altered = _row(listed_incident("id-1"))
+    altered[3] = ""
+    sheet.staging_read = [[], altered]
+
+    result = await GoogleSheetsIncidentListProjection().rebuild([listed_incident("id-1")], apply=True)
+
+    assert result.status is OperationStatus.PERMANENT_ERROR
+    assert result.error_code == ErrorCode.INVALID_RESPONSE
+    assert sheet.data_rows() == [stale]
+    assert sheet.tab(STAGING_TAB) is None
+
+
+async def test_the_staging_tab_is_formatted_and_read_back_as_sheet1_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The add batch formats the staged rows' A, F-H and I-J; the read-back renders formulas and formatted dates."""
+    sheet = _sheet(monkeypatch, lambda: [_row(listed_incident("id-1", status=IncidentStatus.OPEN))])
+
+    await GoogleSheetsIncidentListProjection().rebuild([listed_incident("id-1")], apply=True)
+
+    add = sheet.sent("spreadsheets.batchUpdate")[0].kwargs["body"]["requests"]
+    staging = add[0]["addSheet"]["properties"]["sheetId"]
+    formats = [
+        (request["repeatCell"]["range"], request["repeatCell"]["cell"]["userEnteredFormat"]["numberFormat"])
+        for request in add[1:]
+    ]
+    assert [(grid["sheetId"], grid["startRowIndex"], grid["endRowIndex"]) for grid, _ in formats] == [(staging, 1, 2)] * 3
+    assert [(grid["startColumnIndex"], grid["endColumnIndex"], number["type"]) for grid, number in formats] == [
+        (0, 1, "DATE"),
+        (5, 8, "DATE_TIME"),
+        (8, 10, "TIME"),
+    ]
+    read_back = sheet.sent("get")[-1].kwargs
+    assert read_back["range"] == f"'{STAGING_TAB}'!A:K"
+    assert (read_back["valueRenderOption"], read_back["dateTimeRenderOption"]) == ("FORMULA", "FORMATTED_STRING")
+
+
+async def test_a_clearing_apply_deletes_a_leftover_staging_tab(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An apply that only clears a duplicate row also deletes the staging tab a crashed run left, in the same swap."""
+    row = _row(listed_incident("id-1"))
+    sheet = _sheet(monkeypatch, lambda: [list(row), list(row)])
+    sheet.tabs[STAGING_TAB] = sheet.tabs["Sheet1"].__class__(sheet_id=7, rows=[["stale"]])
+
+    result = await GoogleSheetsIncidentListProjection().rebuild([listed_incident("id-1")], apply=True)
+
+    assert result.is_success
+    assert sheet.data_rows() == [row, [""] * 11]
+    assert sheet.tab(STAGING_TAB) is None
+    assert len(sheet.sent("spreadsheets.batchUpdate")) == 1
+
+
+async def test_an_apply_with_nothing_to_change_deletes_a_leftover_staging_tab(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A sheet already matching the records still loses a staging tab a crashed run left; its rows are unchanged."""
+    row = _row(listed_incident("id-1"))
+    sheet = _sheet(monkeypatch, lambda: [list(row)])
+    sheet.tabs[STAGING_TAB] = sheet.tabs["Sheet1"].__class__(sheet_id=7, rows=[["stale"]])
+
+    result = await GoogleSheetsIncidentListProjection().rebuild([listed_incident("id-1")], apply=True)
+
+    assert result.is_success
+    assert sheet.data_rows() == [row]
+    assert sheet.tab(STAGING_TAB) is None
+    swap = sheet.sent("spreadsheets.batchUpdate")
+    assert [batch.kwargs["body"]["requests"] for batch in swap] == [[{"deleteSheet": {"sheetId": 7}}]]
+
+
+async def test_a_dry_run_leaves_a_leftover_staging_tab(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dry run writes nothing, a leftover staging tab included."""
+    sheet = _sheet(monkeypatch, lambda: [_row(listed_incident("id-1"))])
+    sheet.tabs[STAGING_TAB] = sheet.tabs["Sheet1"].__class__(sheet_id=7, rows=[["stale"]])
+
+    await GoogleSheetsIncidentListProjection().rebuild([listed_incident("id-1")], apply=False)
+
+    assert sheet.tab(STAGING_TAB) is not None
+    assert sheet.sent("spreadsheets.batchUpdate") == []
 
 
 async def test_a_failed_swap_leaves_sheet1_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:

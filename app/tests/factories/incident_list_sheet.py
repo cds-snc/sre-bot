@@ -210,7 +210,9 @@ def _apply(tabs: dict[str, Tab], request: dict[str, Any]) -> dict[str, Any]:
         properties = request["addSheet"]["properties"]
         if properties["title"] in tabs:
             raise _http_error(400, b"A sheet with that name already exists")
-        sheet_id = max(by_id) + 1
+        sheet_id = properties.get("sheetId", max(by_id) + 1)
+        if sheet_id in by_id:
+            raise _http_error(400, b"A sheet with that id already exists")
         rows = properties.get("gridProperties", {}).get("rowCount", 1000)
         tabs[properties["title"]] = Tab(sheet_id=sheet_id, rows=[], hidden=properties.get("hidden", False), row_count=rows)
         return {"addSheet": {"properties": {"sheetId": sheet_id, "title": properties["title"]}}}
