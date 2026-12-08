@@ -11,7 +11,7 @@ import pytest
 
 from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
 from capabilities.audit.api import AuditEvent, AuditOutcome, AuditSurface, AuditTarget, AuditTrail
-from contracts.operations import OperationStatus
+from contracts.operations import ErrorCode, OperationStatus
 from contracts.security import ActorKind, ActorReference
 
 pytestmark = pytest.mark.unit
@@ -32,7 +32,7 @@ def test_the_fake_implements_the_protocol() -> None:
 
 async def test_recorded_events_are_kept_in_order() -> None:
     trail = InMemoryAuditTrail()
-    refused = replace(EVENT, outcome=AuditOutcome.REFUSED, error_code="CONFLICT")
+    refused = replace(EVENT, outcome=AuditOutcome.REFUSED, error_code=ErrorCode.INVALID_STATE_TRANSITION)
 
     assert (await trail.record(EVENT)).is_success
     assert (await trail.record(refused)).is_success

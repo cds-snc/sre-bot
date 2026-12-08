@@ -98,7 +98,7 @@ class RecordAuditTrail(AuditTrail):
         }
         optional = {
             "target_revision": event.target.revision,
-            "error_code": event.error_code,
+            "error_code": event.error_code.value if event.error_code else None,
             "source_address": event.source_address,
             "request_id": request_id,
             "reason": reason,

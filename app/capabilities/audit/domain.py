@@ -2,7 +2,7 @@
 
 An event names who acted (the actor's kind, issuer and subject, never an email), what they did
 (a dotted action and its target), when (UTC), where (the surface, and the source address on the
-HTTP API), the outcome with its error code, the request it belongs to and an optional reason.
+HTTP API), the outcome with its registered error code, the request it belongs to and an optional reason.
 It never carries a secret, a token or a payload. A malformed event is the emitter's programming
 error, so construction raises ``ValueError``.
 """
@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 
+from contracts.operations.codes import ErrorCode
 from contracts.security import ActorReference, is_permission_id
 
 ELLIPSIS = "…"
@@ -62,7 +63,7 @@ class AuditEvent:
     outcome: AuditOutcome
     surface: AuditSurface
     occurred_at: datetime
-    error_code: str | None = None
+    error_code: ErrorCode | None = None
     reason: str | None = None
     source_address: str | None = None
     request_id: str | None = None
@@ -75,6 +76,10 @@ class AuditEvent:
         object.__setattr__(self, "occurred_at", self.occurred_at.astimezone(UTC))
         if (self.outcome is AuditOutcome.APPLIED) != (self.error_code is None):
             raise ValueError("error_code is required on a refused or failed outcome and absent on an applied one")
+        if self.error_code is not None:
+            if self.error_code not in ErrorCode.__members__.values():
+                raise ValueError(f"error_code {self.error_code!r} is not in the error-code registry")
+            object.__setattr__(self, "error_code", ErrorCode(self.error_code))
         if self.source_address is not None and self.surface is not AuditSurface.API:
             raise ValueError("source_address is recorded only for the HTTP API surface")
 

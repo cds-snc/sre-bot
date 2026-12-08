@@ -16,7 +16,7 @@ from structlog.testing import capture_logs
 from capabilities.audit.api import AuditEvent, AuditOutcome, AuditSurface, AuditTarget
 from capabilities.audit.settings import AuditSettings
 from capabilities.audit.store import AUDIT_EVENT, AUDIT_STORE_FAILED, RecordAuditTrail, audit_table
-from contracts.operations import OperationResult, OperationStatus
+from contracts.operations import ErrorCode, OperationResult, OperationStatus
 from contracts.records import RecordQuery, RecordTable
 from contracts.security import ActorKind, ActorReference
 from infrastructure.records.in_memory import InMemoryRecordStore
@@ -154,10 +154,10 @@ async def test_the_request_id_comes_from_the_bound_log_context_when_the_event_ha
 async def test_a_refused_event_stores_its_error_code() -> None:
     records = InMemoryRecordStore()
 
-    await _trail(records).record(_event(outcome=AuditOutcome.REFUSED, error_code="CONFLICT"))
+    await _trail(records).record(_event(outcome=AuditOutcome.REFUSED, error_code=ErrorCode.INVALID_STATE_TRANSITION))
 
     [item] = _stored(records)
-    assert (item["outcome"], item["error_code"]) == ("refused", "CONFLICT")
+    assert (item["outcome"], item["error_code"]) == ("refused", "INVALID_STATE_TRANSITION")
 
 
 async def test_a_failed_store_write_logs_the_whole_event_at_error_and_does_not_raise() -> None:
@@ -165,7 +165,7 @@ async def test_a_failed_store_write_logs_the_whole_event_at_error_and_does_not_r
 
     class _FailingStore(InMemoryRecordStore):
         def put(self, table: RecordTable, item: dict[str, Any]) -> OperationResult:
-            return OperationResult.transient_error(message="throttled", error_code="THROTTLED")
+            return OperationResult.transient_error(message="throttled", error_code=ErrorCode.RATE_LIMITED)
 
     with capture_logs() as events:
         result = await _trail(_FailingStore()).record(_event())
@@ -174,7 +174,7 @@ async def test_a_failed_store_write_logs_the_whole_event_at_error_and_does_not_r
     failed = [event for event in events if event["event"] == AUDIT_STORE_FAILED]
     assert len(failed) == 1
     assert failed[0]["log_level"] == "error"
-    assert failed[0]["store_error_code"] == "THROTTLED"
+    assert failed[0]["store_error_code"] == "RATE_LIMITED"
     assert failed[0]["action"] == "webhooks.instance.update"
     assert failed[0]["target_id"] == "instance-1"
 

@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 
 from capabilities.audit.api import AuditEvent, AuditOutcome, AuditSurface, AuditTarget, neutralise_reason
+from contracts.operations import ErrorCode
 from contracts.security import ActorKind, ActorReference
 
 pytestmark = pytest.mark.unit
@@ -40,14 +41,26 @@ def test_an_applied_event_needs_no_error_code() -> None:
 
 @pytest.mark.parametrize("outcome", [AuditOutcome.REFUSED, AuditOutcome.FAILED])
 def test_a_refused_or_failed_event_carries_its_error_code(outcome: AuditOutcome) -> None:
-    assert _event(outcome=outcome, error_code="CONFLICT").error_code == "CONFLICT"
+    assert _event(outcome=outcome, error_code=ErrorCode.INVALID_STATE_TRANSITION).error_code == "INVALID_STATE_TRANSITION"
     with pytest.raises(ValueError, match="error_code"):
         _event(outcome=outcome)
 
 
+def test_an_error_code_outside_the_registry_is_refused() -> None:
+    """A refused or failed record names a registered code (operation-result.md), so a typo never reaches the trail."""
+    with pytest.raises(ValueError, match="registry"):
+        _event(outcome=AuditOutcome.REFUSED, error_code="NOT_A_REGISTERED_CODE")
+
+
+def test_a_registered_code_given_as_text_is_kept_as_the_registry_member() -> None:
+    event = _event(outcome=AuditOutcome.FAILED, error_code="RATE_LIMITED")
+
+    assert event.error_code is ErrorCode.RATE_LIMITED
+
+
 def test_an_applied_event_refuses_an_error_code() -> None:
     with pytest.raises(ValueError, match="error_code"):
-        _event(error_code="CONFLICT")
+        _event(error_code=ErrorCode.INVALID_STATE_TRANSITION)
 
 
 @pytest.mark.parametrize("action", ["Webhooks.update", "webhooks", "webhooks..update", "webhooks:admin", "a" * 200])
