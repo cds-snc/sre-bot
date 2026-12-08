@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T22:05:00Z'
-updated_date: '2026-12-08T16:14:00Z'
+updated_date: '2026-12-08T18:53:00Z'
 labels:
   - audit
   - observability
@@ -55,6 +55,14 @@ created: 2026-11-25T20:12:00Z
 ---
 
 2026-11-25 (TASK-145.10.3 M2b plan, approved): incident_retro_scheduled (incident/postmortem/adapters/sentinel.py) is now sent once per booked or recreated meeting, not when the schedule button is pressed, with incident_id, conversation_id, user_id, meeting_id and at. It matches this catalogue's 'postmortem meeting scheduled' action; rescheduled and cancelled arrive with TASK-145.10.6.
+
+---
+
+created: 2026-12-08T18:53:00Z
+
+---
+
+2026-12-08 (TASK-191.1, human-approved): the record shape is in observability.md (Audit records). For this catalogue: (1) a 403 is not an audit record; the authorizer's authorization_decision event is, and the audit sink ships audit records plus security_audit events, so list denials as a log-sourced catalogue entry (OWASP authz_fail); every other refusal of an audited action is a record with outcome refused. (2) Action names follow the permission id grammar (<entry-point root>.<entity>.<verb>); legacy snake_case events (incident_security_confirmed, incident_retro_scheduled, incident_channel_archived) stay log events until this catalogue maps them to records.
 
 ---
 <!-- COMMENTS:END -->

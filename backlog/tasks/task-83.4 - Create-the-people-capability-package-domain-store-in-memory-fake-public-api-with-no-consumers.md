@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-11-19T14:28:00Z'
+updated_date: '2026-12-08T18:53:00Z'
 labels:
   - identity
 dependencies:
@@ -83,6 +83,14 @@ created: 2026-11-19T14:28:00Z
 ---
 
 2026-11-19 (TASK-25.10.2 Q1/Q2, human): generate the people capability after TASK-114.6, so its entry point and contract (m) module are capabilities.people.plugin and api.py stays importable by features. Its [plugins.shared] key switches only the plugin module (surfaces, requirements, credential checks), never api.py; the capability is always present (platform/extension framing, ADR text with TASK-25.10.2).
+
+---
+
+created: 2026-12-08T18:53:00Z
+
+---
+
+2026-12-08 (TASK-122): the [plugins.shared] table exists with the audit key; people's key joins it (AC #9). Link events record through capabilities/audit/api.py build_audit_trail with an AuditEvent (observability.md Audit records).
 
 ---
 <!-- COMMENTS:END -->

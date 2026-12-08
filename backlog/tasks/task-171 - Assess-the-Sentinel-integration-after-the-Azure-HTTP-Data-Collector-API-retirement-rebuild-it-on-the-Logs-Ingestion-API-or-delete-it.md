@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-10-27T11:44:00Z'
-updated_date: '2026-11-16T19:34:00Z'
+updated_date: '2026-12-08T18:53:00Z'
 labels:
   - integrations
   - security
@@ -169,6 +169,14 @@ created: 2026-11-16T19:34:00Z
 ---
 
 2026-11-16 (human, TASK-145.8.5 OQ8): the rebuilt archive (TASK-145.8.5.3) sends incident_channel_archived once, after a successful archive, with {incident_id, conversation_id, user_id, at} instead of the raw Slack body (which carried the verification token and response_url); observability.md gains the rule that rebuilt surfaces send named events with minimal fields. List this event in the rebuilt integration's stream.
+
+---
+
+created: 2026-12-08T18:53:00Z
+
+---
+
+2026-12-08 (TASK-191.1): retention input for the ruling. The audit table keeps records [audit] retention_days (default 90); long-term retention is the sink's. Government of Canada Event Logging Guidance points to Library and Archives Canada's 2-year retention for IT and security records (https://www.canada.ca/en/government/system/digital-government/online-security-privacy/event-logging-guidance.html); the rebuilt or replacement sink should meet it.
 
 ---
 <!-- COMMENTS:END -->

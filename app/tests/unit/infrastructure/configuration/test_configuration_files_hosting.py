@@ -12,8 +12,8 @@ from collections.abc import Iterator
 
 import pytest
 
+from capabilities.audit.settings import AuditSettings
 from contracts.configuration import install_configuration_files
-from infrastructure.audit.settings import AuditSettings
 from infrastructure.coordination.settings import ConditionalWriteSettings
 from infrastructure.directory.settings import DirectorySettings
 from server.configuration.loader import CONFIG_DIR, load_configuration_files
@@ -65,7 +65,7 @@ def test_no_file_has_a_drive_or_spreadsheets_table_or_a_provider_key(name: str) 
 def test_audit_and_coordination_tables_hold_the_terraform_names_and_ttls() -> None:
     base = tomllib.loads((CONFIG_DIR / "base.toml").read_text(encoding="utf-8"))
 
-    assert base["audit"] == {"table_name": "sre_bot_audit_trail"}
+    assert base["audit"] == {"table_name": "sre_bot_audit_trail", "retention_days": 90, "reason_max_chars": 500}
     assert base["coordination"] == {
         "table_name": "sre_bot_idempotency",
         "record_ttl_seconds": 3600,
