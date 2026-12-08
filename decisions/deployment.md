@@ -50,7 +50,7 @@ Until TASK-111.16, production ran `sre-bot:latest`. The deploy workflow pushed `
 - Signing and build provenance are not decided here; they key on the digest this record pins.
 - `latest` remains for the render base and manual scans. Dropping it, and moving to plain `IMMUTABLE`, is a follow-up.
 - Tolerated until each table's next task: `aws_access_requests` (retired by TASK-91), `sre_bot_access`, `sre_bot_access_requests`, `sre_bot_idempotency` and `sre_bot_audit_trail` are provisioned and have neither deletion protection nor point-in-time recovery; the indexes of `webhooks` and `sre_bot_webhook_inbox` have no ceiling of their own.
-- No record sets how long incident records are kept. They have no expiry and no delete path, so 35 days of point-in-time recovery is within their retention; an incident timeline entry removed through the app stays restorable for 35 days through point-in-time recovery and for 30 through AWS Backup.
+- No record sets how long incident records are kept. None of the four incident tables has an expiry, and the app deletes from only one of them: `TimelineStore.remove` deletes a timeline entry. Incidents, status updates and bindings are never deleted, so 35 days of point-in-time recovery is within their retention; a timeline entry removed through the app stays restorable for 35 days through point-in-time recovery and for 30 through AWS Backup.
 - No record sets a general data-retention policy. Retention is decided per store, by its TTL and its backup rule; a retention record is a gap to fill when a second store needs one.
 
 ## Checks

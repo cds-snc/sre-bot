@@ -2,8 +2,8 @@
 
 Each incident table is on-demand under the two ceiling variables, on the table and
 on each of its global secondary indexes, keeps no fixed capacity, has deletion
-protection and 35 days of point-in-time recovery, and is backed up
-(decisions/deployment.md, Tables). The test reads the terraform file as text, like
+protection and 35 days of point-in-time recovery, and is backed up. The test reads
+the terraform file as text, like
 the tables' key and index drift tests, so a later edit that drops one of these
 settings fails here rather than in review.
 """

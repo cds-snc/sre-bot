@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-01T21:14:00Z'
-updated_date: '2026-12-08T16:16:00Z'
+updated_date: '2026-12-08T19:50:00Z'
 labels:
   - incident
   - terraform
@@ -30,7 +30,7 @@ decisions/deployment.md Tables: a provisioned table moves to on-demand in the ne
 - [x] #2 decisions/deployment.md Tolerated no longer lists these tables, with a dated Changes line
 - [ ] #3 make deploy-checks pre and post (or bin/deploy-checks.zsh) run and recorded; terraform plan shows in-place updates only, no replacement
 - [x] #4 The four tables have deletion_protection_enabled = true and point-in-time recovery enabled with recovery_period_in_days = 35 (test_incident_core_tables_capacity_declaration.py)
-- [x] #5 ruff, the new and the drift tests, terraform fmt and validate, the make checks (check-task-references, import contracts, settings key ownership, package shape, test seams), then full mypy and full pytest pass
+- [x] #5 ruff, the new and the drift tests, terraform fmt and validate, the make checks (check-task-references, import contracts, settings key ownership, package shape, test seams), mypy (no new errors in touched files) and full pytest pass
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -63,7 +63,7 @@ D1 Deletion protection and point-in-time recovery: settled by the ADR, not an op
 - ADR: deployment.md Consequences tolerates the old tables' missing protection and PITR "until each table's next task"; this is that task for the four, and AC #2 already asks Tolerated to drop them. The rule's source, TASK-37.2.4 R3, cites AWS Security Hub DynamoDB.2 and DynamoDB.6. The controls page (https://docs.aws.amazon.com/securityhub/latest/userguide/dynamodb-controls.html) evaluates every AWS::DynamoDB::Table, Medium severity, no parameters: the four tables fail both today. They also fail DynamoDB.1 ("fails if the table doesn't use on-demand capacity mode or provisioned mode with auto scaling configured"), which this task clears.
 - Prior: TASK-145.7.1 planned PITR "exactly as the timeline table", found none there and dropped it; R3 reversed that for new tables.
 - So: deletion_protection_enabled = true and PITR on the four tables.
-- Window, a sub-gap: Protection caps the window at the data's retention. No record sets the retention of incident records (deployment.md Consequences: "a retention record is a gap to fill when a second store needs one"), and no open task or map row plans one (doc-15 and TASK-147 do not). Incident items have no expiry and no delete path, so any window up to 35 days is within the rule: 35 (the maximum and the provider default). One real effect to record: a timeline entry removed with TimelineStore.remove (for example a capture that held something sensitive) stays restorable for 35 days through PITR, as it already does for 30 days through AWS Backup. deployment.md Consequences gains that line; the retention gap stays recorded, with no task (no consumer needs it yet).
+- Window, a sub-gap: Protection caps the window at the data's retention. No record sets the retention of incident records (deployment.md Consequences: "a retention record is a gap to fill when a second store needs one"), and no open task or map row plans one (doc-15 and TASK-147 do not). Incident items have no expiry, and the app deletes only timeline entries (TimelineStore.remove), so any window up to 35 days is within the rule: 35 (the maximum and the provider default). One real effect to record: a timeline entry removed with TimelineStore.remove (for example a capture that held something sensitive) stays restorable for 35 days through PITR, as it already does for 30 days through AWS Backup. deployment.md Consequences gains that line; the retention gap stays recorded, with no task (no consumer needs it yet).
 - Not in scope (no question): the other provisioned tables (aws_access_requests, sre_bot_access, sre_bot_access_requests, sre_bot_idempotency, sre_bot_audit_trail). Lane B's 2026-11-27 proposal (b) to move them all was not taken: the human created TASK-205 for the four incident tables (2026-12-01). aws_access_requests is retired by TASK-91, and no open task changes the others, so they stay tolerated and keep failing DynamoDB.1, .2 and .6.
 
 OQ2 A ceiling on each index: an ADR gap; recommendation (a).
@@ -97,7 +97,7 @@ OQ3 How the apply is verified: recommendation changed to (b).
 - AC #2 (Tolerated no longer lists these tables, dated Changes line): step 3 (D1).
 - AC #3 (deploy checks pre and post recorded; plan in-place only): the human runs (and step 4 with OQ3 a); the Terraform Apply run and the describe-table line are recorded; the PR's "Production: terraform" plan comment shows four `~ update in-place` and no `-/+`; recorded in the notes.
 - New AC #4: deletion protection on and PITR at 35 days on the four tables (D1); test three and the post-apply reading.
-- New AC #5: ruff, the new and the two drift tests, the dynamodb-create match test, make check-task-references, then full mypy and full pytest under the shared lock.
+- New AC #5: ruff, the new and the two drift tests, the dynamodb-create match test, make check-task-references, then mypy (no new errors in touched files) and full pytest under the shared lock (wording approved by the human 2026-12-08).
 
 ## 5. Assumptions and how each is checked
 
@@ -141,4 +141,6 @@ Evidence: terraform fmt -check clean; terraform validate 'Success! The configura
 Open: AC #3, the human's pre before the merge, then after it the Terraform Apply run (four in-place updates), post, and aws dynamodb describe-table --table-name incidents --query '{mode:BillingModeSummary.BillingMode,status:TableStatus,protected:DeletionProtectionEnabled}'. The PR's 'Production: terraform' plan comment must show four in-place updates and no replacement before the merge.
 
 Full gates on the branch: mypy 30 errors in 9 files (baseline); pytest tests --ignore=tests/smoke 9447 passed.
+
+Review (Copilot, #1945, 2026-12-08): the capacity test docstring no longer cites the decision record; deployment.md Consequences and the plan say the app deletes only timeline entries (TimelineStore.remove), never incidents, status updates or bindings; AC #5 reworded to the program's standard mypy gate, mypy (no new errors in touched files), approved by the human 2026-12-08: mypy 30 errors in 9 files, all pre-existing, none in a touched file.
 <!-- SECTION:NOTES:END -->
