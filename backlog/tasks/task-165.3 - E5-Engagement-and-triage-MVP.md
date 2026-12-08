@@ -4,7 +4,7 @@ title: E5 Engagement and triage MVP
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-11-16T17:08:00Z'
+updated_date: '2026-12-07T18:38:00Z'
 labels:
   - incident
 milestone: m-7
@@ -41,3 +41,15 @@ Deliver the first coordinated-incident workflow before workstreams or playbooks 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-16 (TASK-146.1 rulings, human): lead assignment from on-call (doc-15:23, :42) consumes capabilities.oncall.api on_call_now, which returns OperationResult; an error result or no source falls back to manual assignment.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-07T18:38:00Z
+
+---
+
+2026-12-07 (TASK-145.12.3 plan v2, human-approved): an embargoed incident's row in the incident list sheet (its title, or whether it has a row) is decided in the daily rebuild's row selection (core/list_rebuild.py) and in the live projection's row building (core/adapters/list_rows.py list_row); plan both with the embargo.
+
+---
+<!-- COMMENTS:END -->

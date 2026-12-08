@@ -32,13 +32,16 @@ is the posted time of a Slack message id.
 ``get_calendar_availability`` provides the Google Calendar one.
 ``IncidentListProjection`` writes the incident list sheet (append a row, update the status
 cell); ``get_incident_list_projection`` provides the Google Sheets one.
+``IncidentListRebuild`` rewrites the whole sheet from incidents in place (``ListRebuildPlan``);
+``get_incident_list_rebuild`` provides the Google Sheets one. ``IncidentStore.read_all`` is the
+whole-table read a batch job rebuilds from (``IncidentScan``).
 ``read_incident_roles`` reads an incident's roles from the record, else through ``LegacyRolesReader``
 (the legacy read bridge, deleted by TASK-145.13).
 ``resolve_new_incident_system`` resolves the new-incident policy against the
 configured systems; the declare path's plugin calls it at startup.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
@@ -61,6 +64,7 @@ from features.incident.core.adapters.google_sheets import GoogleSheetsIncidentLi
 from features.incident.core.adapters.i18n import translate
 from features.incident.core.adapters.legacy_roles import GoogleDriveLegacyRolesReader
 from features.incident.core.adapters.legacy_schedule import GoogleDrivePlacementScheduleLookup
+from features.incident.core.adapters.list_rows import ListRebuildPlan
 from features.incident.core.adapters.slack import (
     build_incident_conversation,
     build_incident_transcript_reader,
@@ -109,6 +113,7 @@ from features.incident.core.domain import (
 )
 from features.incident.core.legacy_upgrade import LegacyUpgrade, RolesRead, UpgradeReport
 from features.incident.core.store import (
+    IncidentScan,
     IncidentStore,
     RecordIncidentStore,
     RecordStatusUpdateStore,
@@ -140,12 +145,15 @@ __all__ = [
     "IncidentChanges",
     "IncidentConversation",
     "IncidentListProjection",
+    "IncidentListRebuild",
+    "IncidentScan",
     "IncidentReport",
     "IncidentStore",
     "IncidentTranscriptReader",
     "Keep",
     "LegacyRolesReader",
     "LegacyUpgrade",
+    "ListRebuildPlan",
     "MeetingAttachment",
     "MeetingChange",
     "MeetingRequest",
@@ -187,6 +195,7 @@ __all__ = [
     "get_calendar_availability",
     "get_incident_conversation",
     "get_incident_list_projection",
+    "get_incident_list_rebuild",
     "get_incident_report",
     "get_incident_transcript_reader",
     "get_legacy_roles_reader",
@@ -726,9 +735,37 @@ class IncidentListProjection(Protocol):
         ...
 
 
+@runtime_checkable
+class IncidentListRebuild(Protocol):
+    """Rebuild of the incident list sheet from incidents the caller read; the sheet is written, never a source of truth.
+
+    ``rebuild`` locates each incident's row by its key, plans the sheet and, with
+    ``apply``, writes the plan unless it is blocked (rows to append while rows
+    stay unmatched); rows keep their positions and a failed apply leaves the
+    sheet as it was. Rows keyed by one of ``kept_ids`` are left untouched and not
+    counted as unmatched. It is async: an implementation over a blocking SDK
+    offloads inside its own method. Platform failures are classified results,
+    never exceptions; no sheet id or Google tenant is a PERMANENT_ERROR with
+    ``CONFIG_NOT_CONFIGURED``, a conversation on another chat system one with
+    ``UNSUPPORTED_OPERATION``.
+    """
+
+    async def rebuild(
+        self, incidents: Sequence[Incident], *, apply: bool, kept_ids: Collection[str] = ()
+    ) -> OperationResult[ListRebuildPlan]:
+        """Return the plan, written when ``apply`` and not blocked."""
+        ...
+
+
 @lru_cache(maxsize=1)
 def get_incident_list_projection() -> IncidentListProjection:
     """Return the process-wide Google-Sheets-backed ``IncidentListProjection``."""
+    return GoogleSheetsIncidentListProjection()
+
+
+@lru_cache(maxsize=1)
+def get_incident_list_rebuild() -> IncidentListRebuild:
+    """Return the process-wide Google-Sheets-backed ``IncidentListRebuild``."""
     return GoogleSheetsIncidentListProjection()
 
 

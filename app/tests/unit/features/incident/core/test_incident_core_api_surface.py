@@ -59,12 +59,15 @@ def test_api_exports_exactly_the_public_names() -> None:
         "IncidentChanges",
         "IncidentConversation",
         "IncidentListProjection",
+        "IncidentListRebuild",
         "IncidentReport",
+        "IncidentScan",
         "IncidentStore",
         "IncidentTranscriptReader",
         "Keep",
         "LegacyRolesReader",
         "LegacyUpgrade",
+        "ListRebuildPlan",
         "MeetingAttachment",
         "MeetingChange",
         "MeetingRequest",
@@ -106,6 +109,7 @@ def test_api_exports_exactly_the_public_names() -> None:
         "get_calendar_availability",
         "get_incident_conversation",
         "get_incident_list_projection",
+        "get_incident_list_rebuild",
         "get_incident_report",
         "get_incident_transcript_reader",
         "get_legacy_roles_reader",
@@ -300,7 +304,7 @@ def test_status_update_store_signatures_carry_only_domain_types_and_operation_re
 
 
 def test_incident_store_signatures_carry_only_domain_types_and_operation_results() -> None:
-    """No table, item or SDK shape crosses the store interface; its writes are create, attach_conversation, set_reference and the field writes."""
+    """No table, item or SDK shape crosses the store interface; its reads include the capped full read for batch jobs; its writes are create, attach_conversation, set_reference and the field writes."""
     store = api.IncidentStore
 
     def params(method: object) -> dict[str, object]:
@@ -309,10 +313,12 @@ def test_incident_store_signatures_carry_only_domain_types_and_operation_results
     assert params(store.get) == {"incident_id": str}
     assert params(store.find_by_conversation) == {"conversation": api.ConversationReference}
     assert params(store.list_open) == {}
+    assert params(store.read_all) == {"max_items": int}
     assert params(store.read_security_flag) == {"incident_id": str}
     assert inspect.signature(store.get).return_annotation == OperationResult[api.Incident]
     assert inspect.signature(store.find_by_conversation).return_annotation == OperationResult[api.Incident]
     assert inspect.signature(store.list_open).return_annotation == OperationResult[Sequence[api.Incident]]
+    assert inspect.signature(store.read_all).return_annotation == OperationResult[api.IncidentScan]
     assert inspect.signature(store.read_security_flag).return_annotation == OperationResult[bool]
     assert params(store.create) == {"incident": api.Incident}
     assert params(store.attach_conversation) == {"incident_id": str, "binding": api.IncidentBinding}
@@ -335,6 +341,7 @@ def test_incident_store_signatures_carry_only_domain_types_and_operation_results
         "find_by_conversation",
         "get",
         "list_open",
+        "read_all",
         "read_security_flag",
         "set_reference",
         "set_roles",
@@ -347,6 +354,7 @@ INCIDENT_STORE_METHODS = (
     "get",
     "find_by_conversation",
     "list_open",
+    "read_all",
     "read_security_flag",
     "create",
     "attach_conversation",

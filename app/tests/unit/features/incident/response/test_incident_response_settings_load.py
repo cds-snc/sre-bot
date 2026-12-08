@@ -1,4 +1,4 @@
-"""Unit tests for the [incident_response] slice: the declare path's Slack ids, its non-public ids, its initial status and the upgrade job keys.
+"""Unit tests for the [incident_response] slice: the declare path's Slack ids, its non-public ids, its initial status, the upgrade job keys and the list rebuild keys.
 
 Settings are built from the checked-in configuration files the test run installs (or the
 real loader for one environment) and from the environment with monkeypatch; nothing is
@@ -10,7 +10,9 @@ keep them, and production.toml sets the mode back to off after its apply, so eve
 runs with the job unregistered until its run procedure sets the mode again. The Notify placement folder id is
 non-public like the handbook id. A declared incident's initial status is a setting, declared Open
 in base.toml, so an organisation changes it in configuration, never in code; only an open status
-is accepted. A value outside its range fails naming the key. An unknown key fails naming it.
+is accepted. The list rebuild keys are declared in base.toml with the mode off; no environment
+file sets them yet, so every environment resolves the rebuild off at 07:00 UTC with a 600 s lease.
+A value outside its range fails naming the key. An unknown key fails naming it.
 """
 
 import tomllib
@@ -22,7 +24,12 @@ import pytest
 
 from contracts.configuration import ConfigurationError, install_configuration_files, uninstall_configuration_files
 from features.incident.common.vocabulary import IncidentStatus
-from features.incident.response.settings import IncidentResponseSettings, UpgradeMode, get_incident_response_settings
+from features.incident.response.settings import (
+    IncidentResponseSettings,
+    ListRebuildMode,
+    UpgradeMode,
+    get_incident_response_settings,
+)
 from server.configuration.loader import CONFIG_DIR, load_configuration_files
 
 pytestmark = pytest.mark.unit
@@ -30,6 +37,7 @@ pytestmark = pytest.mark.unit
 _FIELDS = ("handbook_id", "notify_management_placement_id")
 _SLACK_IDS = ("announcement_channel_id", "security_group_id", "policy_group_id", "notify_management_group_id")
 _UPGRADE_KEYS = {"upgrade_mode": "off", "upgrade_interval_minutes": 30, "upgrade_lease_ttl_seconds": 900}
+_REBUILD_KEYS = {"list_rebuild_mode": "off", "list_rebuild_schedule": "07:00", "list_rebuild_lease_ttl_seconds": 600}
 _DECLARE_KEYS = {"initial_status": "Open"}
 _NUDGE_KEYS = {"stale_nudge_schedule": "16:00", "stale_after_days": 14, "stale_nudge_lease_ttl_seconds": 1800}
 _SUMMARY_KEYS = {
@@ -51,7 +59,7 @@ def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setitem(IncidentResponseSettings.model_config, "env_file", None)
     for name in (
         f"INCIDENT_RESPONSE__{field.upper()}"
-        for field in (*_SLACK_IDS, *_UPGRADE_KEYS, *_DECLARE_KEYS, *_NUDGE_KEYS, *_SUMMARY_KEYS, *_FIELDS)
+        for field in (*_SLACK_IDS, *_UPGRADE_KEYS, *_REBUILD_KEYS, *_DECLARE_KEYS, *_NUDGE_KEYS, *_SUMMARY_KEYS, *_FIELDS)
     ):
         monkeypatch.delenv(name, raising=False)
     get_incident_response_settings.cache_clear()
@@ -68,6 +76,7 @@ def test_base_declares_every_id_empty_and_the_upgrade_keys_at_their_defaults() -
         **_NUDGE_KEYS,
         **_SUMMARY_KEYS,
         **_UPGRADE_KEYS,
+        **_REBUILD_KEYS,
     }
     assert "incident" not in base
 
@@ -88,6 +97,37 @@ def test_every_environment_leaves_the_upgrade_job_off(environment: str) -> None:
         30,
         900,
     )
+
+
+@pytest.mark.parametrize("environment", ["ci", "local", "production"])
+def test_every_environment_resolves_the_list_rebuild_off(environment: str) -> None:
+    """No environment file sets the rebuild keys yet; the resolved slice carries the base values."""
+    install_configuration_files(load_configuration_files(environment))
+
+    settings = IncidentResponseSettings()
+
+    assert (settings.list_rebuild_mode, settings.list_rebuild_schedule, settings.list_rebuild_lease_ttl_seconds) == (
+        ListRebuildMode.OFF,
+        "07:00",
+        600,
+    )
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("list_rebuild_mode", "always"),
+        ("list_rebuild_schedule", "7:00"),
+        ("list_rebuild_schedule", "24:00"),
+        ("list_rebuild_lease_ttl_seconds", "0"),
+    ],
+)
+def test_a_list_rebuild_key_out_of_range_fails_naming_it(monkeypatch: pytest.MonkeyPatch, key: str, value: str) -> None:
+    install_configuration_files(load_configuration_files("ci"))
+    monkeypatch.setenv(f"INCIDENT_RESPONSE__{key.upper()}", value)
+
+    with pytest.raises(ConfigurationError, match=key):
+        IncidentResponseSettings()
 
 
 @pytest.mark.parametrize("mode", ["dry_run", "apply"])

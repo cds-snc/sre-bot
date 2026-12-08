@@ -18,6 +18,7 @@ from features.incident.common.vocabulary import Severity
 from features.incident.core.api import (
     IncidentConversation,
     IncidentListProjection,
+    IncidentListRebuild,
     IncidentReport,
     IncidentTranscriptReader,
     LegacyRolesReader,
@@ -27,6 +28,7 @@ from features.incident.core.api import (
     build_timeline_store,
     get_incident_conversation,
     get_incident_list_projection,
+    get_incident_list_rebuild,
     get_incident_report,
     get_incident_transcript_reader,
     get_legacy_roles_reader,
@@ -39,6 +41,7 @@ from features.incident.response.adapters.sentinel import SentinelArchiveEventSin
 from features.incident.response.interfaces import AlertAcknowledgements, ArchiveEventSink, Claims, ResponseEventSink
 from features.incident.response.service.capture import CapturePorts
 from features.incident.response.service.declare import ChatSurface, DeclarePolicy, DeclarePorts
+from features.incident.response.service.list_rebuild import ListRebuildPorts
 from features.incident.response.service.nudge import NudgePorts
 from features.incident.response.service.summary import SummaryPolicy
 from features.incident.response.settings import get_incident_response_settings
@@ -52,6 +55,11 @@ def incident_report() -> IncidentReport:
 def incident_list_projection() -> IncidentListProjection:
     """Return the process-wide ``IncidentListProjection``."""
     return get_incident_list_projection()
+
+
+def incident_list_rebuild() -> IncidentListRebuild:
+    """Return the process-wide ``IncidentListRebuild``."""
+    return get_incident_list_rebuild()
 
 
 def incident_conversation() -> IncidentConversation:
@@ -137,6 +145,13 @@ def nudge_ports(records: RecordStore, claims_store: ConditionalWriteStore, syste
         transcripts=incident_transcript_reader(),
         claims=claims(claims_store),
         events=response_event_sink(),
+    )
+
+
+def list_rebuild_ports(records: RecordStore, systems: ConfiguredSystems) -> ListRebuildPorts:
+    """Return the ports one incident list rebuild run goes through, built over the scope's records."""
+    return ListRebuildPorts(
+        incidents=build_incident_store(records, systems, get_incident_core_settings()), sheet=incident_list_rebuild()
     )
 
 
