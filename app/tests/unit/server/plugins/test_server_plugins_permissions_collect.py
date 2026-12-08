@@ -32,9 +32,13 @@ DECLARE = Permission("incident.declare", PermissionLevel.AUTHENTICATED)
 
 
 def _plugin(*permissions: object) -> ModuleType:
+    return _returning(permissions)
+
+
+def _returning(value: object) -> ModuleType:
     @hookimpl
-    def register_permissions() -> tuple[object, ...]:
-        return permissions
+    def register_permissions() -> object:
+        return value
 
     plugin = ModuleType("fake_plugin")
     plugin.register_permissions = register_permissions  # type: ignore[attr-defined]
@@ -101,6 +105,20 @@ def test_a_value_that_is_not_a_permission_aborts_boot_naming_the_plugin() -> Non
 
     assert permissions is None
     assert [(event["event"], event["plugin"]) for event in events] == [("plugin_boot_failed", "webhooks")]
+
+
+@pytest.mark.parametrize("returned", [ADMIN, "webhooks.admin"], ids=["bare-permission", "string"])
+def test_a_result_that_is_not_a_sequence_aborts_boot_naming_the_plugin(returned: object) -> None:
+    permissions, events = _collect(_manager(webhooks=_returning(returned)))
+
+    assert permissions is None
+    assert [(event["event"], event["plugin"]) for event in events] == [("plugin_boot_failed", "webhooks")]
+
+
+def test_a_none_result_declares_nothing() -> None:
+    permissions, _ = _collect(_manager(webhooks=_returning(None)))
+
+    assert permissions == {}
 
 
 def test_a_malformed_id_cannot_be_declared() -> None:

@@ -34,6 +34,15 @@ def collect_permissions(pm: pluggy.PluginManager, logger: BoundLogger) -> dict[s
     declared_by: dict[str, str] = {}
     for plugin, results in call_hook_per_plugin(pm, PERMISSIONS_HOOK, logger).items():
         namespace = plugin.split(".", 1)[0]
+        # pluggy drops a None result, so a hookimpl returning None declares nothing; any other
+        # non-sequence (a bare Permission, a string) is refused before it is iterated.
+        for result in results:
+            if not isinstance(result, list | tuple):
+                not_sequence = PermissionDeclarationError(
+                    f"plugin {plugin!r} returned {type(result).__name__}, not a sequence of Permission"
+                )
+                log_plugin_boot_failed(logger, plugin=plugin, phase=PERMISSIONS_HOOK, error=not_sequence)
+                raise not_sequence
         for permission in (entry for result in results for entry in result):
             error = _refusal(plugin, namespace, permission, declared, declared_by)
             if error is not None:
