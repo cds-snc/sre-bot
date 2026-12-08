@@ -11,7 +11,7 @@ import pytest
 
 from capabilities.webhooks.domain.instance_upgrade import InstanceUpgrade, UnreadableInstance, plan_instance_upgrade
 from capabilities.webhooks.store import instance_from_item
-from contracts.records import SetAttribute
+from contracts.records import IncrementAttribute, SetAttribute
 
 pytestmark = pytest.mark.unit
 
@@ -41,8 +41,7 @@ def planned(item: dict[str, Any]) -> InstanceUpgrade:
 
 
 def written(plan: InstanceUpgrade) -> dict[str, Any]:
-    assert all(isinstance(change, SetAttribute) for change in plan.changes)
-    return {change.attribute: change.value for change in plan.changes}
+    return {change.attribute: change.value for change in plan.changes if isinstance(change, SetAttribute)}
 
 
 def test_a_legacy_record_gets_its_reference_tier_destination_and_marker() -> None:
@@ -62,6 +61,16 @@ def test_the_marker_is_the_last_change_and_nothing_authoritative_is_touched() ->
 
     assert plan.changes[-1].attribute == "record_version"
     assert not FORBIDDEN & set(written(plan))
+
+
+def test_the_upgrade_adds_one_to_the_revision_before_the_marker() -> None:
+    """The upgrade changes what an admin reads, so it bumps the revision; the marker stays the last change."""
+    plan = planned(legacy())
+
+    increments = [change for change in plan.changes if isinstance(change, IncrementAttribute)]
+    assert increments == [IncrementAttribute("revision", 1)]
+    assert plan.changes.index(increments[0]) == len(plan.changes) - 2
+    assert all(isinstance(change, SetAttribute | IncrementAttribute) for change in plan.changes)
 
 
 @pytest.mark.parametrize(

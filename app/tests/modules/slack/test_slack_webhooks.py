@@ -366,21 +366,96 @@ def test_increment_count_propagates_programmer_errors(adapter, helper):
 # -- toggle_webhook -------------------------------------------------------------
 
 
-def test_toggle_webhook_flips_active_flag(adapter):
-    """The stored active flag is inverted with one adapter for both the read and the write."""
+NAMES = {"#state": "state", "#revision": "revision"}
+
+
+def test_toggle_webhook_writes_active_when_the_record_holds_no_state(adapter):
+    """Without ``state`` the legacy flag decides: it is inverted, the revision bumped, guarded on the read value."""
     adapter.get_item.return_value = OperationResult.success(data=WEBHOOK_ITEM)
     adapter.update_item.return_value = OperationResult.success()
 
-    assert webhooks.toggle_webhook("test_id") is None
+    assert webhooks.toggle_webhook("test_id") is False
 
     adapter.factory.assert_called_once_with()
     adapter.get_item.assert_called_once_with(TableName="webhooks", Key={"id": {"S": "test_id"}})
     adapter.update_item.assert_called_once_with(
         TableName="webhooks",
         Key={"id": {"S": "test_id"}},
-        UpdateExpression="SET active = :active",
-        ExpressionAttributeValues={":active": {"BOOL": False}},
+        UpdateExpression="SET active = :new ADD #revision :one",
+        ConditionExpression="active = :read AND attribute_not_exists(#state)",
+        ExpressionAttributeNames=NAMES,
+        ExpressionAttributeValues={":new": {"BOOL": False}, ":read": {"BOOL": True}, ":one": {"N": "1"}},
     )
+
+
+@pytest.mark.parametrize(("stored", "written", "enabled"), [("disabled", "active", True), ("active", "disabled", False)])
+def test_toggle_webhook_writes_state_when_the_record_holds_it(adapter, stored, written, enabled):
+    """A record holding ``state`` is toggled by it alone; the stale legacy flag is neither read nor written."""
+    item = WEBHOOK_ITEM | {"state": {"S": stored}, "active": {"BOOL": stored == "disabled"}}
+    adapter.get_item.return_value = OperationResult.success(data=item)
+    adapter.update_item.return_value = OperationResult.success()
+
+    assert webhooks.toggle_webhook("test_id") is enabled
+
+    adapter.update_item.assert_called_once_with(
+        TableName="webhooks",
+        Key={"id": {"S": "test_id"}},
+        UpdateExpression="SET #state = :new ADD #revision :one",
+        ConditionExpression="#state = :read",
+        ExpressionAttributeNames=NAMES,
+        ExpressionAttributeValues={":new": {"S": written}, ":read": {"S": stored}, ":one": {"N": "1"}},
+    )
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({"state": {"S": "paused"}}, id="unknown-state"),
+        pytest.param({"active": {"S": "yes"}}, id="active-not-a-flag"),
+        pytest.param({"active": None}, id="no-flag"),
+    ],
+)
+def test_toggle_webhook_leaves_an_unreadable_record_alone(adapter, logger_mock, overrides):
+    """A record whose enabled value cannot be read is never guessed at: nothing is written and it is logged."""
+    item = {key: value for key, value in (WEBHOOK_ITEM | overrides).items() if value is not None}
+    adapter.get_item.return_value = OperationResult.success(data=item)
+
+    assert webhooks.toggle_webhook("test_id") is None
+
+    adapter.update_item.assert_not_called()
+    logger_mock.warning.assert_called_once_with("webhook_toggle_unreadable", webhook_id="test_id")
+
+
+def test_toggle_webhook_reports_a_lost_guard_without_raising(adapter, logger_mock):
+    """A record changed between the read and the write keeps the other change; the toggle answers None."""
+    adapter.get_item.return_value = OperationResult.success(data=WEBHOOK_ITEM)
+    adapter.update_item.return_value = OperationResult.error(
+        OperationStatus.PERMANENT_ERROR, message="condition", error_code="ConditionalCheckFailedException"
+    )
+
+    assert webhooks.toggle_webhook("test_id") is None
+
+    logger_mock.warning.assert_called_once_with("webhook_toggle_conflict", webhook_id="test_id")
+    logger_mock.error.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("overrides", "enabled"),
+    [
+        pytest.param({}, True, id="active-flag"),
+        pytest.param({"active": {"BOOL": False}}, False, id="inactive-flag"),
+        pytest.param({"state": {"S": "disabled"}}, False, id="state-over-flag"),
+        pytest.param({"state": {"S": "active"}, "active": {"BOOL": False}}, True, id="state-over-stale-flag"),
+        pytest.param({"state": {"S": "paused"}}, None, id="unknown-state"),
+        pytest.param({"state": {"BOOL": True}}, None, id="state-not-text"),
+        pytest.param({"active": None}, None, id="no-flag"),
+    ],
+)
+def test_webhook_enabled_prefers_state_and_never_guesses(overrides, enabled):
+    """``state`` decides when present, else the legacy flag; anything else reads as unknown (None)."""
+    item = {key: value for key, value in (WEBHOOK_ITEM | overrides).items() if value is not None}
+
+    assert webhooks.webhook_enabled(item) is enabled
 
 
 def test_toggle_webhook_logs_and_skips_write_when_absent(adapter, logger_mock):

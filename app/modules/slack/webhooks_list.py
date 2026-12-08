@@ -30,13 +30,20 @@ def _store_unavailable_view() -> dict:
 def get_webhooks(all_hooks, type):
     """Filter the webhooks based on the type (active or disabled) and format them for display"""
     # based on type, return the list of webhooks
+    # state decides over the legacy flag, and an unreadable webhook is listed as disabled.
+    # TODO(TASK-37.6.2): delete with the legacy admin.
     if type == "active":
-        hooks = [webhook_list_item(hook) for hook in all_hooks if hook["active"]["BOOL"]]
+        hooks = [webhook_list_item(hook) for hook in all_hooks if webhooks.webhook_enabled(hook) is True]
     elif type == "disabled":
-        hooks = [webhook_list_item(hook) for hook in all_hooks if not hook["active"]["BOOL"]]
+        hooks = [webhook_list_item(hook) for hook in all_hooks if webhooks.webhook_enabled(hook) is not True]
     else:
         hooks = []
     return hooks
+
+
+def _counter(hook: dict, attribute: str) -> str:
+    """A stored counter, 0 when absent. TODO(TASK-37.6.2): delete with the legacy admin."""
+    return str(hook.get(attribute, {}).get("N", "0"))
 
 
 def webhook_list_item(hook: dict):
@@ -64,7 +71,7 @@ def webhook_list_item(hook: dict):
                 "type": "button",
                 "text": {
                     "type": "plain_text",
-                    "text": ("Disable" if hook["active"]["BOOL"] else "Enable"),
+                    "text": ("Disable" if webhooks.webhook_enabled(hook) is True else "Enable"),
                     "emoji": True,
                 },
                 "style": "danger",
@@ -78,7 +85,7 @@ def webhook_list_item(hook: dict):
                 {
                     "type": "plain_text",
                     "emoji": True,
-                    "text": f"{hook['created_at']['S']} | Type: {hook_type}\n {hook['invocation_count']['N']} invocations | {hook['acknowledged_count']['N']} acknowledged",
+                    "text": f"{hook['created_at']['S']} | Type: {hook_type}\n {_counter(hook, 'invocation_count')} invocations | {_counter(hook, 'acknowledged_count')} acknowledged",
                 }
             ],
         },
@@ -259,17 +266,20 @@ def toggle_webhook(ack, body, client):
     log.info("toggle_webhook_called")
     private_metadata = json.loads(body["view"]["private_metadata"])
 
+    was_enabled = webhooks.webhook_enabled(hook)
     try:
-        webhooks.toggle_webhook(id)
+        toggled = webhooks.toggle_webhook(id)
     except webhooks.WebhookStoreUnavailableError:
         client.views_update(view_id=body["view"]["id"], view=_store_unavailable_view())
         return
-    message = f"Webhook {name} has been {'disabled' if hook['active']['BOOL'] else 'enabled'} by <@{username}>"
-    client.chat_postMessage(
-        channel=channel,
-        user=user_id,
-        text=message,
-    )
+    # Nothing was written (unreadable, or changed meanwhile): no announcement; the refreshed list shows the record.
+    if toggled is not None:
+        message = f"Webhook {name} has been {'disabled' if was_enabled else 'enabled'} by <@{username}>"
+        client.chat_postMessage(
+            channel=channel,
+            user=user_id,
+            text=message,
+        )
     channel_id = private_metadata.get("channel", None)
     try:
         all_hooks = webhooks.lookup_webhooks("channel", channel_id) if channel_id else webhooks.list_all_webhooks()

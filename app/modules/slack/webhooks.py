@@ -9,6 +9,7 @@ from botocore.exceptions import ClientError
 from pydantic import BaseModel
 from structlog import get_logger
 
+from capabilities.webhooks.api import REVISION_ATTRIBUTE, STATE_ATTRIBUTE, InstanceState
 from contracts.operations import OperationResult, OperationStatus
 from models.webhooks import (
     AccessRequest,
@@ -22,6 +23,9 @@ from utils import models as model_utils
 logger = get_logger()
 
 table = "webhooks"
+
+# The SDK code of a conditional write whose guard no longer holds.
+_GUARD_LOST = "ConditionalCheckFailedException"
 
 
 class WebhookStoreUnavailableError(Exception):
@@ -170,27 +174,80 @@ def list_all_webhooks() -> list[dict[str, Any]]:
     return result.data or []
 
 
-def toggle_webhook(id: str) -> None:
-    """Invert the webhook's active flag; skip a missing webhook, raise when a call fails."""
+def webhook_enabled(item: dict[str, Any]) -> bool | None:
+    """Whether a stored webhook takes deliveries: ``state`` when the record holds it, else ``active``.
+
+    None when neither holds a value this reader knows; callers treat it as not enabled and never write
+    from it. TODO(TASK-37.6.2): delete with the legacy admin and the legacy route's reader.
+    """
+    stored_state = item.get(STATE_ATTRIBUTE)
+    if stored_state is not None:
+        value = stored_state.get("S") if isinstance(stored_state, dict) else None
+        if value == InstanceState.ACTIVE:
+            return True
+        if value == InstanceState.DISABLED:
+            return False
+        return None
+    active = item.get("active")
+    flag = active.get("BOOL") if isinstance(active, dict) else None
+    return flag if isinstance(flag, bool) else None
+
+
+def _toggle_write(item: dict[str, Any], enabled: bool) -> dict[str, Any]:
+    """The translated write: the record's authoritative attribute only, its revision bumped, guarded on the read.
+
+    ``state`` once written decides, so a record holding it is toggled by it; otherwise the legacy flag is,
+    guarded on ``state`` still being absent (decisions/incident-management.md Migration rules 1 and 5).
+    """
+    names = {"#state": STATE_ATTRIBUTE, "#revision": REVISION_ATTRIBUTE}
+    one = {"N": "1"}
+    if STATE_ATTRIBUTE in item:
+        new_state, read_state = (
+            (InstanceState.DISABLED, InstanceState.ACTIVE) if enabled else (InstanceState.ACTIVE, InstanceState.DISABLED)
+        )
+        return {
+            "UpdateExpression": "SET #state = :new ADD #revision :one",
+            "ConditionExpression": "#state = :read",
+            "ExpressionAttributeNames": names,
+            "ExpressionAttributeValues": {":new": {"S": new_state.value}, ":read": {"S": read_state.value}, ":one": one},
+        }
+    return {
+        "UpdateExpression": "SET active = :new ADD #revision :one",
+        "ConditionExpression": "active = :read AND attribute_not_exists(#state)",
+        "ExpressionAttributeNames": names,
+        "ExpressionAttributeValues": {":new": {"BOOL": not enabled}, ":read": {"BOOL": enabled}, ":one": one},
+    }
+
+
+def toggle_webhook(id: str) -> bool | None:
+    """Enable a disabled webhook or disable an enabled one; return whether it is now enabled.
+
+    None when nothing was written: the webhook is missing, its enabled value is unreadable, or it changed
+    between the read and the write (that change is kept). Raise when a call fails.
+    TODO(TASK-37.6.2): delete with the legacy admin.
+    """
     adapter = build_dynamodb_adapter()
     webhook = _get_item(adapter, id)
     if webhook is None:
         logger.warning("webhook_toggle_not_found", webhook_id=id)
-        return
+        return None
+    enabled = webhook_enabled(webhook)
+    if enabled is None:
+        logger.warning("webhook_toggle_unreadable", webhook_id=id)
+        return None
     try:
-        result = adapter.update_item(
-            TableName=table,
-            Key={"id": {"S": id}},
-            UpdateExpression="SET active = :active",
-            ExpressionAttributeValues={":active": {"BOOL": not webhook["active"]["BOOL"]}},
-        )
+        result = adapter.update_item(TableName=table, Key={"id": {"S": id}}, **_toggle_write(webhook, enabled))
     except ClientError as exc:
         fields = _unclassified_fields(exc)
         logger.error("webhook_toggle_failed", webhook_id=id, **fields)
         raise WebhookStoreUnavailableError(OperationStatus.PERMANENT_ERROR, error_code=fields["error_code"]) from exc
+    if result.error_code == _GUARD_LOST:
+        logger.warning("webhook_toggle_conflict", webhook_id=id)
+        return None
     if not result.is_success:
         logger.error("webhook_toggle_failed", webhook_id=id, **_failure_fields(result))
         raise _unavailable(result)
+    return not enabled
 
 
 def decimal_default(obj):
