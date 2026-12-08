@@ -2,9 +2,11 @@
 
 ``FakeSheetsService`` answers the four calls the incident list projection makes
 (``get``, ``update``, ``batchUpdate``, ``append`` on ``spreadsheets().values()``)
-over an in-memory grid of six-column rows, and records every request with its
+over an in-memory grid of eleven-column rows (A-K), and records every request with its
 keyword arguments, the ``num_retries`` its ``execute`` received and the thread it
-ran on.
+ran on. It also answers ``spreadsheets().get`` (the tabs' properties) and
+``spreadsheets().batchUpdate`` with ``repeatCell`` requests, whose number formats
+it keeps per cell.
 """
 
 import re
@@ -23,8 +25,20 @@ from features.incident.common.vocabulary import IncidentStatus
 from features.incident.core.adapters import google_sheets, slack
 from features.incident.core.domain import ConversationReference, Incident, ReportReference
 
-COLUMNS = 6
-HEADER = ["Date", "Incident", "Product", "Status", "Channel", "Incident id"]
+COLUMNS = 11
+HEADER = [
+    "Date",
+    "Name",
+    "Team",
+    "Status",
+    "Channel",
+    "start-of-impact time",
+    "detection time",
+    "end-of-impact time",
+    "ttr (time to recovery)",
+    "ttd (time to detect)",
+    "Incident id",
+]
 
 
 @dataclass
@@ -56,9 +70,10 @@ class FakeSheetsService:
     def __init__(self, rows: list[list[str]] | None = None) -> None:
         self.rows: list[list[str]] = [list(HEADER)] + [_padded(row) for row in rows or []]
         self.requests: list[Request] = []
+        self.tabs: dict[str, Tab] = {"Sheet1": Tab(sheet_id=0, rows=self.rows)}
 
-    def spreadsheets(self) -> FakeSheetsService:
-        return self
+    def spreadsheets(self) -> Spreadsheets:
+        return Spreadsheets(self)
 
     def values(self) -> FakeSheetsService:
         return self
@@ -68,7 +83,7 @@ class FakeSheetsService:
 
     def get(self, **kwargs: Any) -> _Pending:
         def run() -> dict[str, Any]:
-            return {"values": [_trimmed(row[4:6]) for row in self.rows]}
+            return {"values": [_trimmed(row[4:11]) for row in self.rows]}
 
         return self._pending("get", kwargs, run)
 
@@ -89,13 +104,14 @@ class FakeSheetsService:
 
     def append(self, **kwargs: Any) -> _Pending:
         def run() -> dict[str, Any]:
+            first = len(self.rows) + 1
             self.rows.extend(_padded(row) for row in kwargs["body"]["values"])
-            return {}
+            return {"updates": {"updatedRange": f"Sheet1!A{first}:K{len(self.rows)}"}}
 
         return self._pending("append", kwargs, run)
 
     def _set(self, a1_range: str, values: list[list[str]]) -> None:
-        match = re.fullmatch(r"Sheet1!([A-F])(\d+)(?::([A-F])\d+)?", a1_range)
+        match = re.fullmatch(r"Sheet1!([A-K])(\d+)(?::([A-K])\d+)?", a1_range)
         assert match is not None, a1_range
         column, row = ord(match.group(1)) - ord("A"), int(match.group(2)) - 1
         for offset, value in enumerate(values[0]):
@@ -108,6 +124,65 @@ class FakeSheetsService:
     def sent(self, method: str) -> list[Request]:
         """The recorded requests of one method."""
         return [request for request in self.requests if request.method == method]
+
+    def number_format(self, row: int, column: str) -> Any:
+        """The number format set on a cell of Sheet1 (1-based row, column letter), or ``None``."""
+        return self.tabs["Sheet1"].formats.get((row - 1, ord(column) - ord("A")), {}).get("numberFormat")
+
+
+@dataclass
+class Tab:
+    """One tab: its id, its rows (row 1 first), whether it is hidden, its grid size and the formats set on it."""
+
+    sheet_id: int
+    rows: list[list[str]]
+    hidden: bool = False
+    row_count: int = 1000
+    formats: dict[tuple[int, int], Any] = field(default_factory=dict)
+
+
+class Spreadsheets:
+    """``spreadsheets()``: the tabs' properties, the batchUpdate, and ``values()``."""
+
+    def __init__(self, service: FakeSheetsService) -> None:
+        self._service = service
+
+    def values(self) -> FakeSheetsService:
+        return self._service
+
+    def get(self, **kwargs: Any) -> _Pending:
+        service = self._service
+
+        def run() -> dict[str, Any]:
+            return {
+                "sheets": [
+                    {"properties": {"sheetId": tab.sheet_id, "title": title, "gridProperties": {"rowCount": tab.row_count}}}
+                    for title, tab in service.tabs.items()
+                ]
+            }
+
+        return service._pending("spreadsheets.get", kwargs, run)
+
+    def batchUpdate(self, **kwargs: Any) -> _Pending:  # noqa: N802 - the Sheets API's name
+        service = self._service
+
+        def run() -> dict[str, Any]:
+            return {"replies": [_apply(service.tabs, request) for request in kwargs["body"]["requests"]]}
+
+        return service._pending("spreadsheets.batchUpdate", kwargs, run)
+
+
+def _apply(tabs: dict[str, Tab], request: dict[str, Any]) -> dict[str, Any]:
+    """Apply one batchUpdate request to ``tabs``."""
+    by_id = {tab.sheet_id: title for title, tab in tabs.items()}
+    if "repeatCell" in request:
+        grid = request["repeatCell"]["range"]
+        tab = tabs[by_id[grid["sheetId"]]]
+        for row in range(grid["startRowIndex"], grid["endRowIndex"]):
+            for column in range(grid["startColumnIndex"], grid["endColumnIndex"]):
+                tab.formats[(row, column)] = request["repeatCell"]["cell"]["userEnteredFormat"]
+        return {}
+    raise AssertionError(f"unexpected request {request}")
 
 
 def _padded(row: list[str]) -> list[str]:
@@ -126,6 +201,16 @@ REPORT_URL = "https://docs.google.com/document/d/abc/edit"
 CHANNEL_LINK = "https://slack.com/app_redirect?channel=C123&team=T0SLACK"
 CHANNEL_FORMULA = f'=HYPERLINK("{CHANNEL_LINK}", "#2026-10-01-database-outage")'
 REPORT_FORMULA = f'=HYPERLINK("{REPORT_URL}", "Database outage")'
+
+
+def sheet_row(a: str, b: str, c: str, d: str, e: str, *, f: str = "", key: str = "") -> list[str]:
+    """One A:K row: the five legacy cells, F (empty, a time or a stray id), the four time cells empty, and K."""
+    return [a, b, c, d, e, f, "", "", "", "", key]
+
+
+def listed_row(status: str = "In Progress", incident_id: str = "id-1") -> list[str]:
+    """The row ``listed_incident`` writes with ``status``: legacy cells, no times, the id in K."""
+    return ["2026-10-01", REPORT_FORMULA, "Notify", status, CHANNEL_FORMULA, "", "", "", "", "", incident_id]
 
 
 def listed_incident(

@@ -26,7 +26,7 @@ unknown is ``None`` and never free, intervals clipped to the window).
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from capabilities.oncall.api import ScheduleReference
 from contracts.languages import MultilingualText
@@ -37,7 +37,7 @@ from contracts.workplace import WorkplaceSystem
 from features.incident.common.vocabulary import IncidentRole, IncidentStatus
 from features.incident.core.adapters.google_calendar import meeting_event_id, meeting_summary
 from features.incident.core.adapters.google_docs import timeline_entry_url, timeline_message_key
-from features.incident.core.adapters.list_rows import list_row
+from features.incident.core.adapters.list_rows import list_row, row_index_for
 from features.incident.core.adapters.slack import slack_channel_name, slack_conversation_label, slack_conversation_link
 from features.incident.core.adapters.timeline_items import entry_key
 from features.incident.core.api import CalendarAvailability, MeetingScheduler
@@ -1061,7 +1061,9 @@ class InMemoryCalendarAvailability(CalendarAvailability):
 class InMemoryIncidentListProjection:
     """Hold the incident list rows in memory, one per incident id, built as the Sheets adapter builds them.
 
-    Both methods upsert on the incident id. A conversation of another chat system
+    Every method upserts on the incident id, finding rows as the adapter does
+    (``row_index_for``: K, then an id in F, then the channel), and on a keyed row
+    writes only its change's cells (D for a status, F to J for times). A conversation of another chat system
     is refused as the adapter refuses it. ``fail_with`` makes every call return
     that error result instead.
     """
@@ -1072,13 +1074,17 @@ class InMemoryIncidentListProjection:
 
     async def append_row(self, incident: Incident) -> OperationResult[None]:
         """Write the incident's full row, in place when it has one, or return the configured failure."""
-        return self._upsert(incident, status_only=False)
+        return self._upsert(incident, cells="row")
 
     async def update_status(self, incident: Incident, status: IncidentStatus) -> OperationResult[None]:
         """Set the status of the incident's row, or write its full row with ``status``, or return the configured failure."""
-        return self._upsert(replace(incident, status=status), status_only=True)
+        return self._upsert(replace(incident, status=status), cells="status")
 
-    def _upsert(self, incident: Incident, *, status_only: bool) -> OperationResult[None]:
+    async def update_times(self, incident: Incident) -> OperationResult[None]:
+        """Set F to J of the incident's keyed row, or write its full row, or return the configured failure."""
+        return self._upsert(incident, cells="times")
+
+    def _upsert(self, incident: Incident, *, cells: Literal["row", "status", "times"]) -> OperationResult[None]:
         if self._fail_with is not None:
             return self._fail_with
         conversation = incident.conversation
@@ -1089,13 +1095,16 @@ class InMemoryIncidentListProjection:
             channel_link=slack_conversation_link(conversation) if conversation is not None else None,
             channel_label=slack_conversation_label(incident) if conversation is not None else None,
         )
-        index = next((i for i, existing in enumerate(self.rows) if existing[5] == incident.id), None)
-        if index is None:
+        channel_id = conversation.vendor_id if conversation is not None else None
+        match = row_index_for(incident.id, channel_id, [[], *(existing[4:] for existing in self.rows)])
+        if match is None:
             self.rows.append(row)
-        elif status_only:
-            self.rows[index][3] = row[3]
+        elif cells == "status" and not match[1]:
+            self.rows[match[0] - 2][3] = row[3]
+        elif cells == "times" and not match[1]:
+            self.rows[match[0] - 2][5:10] = row[5:10]
         else:
-            self.rows[index] = row
+            self.rows[match[0] - 2] = row
         return OperationResult.success(None)
 
 

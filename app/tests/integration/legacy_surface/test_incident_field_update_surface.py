@@ -104,8 +104,13 @@ class FieldSurface:
 
     def list_status(self) -> str:
         """The status cell of the incident's row in the list sheet."""
-        [row] = [row for row in self.projection.rows if row[5] == INCIDENT_ID]
+        [row] = [row for row in self.projection.rows if row[10] == INCIDENT_ID]
         return row[3]
+
+    def list_times(self) -> list[str]:
+        """The incident row's F to J: impact start, detection, impact end, time to recovery, time to detect."""
+        [row] = [row for row in self.projection.rows if row[10] == INCIDENT_ID]
+        return row[5:10]
 
 
 @pytest.fixture
@@ -295,6 +300,15 @@ def test_each_impact_time_field_is_updated_independently(surface: FieldSurface, 
     view = show(surface)
     assert shown(view, label).startswith("<!date^")
     assert [shown(view, other) for other in ("Detection Time", "Severity", "Status")] == ["Unknown", "sev-2", "Open"]
+
+
+def test_updating_the_impact_times_writes_them_and_the_durations_to_the_list_row(surface: FieldSurface) -> None:
+    """The list sheet's F to J follow the record: each time change rewrites the incident's row."""
+    update_field(surface, "start_impact_time", {"date_time_input": instant(2026, 10, 1, 9, 0)})
+    update_field(surface, "detection_time", {"date_time_input": instant(2026, 10, 1, 9, 45)})
+    update_field(surface, "end_impact_time", {"date_time_input": instant(2026, 10, 2, 11, 30)})
+
+    assert surface.list_times() == ["2026-10-01 09:00", "2026-10-01 09:45", "2026-10-02 11:30", "26:30", "0:45"]
 
 
 def test_updating_the_status_moves_the_report_the_list_sheet_and_the_shown_value(surface: FieldSurface) -> None:

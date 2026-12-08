@@ -55,7 +55,7 @@ submission; `entrypoints/slack_show_views.py` builds the views; `service/fields.
   fresh), and the private lines of the flow use it.
 - A field change writes the record first: the status through `change_status`, the severity,
   the three times and the security flag through `IncidentStore.update_fields` (a severity
-  change appends its `severity_changed` timeline entry). Then the notice, in the instance languages and order
+  change appends its `severity_changed` timeline entry). A time change then writes the incident's list row times (F to J, never its status; `IncidentListProjection.update_times`, an upsert that writes the full row only when the row is not yet keyed in K). Then the notice, in the instance languages and order
   since the channel is shared (decisions/languages.md), only when the channel is writable. A refused
   or failed record write, a lost guard and a skipped or failed follower are told to the
   submitter privately; nothing retries.

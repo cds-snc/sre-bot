@@ -96,7 +96,7 @@ async def test_refused_credentials_are_unauthorized_with_the_cause(monkeypatch: 
 
 async def test_unparsable_range_is_not_found(monkeypatch: pytest.MonkeyPatch, call: Call) -> None:
     """A 400 'Unable to parse range' means the Sheet1 tab is gone: NOT_FOUND, RANGE_NOT_FOUND."""
-    error = _http_error(400, content=b'{"error": {"message": "Unable to parse range: Sheet1!E:F"}}')
+    error = _http_error(400, content=b'{"error": {"message": "Unable to parse range: Sheet1!E:K"}}')
     install_sheet(monkeypatch, _FailingSheet(error))
 
     result = await call(GoogleSheetsIncidentListProjection(), listed_incident())

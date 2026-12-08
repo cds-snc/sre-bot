@@ -430,7 +430,7 @@ async def test_a_failing_conversation_leaves_an_open_incident_with_no_surface_an
     assert stored.report is not None
     assert declared.conversation.outcome is StageOutcome.FAILED
     assert declared.list_row.outcome is StageOutcome.DONE
-    assert world.projection.rows[0][5] == declared.incident.id
+    assert world.projection.rows[0][10] == declared.incident.id
 
 
 async def test_without_a_chat_platform_the_incident_is_declared_through_the_api_alone() -> None:

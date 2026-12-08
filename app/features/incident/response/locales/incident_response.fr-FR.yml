@@ -103,6 +103,7 @@ incident_response:
   show.push_failed: "Impossible d'ouvrir la fenêtre de mise à jour. Veuillez réessayer."
   show.channel_skipped: "Le canal de l'incident n'est pas accessible en écriture; la modification a été enregistrée, mais rien n'y a été publié."
   show.channel_failed: "La modification a été enregistrée, mais elle n'a pas pu être publiée dans le canal de l'incident."
+  show.projection_failed: "La modification a été enregistrée, mais elle n'a pas pu être écrite dans la liste des incidents."
   declare.description: "Déclarer un incident : ouvre le formulaire qui crée son canal, son rapport et son appel vidéo."
   declare.examples.default: "`/incident trop d'erreurs 500` - Déclarer un incident nommé « trop d'erreurs 500 »."
   declare.modal.title: "IFS - Lancer un incident"

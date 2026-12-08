@@ -273,6 +273,7 @@ async def _submit(
         changes, shown_value = _changes(field, picked)
         changed = await update_fields(
             incidents,
+            providers.incident_list_projection(),
             providers.incident_conversation(),
             conversation,
             changes,
@@ -283,7 +284,7 @@ async def _submit(
         if not changed.is_success or changed.data is None:
             return _carry(changed)
         incident = changed.data.incident
-        lines = _channel_lines(changed.data.channel, locales)
+        lines = _fields_lines(changed.data.projection, changed.data.channel, locales)
     return OperationResult.success(_Submitted(shown=await _shown(incident), lines=tuple(lines)))
 
 
@@ -375,10 +376,14 @@ def _status_lines(report: StageResult, projection: StageResult, channel: StageRe
     return [t(f"{STATUS_DOMAIN}.{key}", locale, f"{STATUS_DOMAIN}.{key}") for key in keys for locale in locales]
 
 
-def _channel_lines(channel: StageResult, locales: Sequence[str]) -> list[str]:
-    if channel.outcome is StageOutcome.DONE:
-        return []
-    return [_t(f"channel_{channel.outcome.value}", locale) for locale in locales]
+def _fields_lines(projection: StageResult, channel: StageResult, locales: Sequence[str]) -> list[str]:
+    """The field reply's lines for a list write that failed or a channel notice that was skipped or failed."""
+    keys = []
+    if projection.outcome is StageOutcome.FAILED:
+        keys.append("projection_failed")
+    if channel.outcome is not StageOutcome.DONE:
+        keys.append(f"channel_{channel.outcome.value}")
+    return [_t(key, locale) for key in keys for locale in locales]
 
 
 def _refusal(result: OperationResult[Any], locales: Sequence[str]) -> str:
