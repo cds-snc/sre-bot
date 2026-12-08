@@ -41,7 +41,7 @@ DEV_BYPASS_SUBJECT = "dev@local"
 
 
 def _refused() -> OperationResult[ActorReference]:
-    return OperationResult.error(OperationStatus.UNAUTHORIZED, "Invalid token", ErrorCode.UNAUTHENTICATED)
+    return OperationResult.error(OperationStatus.UNAUTHORIZED, "Invalid token", ErrorCode.TOKEN_REFUSED)
 
 
 def _is_backstage_user_ref(subject: str) -> bool:
@@ -59,7 +59,7 @@ class JwtAuthenticator:
         self._token_types: Mapping[str, str | None] = {entry.issuer: entry.token_type for entry in settings.issuers}
 
     async def authenticate(self, bearer_token: str) -> OperationResult[ActorReference]:
-        """Return the actor the token authenticates, or UNAUTHORIZED with UNAUTHENTICATED."""
+        """Return the actor the token authenticates, or UNAUTHORIZED with TOKEN_REFUSED."""
         if dev_bypass_accepts(bearer_token, self._settings, self._environment):
             return OperationResult.success(
                 ActorReference(ActorKind.USER, DEV_BYPASS_ISSUER, DEV_BYPASS_SUBJECT, DEV_BYPASS_SUBJECT)

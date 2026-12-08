@@ -12,13 +12,14 @@ import svcs
 from contracts.coordination import ConditionalWriteStore
 from contracts.languages import LanguagePolicy
 from contracts.records import RecordStore
-from contracts.security import Authenticator
+from contracts.security import Authenticator, Authorizer
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from infrastructure.coordination import InMemoryConditionalWriteStore
 from infrastructure.records.in_memory import InMemoryRecordStore
 from server.configured_systems import StaticConfiguredSystems
 from server.languages.policy import ConfiguredLanguagePolicy
 from tests.fixtures.static_authenticator import StaticAuthenticator
+from tests.fixtures.static_authorizer import StaticAuthorizer
 
 FAKE_SLACK_TENANT = "T-FAKE-SLACK"
 
@@ -27,7 +28,8 @@ def build_fake_service_registry(*, configured_tenants: Mapping[WorkplaceSystem, 
     """Return a registry with an in-memory fake registered under each core contract.
 
     The configured systems are Slack only (FAKE_SLACK_TENANT) unless configured_tenants is given.
-    The authenticator resolves FAKE_USER_TOKEN to FAKE_USER_ACTOR and refuses any other token.
+    The authenticator resolves FAKE_USER_TOKEN to FAKE_USER_ACTOR and refuses any other token;
+    the authorizer grants nothing.
     """
     registry = svcs.Registry()
     registry.register_value(RecordStore, InMemoryRecordStore())
@@ -41,4 +43,5 @@ def build_fake_service_registry(*, configured_tenants: Mapping[WorkplaceSystem, 
     )
     registry.register_value(LanguagePolicy, ConfiguredLanguagePolicy(shared=("en-US", "fr-FR"), supported=("en-US", "fr-FR")))
     registry.register_value(Authenticator, StaticAuthenticator())
+    registry.register_value(Authorizer, StaticAuthorizer())
     return registry

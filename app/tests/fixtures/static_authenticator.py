@@ -15,7 +15,7 @@ FAKE_USER_ACTOR = ActorReference(
 
 
 class StaticAuthenticator:
-    """Resolves each known token to its actor and refuses every other token as UNAUTHENTICATED."""
+    """Resolves each known token to its actor and refuses every other token as TOKEN_REFUSED."""
 
     def __init__(self, actors: Mapping[str, ActorReference] | None = None) -> None:
         self._actors = dict(actors) if actors is not None else {FAKE_USER_TOKEN: FAKE_USER_ACTOR}
@@ -23,5 +23,5 @@ class StaticAuthenticator:
     async def authenticate(self, bearer_token: str) -> OperationResult[ActorReference]:
         actor = self._actors.get(bearer_token)
         if actor is None:
-            return OperationResult.error(OperationStatus.UNAUTHORIZED, "Invalid token", ErrorCode.UNAUTHENTICATED)
+            return OperationResult.error(OperationStatus.UNAUTHORIZED, "Invalid token", ErrorCode.TOKEN_REFUSED)
         return OperationResult.success(actor)

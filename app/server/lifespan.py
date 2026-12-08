@@ -58,6 +58,8 @@ from server.plugins.manager import (
     register_feature_integrations,
     resolve_plugin_requirements,
 )
+from server.plugins.permissions import collect_permissions
+from server.security.permissions import initialize_authorization
 from server.services import SvcsServiceScopeOpener, initialize_core_services
 from server.slack.tenant_guard import install_slack_tenant_guard
 
@@ -287,6 +289,9 @@ async def _serve(app: FastAPI, registry: svcs.Registry, configuration: HostConfi
     # An enabled plugin whose required vendor or capability is not configured stops startup here.
     systems = read_configured_systems()
     resolve_plugin_requirements(pm, logger.bind(phase="plugin_requirements"), systems)
+    # The permissions enabled plugins declare; a malformed or conflicting declaration stops startup here.
+    permissions_logger = logger.bind(phase="permissions")
+    initialize_authorization(collect_permissions(pm, permissions_logger), registry, permissions_logger)
 
     # Content kinds are known once the enabled plugins are loaded; an invalid file stops startup here.
     load_provisioned_content(pm, registry, logger.bind(phase="content_loading"), get_content_settings(), CONFIG_DIR.parent)

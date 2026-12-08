@@ -8,6 +8,7 @@ from api.router import api_router
 from infrastructure.security import setup_rate_limiter
 from server.configuration import load_host_configuration
 from server.lifespan import build_lifespan
+from server.problems import install_problem_handler
 from server.request_id import RequestIdMiddleware
 
 sns_message_validator = SNSMessageValidator()
@@ -39,6 +40,7 @@ def _build_app() -> FastAPI:
 
     app = FastAPI(lifespan=build_lifespan(configuration))
     setup_rate_limiter(app)
+    install_problem_handler(app)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=security_settings.cors_allowed_origins,

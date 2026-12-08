@@ -21,7 +21,7 @@ class Authenticator(Protocol):
         Success carries the actor reference. A token that is malformed, signed by
         an untrusted issuer or key, for another audience, expired, of another type
         than its issuer issues, or naming no subject of a known kind is UNAUTHORIZED
-        with error code UNAUTHENTICATED; the result never says which check failed,
+        with error code TOKEN_REFUSED; the result never says which check failed,
         and the token is never logged. Token scopes are not checked: permissions
         are decided separately.
         """

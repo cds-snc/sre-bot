@@ -32,7 +32,7 @@ Coordinator only. Do not write production code against this task; pick up a slic
 Webhooks is a capability at app/capabilities/webhooks/ (decisions/webhooks.md, rewritten 2026-11-25 by TASK-37.1 from the TASK-168 design session; decisions/plugin-architecture.md). It reaches records, coordination, the queue and the Slack reply surface only through contracts resolved from the service registry, and imports no infrastructure/ or server/ module, so no slice adds an import-linter ignore entry. There is no in-process event bus: features react through the capability's extension point.
 
 Target end state (decisions/webhooks.md):
-- Two planes. The data plane ingests and processes deliveries and has no admin operations. The control plane is a WebhookAdmin service, the only writer of instances, behind /api/v1/webhooks with the webhooks:admin permission and audit; /sre webhooks is one Slack binding over it.
+- Two planes. The data plane ingests and processes deliveries and has no admin operations. The control plane is a WebhookAdmin service, the only writer of instances, behind /api/v1/webhooks with the webhooks.admin permission and audit; /sre webhooks is one Slack binding over it.
 - Three layers, with no guessing: the protocol (code: aws_sns, legacy_slack_json, later standard_webhooks, the native protocol and github) verifies and decodes; sender kinds (provisioned content: match, extract, template, optional handler or suppress) map a decoded payload to an event; the instance (managed content, still the webhooks table behind a WebhookStore port) declares its protocol, an ordered list of sender kinds and its destinations.
 - A neutral event model: InboundEvent with CloudEvents attribute names; event types alert, notification and slack.passthrough, plus feature-registered types; the type comes from the matched kind, never the payload.
 - An async route with a durable inbox: verify, decode, persist (the conditional insert is the delivery-id dedupe), process inline within a deadline, answer 200 once persisted (503 only when the inbox store is down); a lease-guarded sweeper retries and dead-letters; replay through the control plane.
@@ -60,7 +60,7 @@ External contract: webhook URLs never change. Behaviour is held by the TASK-36.2
 - [ ] #3 app/modules/webhooks/ and app/modules/sre/webhook_helper.py are deleted and the webhook CRUD and admin views in app/modules/slack/ are deleted or relocated into the capability; webhook_helper is absent from the legacy registration list in server/lifespan.py; modules/slack/webhooks.py leaves the packages/aws_platform seam baseline
 - [ ] #4 Deprecated-import and import-linter baselines shrank or held (never grew)
 - [ ] #5 Every delivery is verified and decoded by its instance's declared protocol, persisted to the inbox with delivery-id dedupe before it is acknowledged, and mapped by the instance's declared sender kinds into an InboundEvent dispatched to registered consumers; no payload guessing and no filesystem-walk handler registration remain (grep + review)
-- [ ] #6 Instances are written only through WebhookAdmin behind /api/v1/webhooks with the webhooks:admin permission and audit; /sre webhooks is a binding over it (review)
+- [ ] #6 Instances are written only through WebhookAdmin behind /api/v1/webhooks with the webhooks.admin permission and audit; /sre webhooks is a binding over it (review)
 - [ ] #7 Every developer- or user-visible slice shipped its change notice (review)
 <!-- AC:END -->
 

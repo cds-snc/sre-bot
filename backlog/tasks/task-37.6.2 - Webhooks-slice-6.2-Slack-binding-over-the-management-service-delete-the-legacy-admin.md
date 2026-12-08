@@ -32,7 +32,7 @@ ordinal: 548000
 The Slack binding over the management service, and the deletion of the legacy admin (TASK-168 research packet section 5, row 37.6b, and Q10). A single PR from main.
 
 Scope:
-- /sre webhooks re-implemented over WebhookAdmin in the capability's entrypoints/slack.py, registered through the Slack handler contract; it requires webhooks:admin.
+- /sre webhooks re-implemented over WebhookAdmin in the capability's entrypoints/slack.py, registered through the Slack handler contract; it requires webhooks.admin.
 - Delete app/modules/slack/webhooks.py, webhooks_create.py, webhooks_list.py and app/modules/sre/webhook_helper.py; webhook_helper leaves the legacy registration list in server/lifespan.py; modules/slack/webhooks.py leaves the packages/aws_platform seam baseline, which unblocks TASK-88.
 - The webhook URL shown to users is built from HostInfo.public_base_url ([server] public_base_url), not the host hard-coded in webhooks_create.py and webhooks_list.py (TASK-37 note of 2026-10-28).
 - TASK-40 no longer rebuilds the webhook CRUD and admin views (OQ9).
@@ -48,7 +48,7 @@ Change notice: developer notice: management is in the API and Slack is one inter
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 /sre webhooks is served by the capability's Slack binding over WebhookAdmin and requires webhooks:admin (test)
+- [ ] #1 /sre webhooks is served by the capability's Slack binding over WebhookAdmin and requires webhooks.admin (test)
 - [ ] #2 The TASK-36.1.4 admin pins pass, updated only where a named change applies (permission, owner field, reveal), each with its reason (test)
 - [ ] #3 app/modules/slack/webhooks.py, webhooks_create.py, webhooks_list.py and app/modules/sre/webhook_helper.py are deleted; webhook_helper is absent from the legacy registration list in server/lifespan.py; modules/slack/webhooks.py leaves the packages/aws_platform seam baseline (grep)
 - [ ] #4 The webhook URL shown to users is built from HostInfo.public_base_url, with no host written in code (test)

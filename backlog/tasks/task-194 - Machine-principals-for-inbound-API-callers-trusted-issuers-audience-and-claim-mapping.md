@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-12-07T21:17:00Z'
+updated_date: '2026-12-08T16:14:00Z'
 labels:
   - security
   - webhooks
@@ -56,4 +56,6 @@ Change notice: developer notice: GitHub Actions and Azure (Sentinel, Logic Apps)
 2026-12-07 (TASK-37.6.1 plan v2, human-approved): waits TASK-131.1 (row 22.6c): machine principals are granted permissions through the role map's machine-principal references; the actor reference is TASK-116.1's.
 
 2026-12-07 (TASK-116.1 plan, human-approved): AC #3 and #4 resolve machine principals through the Authenticator contract (contracts/security, TASK-116.1), not get_current_user. ActorKind comes from the token's claims (RFC 9068 2.2: the typ header and the subject), never from the issuer alone; until this task the Backstage path refuses any subject that is not a user: entity ref.
+
+2026-12-08 (TASK-131.1): roles already list machine_principals (issuer, subject, label) in [authorization]; HostAuthorizer grants a machine actor only through a role that lists it, never through the authenticated level. This task maps workload tokens to ActorKind.MACHINE actors.
 <!-- SECTION:NOTES:END -->

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-24 15:02
-updated_date: '2026-11-27T16:47:00Z'
+updated_date: '2026-12-08T16:14:00Z'
 labels:
   - security
   - phase-4
@@ -61,6 +61,12 @@ Change notice: developer notice: per-webhook limits, 429 with Retry-After, and h
 - [ ] #1 Tests pass
 - [ ] #2 PR references decisions/security.md (Webhooks and Rate limiting clauses), TASK-3, and TASK-47
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-08 (TASK-28.5): the problem map answers a TRANSIENT_ERROR 503 (with Retry-After); this task's own rate limit answer (429) is its own error-code row in contracts/http/problem.py, not the upstream RATE_LIMITED, which stays 503.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

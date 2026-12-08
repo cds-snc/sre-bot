@@ -4,7 +4,7 @@ Keys are generated at runtime and a stub key-set client answers the issuer's
 public key, so issuer, audience, pinned algorithms, expiry and the token type
 are checked by the real code with no network call. Security settings are built
 with explicit values and no file or environment read. Every refusal must be
-UNAUTHORIZED with UNAUTHENTICATED, and no log line may carry the token.
+UNAUTHORIZED with TOKEN_REFUSED, and no log line may carry the token.
 """
 
 import secrets
@@ -41,7 +41,7 @@ def _authenticator(*, environment: str = "local", **settings_overrides: Any) -> 
 
 def _assert_refused(result: OperationResult[ActorReference]) -> None:
     assert result.status is OperationStatus.UNAUTHORIZED
-    assert result.error_code == ErrorCode.UNAUTHENTICATED
+    assert result.error_code == ErrorCode.TOKEN_REFUSED
     assert result.data is None
 
 

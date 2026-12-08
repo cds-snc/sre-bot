@@ -522,3 +522,12 @@ source_modules = [
     "capabilities.webhooks.store",
 ]
 forbidden_modules = ["slack_sdk", "slack_bolt"]
+
+[[tool.importlinter.contracts]]
+id = "no-group-membership-outside-the-host"
+name = "(q) Packages, features and capabilities never import the group membership contract"
+# decisions/authorization.md Checks: a feature checks a permission through the Authorizer and never
+# reads group membership itself; only the host authorizer asks the membership contract.
+type = "forbidden"
+source_modules = ["packages", "features", "capabilities"]
+forbidden_modules = ["contracts.security.membership"]

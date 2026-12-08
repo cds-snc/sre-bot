@@ -91,7 +91,7 @@ Supersedes plan v1. Each item gives the ADR position, prior decisions, upcoming 
 | 22.6d | TASK-191.1 (new, split from the 171 wait) + TASK-122 | record shape in observability.md: actor, action, target (kind, id, revision), outcome, occurred-at, request_id, surface, source address, optional reason. `capabilities/audit` rebuilt as a frozen event with a fake (it has no production consumer today, so this is a rebuild, not a move) | dark | 22.6a, 22.6b |
 | 22.6e | TASK-37.6.1.1 (new) | `WebhookAdmin`, store writes, the legacy reader prep (R6), audit wiring, the capability layers import contract | dark; legacy readers unchanged while no record holds `state` | 22.6c, 22.6d |
 | 22.6f | TASK-37.6.1.2 (new) | `/api/v1/webhooks` routes via `register_routes`, OpenAPI, developer notice | prod; 403 for everyone | 22.6e |
-| 22.6g | TASK-131.2 (new) | Directory `members.hasMember` adapter, decision lifetime and privileged re-check, IdP-outage rule, the production role for `webhooks:admin` | prod; lights the API | 22.6c |
+| 22.6g | TASK-131.2 (new) | Directory `members.hasMember` adapter, decision lifetime and privileged re-check, IdP-outage rule, the production role for `webhooks.admin` | prod; lights the API | 22.6c |
 | 22.8b | TASK-37.6.1.3 (new) | create, and destination changes (R2) | prod | 22.8 (TASK-37.4.3) |
 
 - TASK-116.2 (the move) and TASK-191.2 (the emitter catalogue, behind 171) stay off the critical path.
@@ -107,7 +107,7 @@ Supersedes plan v1. Each item gives the ADR position, prior decisions, upcoming 
 - Until TASK-83 resolves people, the audit actor is the typed actor reference (issuer and subject).
 - Role membership is checked with the IdP-asserted email (`hasMember` accepts an email).
 - Recorded as tolerated lines in people-and-accounts.md and authorization.md, ending at TASK-83.
-- Without this, `webhooks:admin` can never be granted, since authorization.md gives an unlinked caller only `everyone`.
+- Without this, `webhooks.admin` can never be granted, since authorization.md gives an unlinked caller only `everyone`.
 
 **(human) R1-D2 Lane B takes the host rows.** Recorded in doc-11's open decisions for Lane A.
 
@@ -290,7 +290,7 @@ Sources: [AIP-154](https://google.aip.dev/154), [RFC 9110](https://httpwg.org/sp
 ### Change notices
 - 22.6a: developer FYI (X-Request-ID).
 - 22.6f: developer notice, no action (packet §7.4).
-- 22.6g: follow-up naming who holds `webhooks:admin`.
+- 22.6g: follow-up naming who holds `webhooks.admin`.
 - 22.8b: developer notice (create).
 <!-- SECTION:PLAN:END -->
 
