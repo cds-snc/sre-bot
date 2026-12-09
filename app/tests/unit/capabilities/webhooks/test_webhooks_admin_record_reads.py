@@ -17,7 +17,7 @@ from capabilities.webhooks.domain.kinds import PROTOCOLS, InstanceState
 from capabilities.webhooks.entrypoints.http import build_protocols
 from capabilities.webhooks.settings import get_webhooks_settings
 from contracts.operations.codes import ErrorCode
-from tests.unit.capabilities.webhooks.admin_fakes import CALLER, admin, stored_instance
+from tests.unit.capabilities.webhooks.admin_fakes import CALLER, admin, named, stored_instance
 
 pytestmark = pytest.mark.unit
 
@@ -45,7 +45,7 @@ async def test_an_unknown_value_is_listed_as_unreadable_and_every_write_is_refus
 
     page = await made.service.list_instances()
     writes = [
-        await made.service.update(CALLER, "ref-1", _RENAME, if_match=3),
+        await made.service.update(CALLER, "ref-1", _RENAME, if_match=named(3)),
         await made.service.disable(CALLER, "ref-1"),
         await made.service.enable(CALLER, "ref-1"),
     ]
@@ -104,7 +104,7 @@ async def test_an_absent_revision_reads_as_zero_and_its_first_write_stores_one()
     made = admin(stored_instance(revision=None))
 
     got = await made.service.get("ref-1")
-    written = await made.service.update(CALLER, "ref-1", _RENAME, if_match=0)
+    written = await made.service.update(CALLER, "ref-1", _RENAME, if_match=named(0))
 
     assert got.data is not None and got.data.revision == 0
     assert written.is_success

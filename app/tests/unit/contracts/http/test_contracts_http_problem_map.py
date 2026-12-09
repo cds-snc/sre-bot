@@ -44,7 +44,12 @@ def test_permanent_error_without_a_row_is_400() -> None:
 
 @pytest.mark.parametrize(
     ("code", "status"),
-    [(ErrorCode.PRECONDITION_FAILED, 412), (ErrorCode.PRECONDITION_REQUIRED, 428)],
+    [
+        (ErrorCode.PRECONDITION_FAILED, 412),
+        (ErrorCode.PRECONDITION_REQUIRED, 428),
+        (ErrorCode.INVALID_STATE, 409),
+        (ErrorCode.WRITE_CONFLICT, 409),
+    ],
 )
 def test_permanent_error_codes_with_a_row_take_its_status(code: ErrorCode, status: int) -> None:
     problem = problem_for(_result(OperationStatus.PERMANENT_ERROR, code), request_id=REQUEST_ID)

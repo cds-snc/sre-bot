@@ -1,7 +1,9 @@
 """Unit tests for replaying a dead or render_failed inbox item.
 
 Inbox items are seeded into ``InMemoryRecordStore``; the item id is taken from the delivery list, as a
-caller would. Assertions read the stored item after the replay and the audit events recorded.
+caller would. A store subclass interleaves another writer's change ahead of the guarded replace, so the
+replay reads the item again, up to its bound. Assertions read the stored item after the replay and the
+audit events recorded.
 """
 
 from typing import Any
@@ -13,7 +15,17 @@ from capabilities.webhooks.domain.inbox import ItemState, item_key
 from capabilities.webhooks.settings import get_webhooks_settings
 from contracts.operations import OperationStatus
 from contracts.operations.codes import ErrorCode
-from tests.unit.capabilities.webhooks.admin_fakes import CALLER, INBOX, NOW, Admin, admin, stored_instance, stored_item
+from contracts.records import SetAttribute
+from tests.unit.capabilities.webhooks.admin_fakes import (
+    CALLER,
+    INBOX,
+    NOW,
+    Admin,
+    Interleaved,
+    admin,
+    stored_instance,
+    stored_item,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -76,3 +88,39 @@ async def test_an_undecodable_or_unknown_item_id_is_not_found(item_id: str) -> N
     result = await made.service.replay(CALLER, "ref-1", item_id)
 
     assert result.status is OperationStatus.NOT_FOUND
+
+
+async def test_a_replay_that_loses_its_guard_reads_the_item_again_and_replays_it() -> None:
+    """Another writer touches the item's owner between the read and the replace; the second read replays it."""
+    records = Interleaved([SetAttribute("owner", "sweeper-1")])
+    made = admin(stored_instance(), inbox=[stored_item("m-1")], records=records)
+
+    result = await made.service.replay(CALLER, "ref-1", await _id(made))
+
+    assert result.is_success and result.data is not None and result.data.state is ItemState.RETRY
+    assert (records.guarded_updates, _stored(made, "ref-1", "m-1")["state"]) == (2, "retry")
+    assert [event.outcome for event in made.audit.events] == [AuditOutcome.APPLIED]
+
+
+async def test_a_replay_whose_item_was_finished_meanwhile_is_refused_as_invalid_state() -> None:
+    records = Interleaved([SetAttribute("state", "done")])
+    made = admin(stored_instance(), inbox=[stored_item("m-1")], records=records)
+
+    result = await made.service.replay(CALLER, "ref-1", await _id(made))
+
+    assert result.error_code == ErrorCode.INVALID_STATE
+    assert _stored(made, "ref-1", "m-1")["state"] == "done"
+
+
+async def test_a_replay_is_a_write_conflict_past_its_attempts() -> None:
+    attempts = get_webhooks_settings().admin_write_attempts
+    records = Interleaved(lambda n: [SetAttribute("owner", f"sweeper-{n}")], times=attempts)
+    made = admin(stored_instance(), inbox=[stored_item("m-1")], records=records)
+
+    result = await made.service.replay(CALLER, "ref-1", await _id(made))
+
+    assert (result.status, result.error_code) == (OperationStatus.PERMANENT_ERROR, ErrorCode.WRITE_CONFLICT)
+    assert (records.guarded_updates, _stored(made, "ref-1", "m-1")["state"]) == (attempts, "dead")
+    assert [(event.outcome, event.error_code) for event in made.audit.events] == [
+        (AuditOutcome.REFUSED, ErrorCode.WRITE_CONFLICT)
+    ]
