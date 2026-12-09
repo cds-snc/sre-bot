@@ -7,7 +7,7 @@ authorization_decision event, whose fields must never carry the actor's email.
 """
 
 from collections.abc import MutableMapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -124,11 +124,21 @@ async def test_without_a_membership_reader_no_group_grants_a_role() -> None:
     assert result.error_code == ErrorCode.PERMISSION_DENIED
 
 
-async def test_an_unreadable_membership_is_unavailable_not_granted() -> None:
-    result, event = await _decide(PERSON, "webhooks.admin", InMemoryGroupMembership(unreadable=True))
+async def test_an_unreadable_membership_is_unavailable_not_granted_and_alerts_per_role() -> None:
+    with capture_logs() as events:
+        result = await _authorizer(InMemoryGroupMembership(unreadable=True)).require(PERSON, "webhooks.admin")
 
     assert result.status is OperationStatus.TRANSIENT_ERROR
-    assert (event["outcome"], event["reason"], event["log_level"]) == ("unavailable", "membership_unavailable", "warning")
+    alerts, (decision,) = events[:-1], events[-1:]
+    assert [(alert["event"], alert["log_level"], alert["role"]) for alert in alerts] == [
+        ("authorization_membership_unavailable", "error", "other"),
+        ("authorization_membership_unavailable", "error", "operators"),
+    ]
+    assert (decision["outcome"], decision["reason"], decision["log_level"]) == (
+        "unavailable",
+        "membership_unavailable",
+        "warning",
+    )
 
 
 async def test_a_decision_records_its_time_source_and_expiry_and_never_the_email() -> None:
@@ -147,7 +157,7 @@ async def test_a_decision_records_its_time_source_and_expiry_and_never_the_email
         "actor_subject": PERSON.subject,
         "decided_at": DECIDED_AT.isoformat(),
         "source": "checked",
-        "expires_at": DECIDED_AT.isoformat(),
+        "expires_at": (DECIDED_AT + timedelta(seconds=60)).isoformat(),
     }
     assert "person@example.invalid" not in repr(event)
 

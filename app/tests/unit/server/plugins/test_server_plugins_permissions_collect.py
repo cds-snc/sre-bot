@@ -23,7 +23,7 @@ from contracts.security import Authorizer, Permission, PermissionLevel
 from server.plugins.permissions import PermissionDeclarationError, collect_permissions
 from server.security.authorizer import HostAuthorizer
 from server.security.permissions import initialize_authorization, warn_on_undeclared_role_permissions
-from server.security.settings import RoleEntry
+from server.security.settings import AuthorizationSettings, RoleEntry
 
 pytestmark = pytest.mark.unit
 
@@ -143,14 +143,10 @@ def test_a_role_naming_an_undeclared_id_is_warned_about_once() -> None:
 
 
 async def test_initialization_registers_the_host_authorizer(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("server.security.permissions.get_authorization_settings", lambda: _NoRoles())
+    monkeypatch.setattr("server.security.permissions.get_authorization_settings", lambda: AuthorizationSettings(roles={}))
     registry = svcs.Registry()
 
     initialize_authorization({ADMIN.id: ADMIN}, registry, structlog.get_logger())
 
     async with svcs.Container(registry) as container:
         assert isinstance(await container.aget(Authorizer), HostAuthorizer)
-
-
-class _NoRoles:
-    roles: dict[str, RoleEntry] = {}

@@ -56,3 +56,33 @@ def test_the_base_file_configures_no_role() -> None:
 
     assert AuthorizationSettings().roles == {}
     assert RoleEntry.model_fields["groups"].default == ()
+
+
+def test_the_decision_lifetimes_default_to_the_adr_values() -> None:
+    install_configuration_files(load_configuration_files("ci"))
+
+    settings = AuthorizationSettings()
+
+    assert (
+        settings.decision_lifetime_seconds,
+        settings.denied_lifetime_seconds,
+        settings.outage_grace_seconds,
+        settings.verdict_cache_max_entries,
+    ) == (900, 60, 900, 10000)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("decision_lifetime_seconds", 299),
+        ("decision_lifetime_seconds", 3601),
+        ("denied_lifetime_seconds", 0),
+        ("denied_lifetime_seconds", 301),
+        ("outage_grace_seconds", -1),
+        ("outage_grace_seconds", 901),
+        ("verdict_cache_max_entries", 0),
+    ],
+)
+def test_a_lifetime_outside_its_bounds_is_refused(key: str, value: int) -> None:
+    with pytest.raises(ConfigurationError, match=key):
+        AuthorizationSettings(**{key: value})

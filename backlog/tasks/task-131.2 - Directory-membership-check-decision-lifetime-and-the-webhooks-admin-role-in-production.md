@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T16:36:00Z'
-updated_date: '2026-12-08T21:54:00Z'
+updated_date: '2026-12-09T20:11:00Z'
 labels:
   - security
   - authorization
@@ -50,4 +50,6 @@ Production: prod. Revert: one revert closes the API again. Change notice: follow
 2026-12-08 (TASK-131.1 built, human-approved Q2): GroupMembership in contracts/security/membership.py is the port this task's Directory adapter implements (InMemoryGroupMembership in tests/fixtures shares its behaviour tests); GroupReference.tenant is opaque there and its meaning (the Google customer id) is decided here. Permission.action (read or write, default write) and Permission.privileged (default False) are declared now: the outage grace applies to read only, privileged always re-checks. The production authorizer is built with membership=None, tagged TODO(TASK-131.2) in server/security/permissions.py. The permission is spelled webhooks.admin and the role table is [authorization.roles.<name>].
 
 2026-12-08 (TASK-37.6.1.1 plan v1, human-approved, Q2): lighting the API makes the first WebhookAdmin state write. After it, TASK-37.6.1.4 (row 22.6e.1) can no longer be reverted alone: its revert target reads only active (incident-management.md Migration rule 1), so the rollback is fix forward, or re-enabling through the API before the revert. State it in this PR's blast radius.
+
+2026-12-09 (plan v2, human-approved, Q1-Q7 and Q4b as recommended): coordinator of TASK-131.2.1 (row 22.6g.1, dark) and TASK-131.2.2 (row 22.6g.2, production role); the upgrade job rerun is row 22.6g.0 (TASK-37.4.1.2, created at its pickup). Approved: tenant is the tenant's primary domain; group_id the unique group id; verdict cache per task in memory, bounded, settings in seconds; a no lives denied_lifetime_seconds (60, Kubernetes precedent 30 s); a role grant also needs the identity active; source grace; the authorization_decision event is the audit entry and one ERROR event the alert; the job's off stays its own PR. Closes when both subtasks are Done.
 <!-- SECTION:NOTES:END -->
