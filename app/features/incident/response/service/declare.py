@@ -20,8 +20,14 @@ each group only when its id is configured), the on-call notice when nobody on ca
 could be invited, and the next steps; last, the list row, written whatever failed
 before it. Each message posted to a conversation is rendered in that conversation's
 languages, read from the chat surface's language policy.
+
+``incident_declared`` logs each step's duration in seconds (``<step>_duration_s``,
+decisions/observability.md) and ``announced_after_s``, the time from the run's start
+to the announcement's post when this run posted it; a refused record write logs
+``record_duration_s``.
 """
 
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -220,9 +226,16 @@ async def _run(
         severity=request.severity,
         source_alert=request.source_alert,
     )
+    clock = _Clock()
     written = await ports.incidents.create(new)
+    clock.lap("record")
     if not written.is_success or written.data is None:
-        logger.warning("incident_declare_record_failed", incident_id=incident_id, status=written.status.value)
+        logger.warning(
+            "incident_declare_record_failed",
+            incident_id=incident_id,
+            status=written.status.value,
+            record_duration_s=clock.seconds("record"),
+        )
         return OperationResult.error(
             status=written.status,
             message=written.message or "The incident could not be recorded",
@@ -231,14 +244,21 @@ async def _run(
         )
     incident = written.data
     created = incident == new
-    step = _Steps(incident, request, ports, policy, texts)
+    step = _Steps(incident, request, ports, policy, texts, clock)
 
     conversation = await step.conversation()
+    clock.lap("conversation")
     people, on_call = await step.on_call()
+    clock.lap("on_call")
     report = await step.report(people)
+    clock.lap("report")
     video_call = await step.video_call()
+    clock.lap("video_call")
     messages, invites = await step.in_conversation(people, on_call)
+    clock.lap("messages")
     list_row = stage_result(await ports.projection.append_row(step.incident))
+    clock.lap("list_row")
+    announced = {} if step.announced_after_s is None else {"announced_after_s": step.announced_after_s}
 
     logger.info(
         "incident_declared",
@@ -251,6 +271,8 @@ async def _run(
         messages=messages.outcome.value,
         invites=invites.outcome.value,
         list_row=list_row.outcome.value,
+        **clock.fields(),
+        **announced,
     )
     return OperationResult.success(
         Declared(
@@ -267,13 +289,58 @@ async def _run(
     )
 
 
+class _Clock:
+    """One run's step durations, in seconds with millisecond precision.
+
+    ``lap`` closes the step that ran since the previous lap; a step timed inside it with
+    ``took`` counts on its own and not in the lap. A step that did not run logs 0.0.
+    """
+
+    _STEPS = ("record", "conversation", "on_call", "report", "video_call", "messages", "invites", "list_row")
+
+    def __init__(self) -> None:
+        self._start = time.perf_counter()
+        self._mark = self._start
+        self._inner = 0.0
+        self._seconds: dict[str, float] = {}
+
+    def lap(self, step: str) -> None:
+        now = time.perf_counter()
+        self._seconds[step] = now - self._mark - self._inner
+        self._mark = now
+        self._inner = 0.0
+
+    def took(self, step: str, started: float) -> None:
+        elapsed = time.perf_counter() - started
+        self._seconds[step] = elapsed
+        self._inner += elapsed
+
+    def since_start(self) -> float:
+        return _rounded(time.perf_counter() - self._start)
+
+    def seconds(self, step: str) -> float:
+        return _rounded(self._seconds.get(step, 0.0))
+
+    def fields(self) -> dict[str, float]:
+        """Every step's ``<step>_duration_s``, for the declared event."""
+        return {f"{step}_duration_s": self.seconds(step) for step in self._STEPS}
+
+
 class _Steps:
     """One declare run's steps over the incident as last written."""
 
     def __init__(
-        self, incident: Incident, request: DeclareRequest, ports: DeclarePorts, policy: DeclarePolicy, texts: DeclareTexts
+        self,
+        incident: Incident,
+        request: DeclareRequest,
+        ports: DeclarePorts,
+        policy: DeclarePolicy,
+        texts: DeclareTexts,
+        clock: _Clock,
     ) -> None:
         self.incident = incident
+        self.announced_after_s: float | None = None
+        self._clock = clock
         self._request = request
         self._ports = ports
         self._policy = policy
@@ -394,8 +461,13 @@ class _Steps:
                 system=conversation.system, tenant=conversation.tenant, vendor_id=self._policy.announcement_channel_id
             )
             announcement = texts.announcement(incident, conversation, _languages(chat, channel))
-            results.append(await self._once("announcement", lambda: talk.post(channel, announcement)))
+            announced = await self._once("announcement", lambda: talk.post(channel, announcement))
+            if announced.outcome is StageOutcome.DONE:
+                self.announced_after_s = self._clock.since_start()
+            results.append(announced)
+        started = time.perf_counter()
         invites = await self._invite(talk, conversation, people)
+        self._clock.took("invites", started)
         if on_call.outcome is not StageOutcome.DONE:
             notice = texts.on_call_unavailable(incident, here)
             results.append(await self._once("on_call_unavailable", lambda: talk.post(conversation, notice)))
@@ -500,6 +572,10 @@ def _on_call_accounts(people: Sequence[OnCallPerson], conversation: Conversation
 
 def _unique(account_ids: Sequence[str]) -> list[str]:
     return list(dict.fromkeys(account_id for account_id in account_ids if account_id))
+
+
+def _rounded(seconds: float) -> float:
+    return round(max(seconds, 0.0), 3)
 
 
 def _first_failure(results: Sequence[StageResult]) -> StageResult:
