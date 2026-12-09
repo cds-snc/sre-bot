@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-08T21:53:00Z'
-updated_date: '2026-12-08T22:15:00Z'
+updated_date: '2026-12-09T00:12:00Z'
 labels:
   - migration
   - webhooks
@@ -90,6 +90,9 @@ Evidence:
 - pytest tests --ignore=tests/smoke: 9609 passed.
 
 Size: ~120 production LOC in 7 files plus the ADR. No human check is open: a successful deploy closes it.
+
+Review (Copilot, #1950, three threads), 2026-12-09: (1) the /sre toggle announcement read the enabled value before the toggle, which reads again, so a change between the two reads was misreported; the announcement now names the state the toggle returned, and the earlier read is gone (test: the read sees enabled, the toggle reports enabled, the message says enabled; failed first). (2) The instance upgrade docstring now names the readers' fallback: state when the record holds it, otherwise active. (3) TASK-37.6.1.1's scope bullet now names the translated write (state when present, otherwise active) and points at this task.
+Gates 2026-12-09 (cd app, under flock, sequential): ruff clean; tests/modules/slack/test_webhooks_list.py and tests/unit/capabilities/webhooks 638 passed; make check-import-contracts (17 kept), check-settings-key-ownership, check-package-shape, check-test-seams, check-task-references OK; mypy . --exclude .venv: Found 30 errors in 9 files, all untouched (the recorded baseline); pytest tests --ignore=tests/smoke: 9610 passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

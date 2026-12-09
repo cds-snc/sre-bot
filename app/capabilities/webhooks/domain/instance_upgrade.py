@@ -2,9 +2,10 @@
 
 The pure half of the legacy data upgrade (decisions/incident-management.md Migration,
 decisions/webhooks.md section 10). It writes the record's shape only: a reference, the tier, the
-destination and a version marker, and adds 1 to the revision. It never writes ``state``, so the legacy ``active`` flag keeps
-deciding; no owner, which would be guessed; and no protocol, kinds or topics, which are learned
-from traffic, so an upgraded record stays on the legacy path. A value it cannot map is reported,
+destination and a version marker, and adds 1 to the revision. It never writes ``state``, so readers
+keep their fallback: ``state`` when the record holds it, otherwise the legacy ``active`` flag. It
+writes no owner, which would be guessed, and no protocol, kinds or topics, which are learned from
+traffic, so an upgraded record stays on the legacy path. A value it cannot map is reported,
 never guessed. TODO(TASK-37.6.2): delete with the upgrade job.
 """
 

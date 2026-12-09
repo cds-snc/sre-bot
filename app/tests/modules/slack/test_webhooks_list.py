@@ -527,6 +527,7 @@ def test_toggle_webhook(
     }
     all_hooks = ["hook1", "hook2"]
     list_all_webhooks_mock.return_value = all_hooks
+    toggle_webhook_mock.return_value = False
     webhooks_list.toggle_webhook(ack, body, client)
     ack.assert_called()
     toggle_webhook_mock.assert_called_with("id")
@@ -579,6 +580,7 @@ def test_toggle_webhook_with_channel(
     }
     all_hooks = ["hook1", "hook2"]
     lookup_webhooks_mock.return_value = all_hooks
+    toggle_webhook_mock.return_value = False
     webhooks_list.toggle_webhook(ack, body, client)
     ack.assert_called()
     toggle_webhook_mock.assert_called_with("id")
@@ -774,3 +776,31 @@ def test_toggle_webhook_announces_by_state_and_stays_silent_when_nothing_was_wri
     webhooks_list.toggle_webhook(MagicMock(), body, client)
     client.chat_postMessage.assert_not_called()
     assert list_all_webhooks_view_mock.call_count == 2
+
+
+@patch("modules.slack.webhooks_list.list_all_webhooks")
+@patch("modules.slack.webhooks_list.webhooks.list_all_webhooks")
+@patch("modules.slack.webhooks_list.webhooks.toggle_webhook")
+@patch("modules.slack.webhooks_list.webhooks.get_webhook")
+def test_toggle_webhook_announces_the_state_the_toggle_wrote(
+    get_webhook_mock, toggle_webhook_mock, list_all_webhooks_mock, list_all_webhooks_view_mock
+):
+    """The announcement names the state the toggle wrote, not the state the handler read before it.
+
+    The persistence helpers are stubbed: the handler's read sees an enabled webhook, and the toggle,
+    which reads again, reports it is now enabled (another actor disabled it in between).
+    """
+    get_webhook_mock.return_value = helper_generate_webhook("name", "channel", "id", active=True)
+    toggle_webhook_mock.return_value = True
+    body = {
+        "actions": [{"value": "id"}],
+        "user": {"id": "user_id", "username": "username"},
+        "view": {"id": "id", "private_metadata": json.dumps({"channel": None})},
+    }
+    client = MagicMock()
+
+    webhooks_list.toggle_webhook(MagicMock(), body, client)
+
+    client.chat_postMessage.assert_called_once_with(
+        channel="channel", user="user_id", text="Webhook name has been enabled by <@username>"
+    )

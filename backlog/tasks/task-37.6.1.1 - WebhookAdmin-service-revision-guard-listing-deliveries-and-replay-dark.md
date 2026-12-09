@@ -4,7 +4,7 @@ title: 'WebhookAdmin service: revision guard, listing, deliveries and replay (da
 status: To Do
 assignee: []
 created_date: '2026-12-07T16:36:00Z'
-updated_date: '2026-12-08T22:05:00Z'
+updated_date: '2026-12-09T00:06:00Z'
 labels:
   - migration
   - webhooks
@@ -32,7 +32,7 @@ Scope:
 - Observations (observed_*) are a separate read, outside the revision.
 - Deliveries: by_instance newest first, [webhooks] admin_deliveries_default 50 and admin_deliveries_max 200; fields: opaque URL-safe item id, received_at, item kind, state, outcome code, attempts; last_error becomes a StrEnum read tolerantly.
 - Replay: dead or render_failed to retry, key built from the path, attempts reset, expires_at extended, targets and steps kept.
-- Legacy readers prefer state (incident-management.md rule 1, migration.md rule 1, tagged TODO(TASK-37.5) or TODO(TASK-37.6.2)): the legacy route, the legacy toggle (writes state, bumps revision) and the legacy list (also a tolerant read of the counters); the instance upgrade job bumps revision.
+- Legacy readers prefer state: done by TASK-37.6.1.4 (row 22.6e.1), which this slice waits on. The legacy route and list prefer state; the legacy toggle writes the authoritative attribute (state when the record holds it, otherwise active), bumps revision and is guarded on the value it read; the instance upgrade job bumps revision. This slice builds on that and does not change it.
 - The capability layers import contract (first capability-to-capability import).
 
 Production: dark (no caller writes state until TASK-37.6.1.2). Revert: one revert.

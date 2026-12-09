@@ -266,7 +266,6 @@ def toggle_webhook(ack, body, client):
     log.info("toggle_webhook_called")
     private_metadata = json.loads(body["view"]["private_metadata"])
 
-    was_enabled = webhooks.webhook_enabled(hook)
     try:
         toggled = webhooks.toggle_webhook(id)
     except webhooks.WebhookStoreUnavailableError:
@@ -274,7 +273,7 @@ def toggle_webhook(ack, body, client):
         return
     # Nothing was written (unreadable, or changed meanwhile): no announcement; the refreshed list shows the record.
     if toggled is not None:
-        message = f"Webhook {name} has been {'disabled' if was_enabled else 'enabled'} by <@{username}>"
+        message = f"Webhook {name} has been {'enabled' if toggled else 'disabled'} by <@{username}>"
         client.chat_postMessage(
             channel=channel,
             user=user_id,
