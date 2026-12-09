@@ -4,7 +4,7 @@ title: Declare per-step durations on incident_declared, in seconds
 status: Done
 assignee: []
 created_date: '2026-12-09T14:25:00Z'
-updated_date: '2026-12-09T14:50:00Z'
+updated_date: '2026-12-09T15:13:00Z'
 labels:
   - incident
   - features
@@ -71,5 +71,5 @@ Rebuilt 2026-12-09 on 0522bbf4 (#1950 and #1938 merged during the session; range
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-incident_declared logs each declare step's duration in seconds and when the announcement was posted; observability.md gains the seconds rule for durations in logs. Behaviour unchanged; gates green (pytest 9661, mypy 30/9 baseline).
+incident_declared logs each declare step's duration in seconds and when the announcement was posted; observability.md gains the seconds rule for durations in logs. Behaviour unchanged; gates green on 0522bbf4 (pytest 9625 passed, mypy 28 errors in 8 files, the main baseline).
 <!-- SECTION:FINAL_SUMMARY:END -->
