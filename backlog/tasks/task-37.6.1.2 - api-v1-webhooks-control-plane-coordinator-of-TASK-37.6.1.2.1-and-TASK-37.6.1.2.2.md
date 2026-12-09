@@ -3,10 +3,10 @@ id: TASK-37.6.1.2
 title: >-
   /api/v1/webhooks control plane: coordinator of TASK-37.6.1.2.1 and
   TASK-37.6.1.2.2
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-07T16:36:00Z'
-updated_date: '2026-12-09T17:17:00Z'
+updated_date: '2026-12-09T22:01:00Z'
 labels:
   - migration
   - webhooks
@@ -29,8 +29,8 @@ Slice 2 of TASK-37.6.1 (plan v2, human-approved 2026-12-07), row 22.6f; coordina
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 TASK-37.6.1.2.1 and TASK-37.6.1.2.2 are Done
-- [ ] #2 The ADR edits of plan v2 have landed with the slice that implements them (review)
+- [x] #1 TASK-37.6.1.2.1 and TASK-37.6.1.2.2 are Done
+- [x] #2 The ADR edits of plan v2 have landed with the slice that implements them (review)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -119,4 +119,12 @@ Approved by the human 2026-12-09 as recommended (Q1-Q5; '*' honoured; the split)
 2026-12-08 (TASK-131.1, TASK-28.5): routes follow the reference dependencies in tests/unit/server/test_server_security_contract_route.py: Authenticator, then Authorizer.require(actor, "webhooks.admin"), each refusal raised as OperationFailed; responses= from contracts.http.problem_responses(401, 403, ...). webhooks.admin is declared write, so an admin read also fails closed in an IdP outage unless a webhooks.read is split (not proposed).
 
 2026-12-08 (TASK-37.6.1.1 plan v1, human-approved): the routes build an AuditCaller (actor from the Authenticator, surface api, source address from request.client) for every WebhookAdmin call; request_id comes from the bound contextvars. The ETag is an opaque form of revision; If-Match is required on PATCH (412 on a mismatch, 428 when missing) and optional on disable, enable and replay. An unreadable record (unknown state, auth_tier or protocol) is listed with unreadable set; writes to it are refused.
+
+2026-12-09: both subtasks Done (#1959, #1961); the plan v2 ADR edits landed in #1959 (errors-and-http.md, webhooks.md).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Coordinator of TASK-37.6.1.2.1 (conditional requests and 409 statuses, dark, #1959) and TASK-37.6.1.2.2 (/api/v1/webhooks routes, 403 for all, #1961); both Done.
+<!-- SECTION:FINAL_SUMMARY:END -->
