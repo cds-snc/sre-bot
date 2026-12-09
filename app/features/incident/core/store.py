@@ -37,6 +37,7 @@ from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
 from contracts.records import (
+    AttributePath,
     KeySchema,
     RecordChange,
     RecordIndex,
@@ -346,6 +347,22 @@ class IncidentStore(Protocol):
         """
         ...
 
+    async def replace_reference(
+        self, incident_id: str, kind: ReferenceKind, reference: ResourceReference | None, *, expected_vendor_id: str | None
+    ) -> OperationResult[Incident]:
+        """Replace, or with ``None`` remove, the reference of ``kind`` only while the stored one is the expected one.
+
+        A compare-and-set: the write applies while the stored reference names
+        ``expected_vendor_id``, or is absent when that is ``None``, on an end-state
+        record of the current version. When it does not apply, a record that already
+        holds ``reference`` (the caller's own write, retried) is a success; anything
+        else is PERMANENT_ERROR with ``INCIDENT_RECORD_CONFLICT`` and nothing is written.
+
+        Raises:
+            ValueError: ``reference`` is not the reference type of ``kind``.
+        """
+        ...
+
     async def update_fields(
         self, incident_id: str, changes: IncidentChanges, *, by: str, at: datetime
     ) -> OperationResult[Incident]:
@@ -649,6 +666,40 @@ class _RecordIncidentStoreCalls:
             return self._conflict(incident_id, operation="set_reference", kind=kind.value)
         return self._parse(result.data, operation="set_reference")
 
+    def replace_reference(
+        self, incident_id: str, kind: ReferenceKind, reference: ResourceReference | None, *, expected_vendor_id: str | None
+    ) -> OperationResult[Incident]:
+        """Write or remove the reference map in one update guarded on ``record_version`` and the stored vendor id.
+
+        Raises:
+            ValueError: see ``IncidentStore.replace_reference``.
+        """
+        if reference is not None:
+            validate_reference(kind, reference)
+        if not incident_id.strip():
+            return no_such_incident()
+        change: RecordChange = (
+            RemoveAttribute(kind.value) if reference is None else SetAttribute(kind.value, reference_item(reference))
+        )
+        result = self._records.update(
+            self._table,
+            {"id": incident_id},
+            [change],
+            expected={"record_version": RECORD_VERSION, AttributePath(kind.value, "vendor_id"): expected_vendor_id},
+        )
+        if result.status is OperationStatus.NOT_FOUND and result.error_code is None:
+            return no_such_incident()
+        if not result.is_success:
+            return self._failed(result, operation="replace_reference")
+        if result.data is not None:
+            return self._parse(result.data, operation="replace_reference")
+        current = self._end_state_record(incident_id, operation="replace_reference")
+        if current.data is None:
+            return current
+        if getattr(current.data, kind.value) == reference:
+            return current
+        return self._conflict(incident_id, operation="replace_reference", kind=kind.value)
+
     def update_fields(self, incident_id: str, changes: IncidentChanges, *, by: str, at: datetime) -> OperationResult[Incident]:
         """Write the named fields through the guarded write, then append the severity entry when severity changed.
 
@@ -883,6 +934,14 @@ class RecordIncidentStore(IncidentStore):
     ) -> OperationResult[Incident]:
         """Set one of the incident's resource references."""
         return await asyncio.to_thread(self._calls.set_reference, incident_id, kind, reference)
+
+    async def replace_reference(
+        self, incident_id: str, kind: ReferenceKind, reference: ResourceReference | None, *, expected_vendor_id: str | None
+    ) -> OperationResult[Incident]:
+        """Replace or remove one resource reference while the stored one is the expected one."""
+        return await asyncio.to_thread(
+            self._calls.replace_reference, incident_id, kind, reference, expected_vendor_id=expected_vendor_id
+        )
 
     async def update_fields(
         self, incident_id: str, changes: IncidentChanges, *, by: str, at: datetime

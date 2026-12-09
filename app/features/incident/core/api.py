@@ -648,8 +648,8 @@ class MeetingScheduler(Protocol):
 
         Idempotent on ``request.idempotency_key``: a repeat with the key returns the meeting
         it booked, marked ``replayed``. The key of a meeting deleted since is a
-        PERMANENT_ERROR (a new booking needs a new key). Invitees cannot change the meeting
-        or invite others.
+        PERMANENT_ERROR with ``ErrorCode.NOT_FOUND``: a new booking needs a new key, and the
+        caller moves on to its next one. Invitees cannot change the meeting or invite others.
         """
         ...
 

@@ -139,8 +139,8 @@ async def test_a_replay_of_the_same_key_returns_the_booked_meeting(stub_calendar
     assert len(stub_calendar.stored) == 1
 
 
-async def test_a_replay_of_a_deleted_meeting_key_is_a_permanent_conflict(stub_calendar: StubCalendar) -> None:
-    """A deleted event's id cannot be booked again: the caller needs a new key for a new booking."""
+async def test_a_replay_of_a_deleted_meeting_key_is_a_permanent_not_found(stub_calendar: StubCalendar) -> None:
+    """A deleted event's id cannot be booked again: NOT_FOUND tells the caller to book under the next key."""
     first = await _scheduler().create(_request())
     assert first.data is not None
     await _scheduler().delete(first.data.meeting.id)
@@ -148,7 +148,7 @@ async def test_a_replay_of_a_deleted_meeting_key_is_a_permanent_conflict(stub_ca
     result = await _scheduler().create(_request())
 
     assert result.status is OperationStatus.PERMANENT_ERROR
-    assert result.error_code == "409"
+    assert result.error_code == ErrorCode.NOT_FOUND
 
 
 @pytest.mark.parametrize(

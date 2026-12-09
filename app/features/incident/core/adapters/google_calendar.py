@@ -255,11 +255,13 @@ class GoogleCalendarMeetingScheduler:
         return _booking(_meeting("incident_meeting_create_failed", payload), replayed=False)
 
     async def _replayed(self, event_id: str) -> OperationResult[MeetingBooking]:
-        """The key booked an event before: return it marked replayed, or a permanent 409 when it was deleted since."""
+        """The key booked an event before: return it marked replayed, or a permanent NOT_FOUND when it was deleted since."""
         existing = await self.get(event_id)
         if existing.status is OperationStatus.NOT_FOUND:
             logger.warning("incident_meeting_create_failed", meeting_id=event_id, reason="key_of_a_deleted_meeting")
-            return OperationResult.permanent_error(f"meeting {event_id} was deleted; a new booking needs a new key", "409")
+            return OperationResult.permanent_error(
+                f"meeting {event_id} was deleted; a new booking needs a new key", ErrorCode.NOT_FOUND
+            )
         return _booking(existing, replayed=True)
 
     async def get(self, meeting_id: str) -> OperationResult[ScheduledMeeting]:

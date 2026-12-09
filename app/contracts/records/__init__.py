@@ -3,6 +3,7 @@
 from contracts.records.store import (
     READ_LIMIT_EXCEEDED,
     RESERVED_ATTRIBUTE_PREFIX,
+    AttributePath,
     ExpectedValue,
     IncrementAttribute,
     KeySchema,
@@ -26,6 +27,7 @@ from contracts.records.store import (
 __all__ = [
     "READ_LIMIT_EXCEEDED",
     "RESERVED_ATTRIBUTE_PREFIX",
+    "AttributePath",
     "ExpectedValue",
     "IncrementAttribute",
     "KeySchema",

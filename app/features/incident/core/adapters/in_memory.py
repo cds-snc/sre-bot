@@ -318,6 +318,28 @@ class InMemoryIncidentStore(IncidentStore):
         self._incidents[incident_id] = updated
         return OperationResult.success(data=updated)
 
+    async def replace_reference(
+        self, incident_id: str, kind: ReferenceKind, reference: ResourceReference | None, *, expected_vendor_id: str | None
+    ) -> OperationResult[Incident]:
+        """Replace or remove the reference of ``kind`` while the stored one names ``expected_vendor_id``.
+
+        Raises:
+            ValueError: see ``IncidentStore.replace_reference``.
+        """
+        if reference is not None:
+            validate_reference(kind, reference)
+        stored = self._incidents.get(incident_id)
+        if stored is None:
+            return no_such_incident()
+        current: ResourceReference | None = getattr(stored, kind.value)
+        if (current.vendor_id if current is not None else None) != expected_vendor_id:
+            return OperationResult.success(data=stored) if current == reference else record_conflict()
+        # The field is chosen at runtime; validate_reference has checked its type.
+        changes: dict[str, Any] = {kind.value: reference}
+        updated = replace(stored, **changes)
+        self._incidents[incident_id] = updated
+        return OperationResult.success(data=updated)
+
     async def update_fields(
         self, incident_id: str, changes: IncidentChanges, *, by: str, at: datetime
     ) -> OperationResult[Incident]:
@@ -975,7 +997,9 @@ class InMemoryMeetingScheduler(MeetingScheduler):
             return failure
         meeting_id = meeting_event_id(request.idempotency_key)
         if meeting_id in self.deleted:
-            return OperationResult.permanent_error(f"meeting {meeting_id} was deleted; a new booking needs a new key", "409")
+            return OperationResult.permanent_error(
+                f"meeting {meeting_id} was deleted; a new booking needs a new key", ErrorCode.NOT_FOUND
+            )
         if meeting_id in self.meetings:
             return OperationResult.success(MeetingBooking(meeting=self.meetings[meeting_id], replayed=True))
         meeting = ScheduledMeeting(

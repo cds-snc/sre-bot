@@ -19,6 +19,7 @@ pytestmark = pytest.mark.unit
 PUBLIC_NAMES = {
     "READ_LIMIT_EXCEEDED",
     "RESERVED_ATTRIBUTE_PREFIX",
+    "AttributePath",
     "ExpectedValue",
     "IncrementAttribute",
     "KeySchema",
