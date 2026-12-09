@@ -201,13 +201,16 @@ def record_from_item(item: Mapping[str, Any]) -> InstanceRecord | None:
             return fallback
 
     raw_protocol = item.get("protocol")
-    if raw_protocol is not None and raw_protocol not in PROTOCOLS:
+    protocol = raw_protocol if isinstance(raw_protocol, str) and raw_protocol in PROTOCOLS else None
+    if raw_protocol is not None and protocol is None:
         unreadable.add("protocol")
     name = item.get("name")
     if name is not None and (not isinstance(name, str) or not name.strip()):
         dropped.append("name")
-    destinations = tuple(found for raw in item.get("destinations") or () if (found := _destination(raw)) is not None)
-    if len(destinations) != len(item.get("destinations") or ()):
+    raw_destinations = item.get("destinations")
+    stored_destinations = raw_destinations if isinstance(raw_destinations, list) else []
+    destinations = tuple(found for raw in stored_destinations if (found := _destination(raw)) is not None)
+    if (raw_destinations is not None and not isinstance(raw_destinations, list)) or len(destinations) != len(stored_destinations):
         dropped.append("destinations")
     record = InstanceRecord(
         instance_ref=ref,
@@ -215,7 +218,7 @@ def record_from_item(item: Mapping[str, Any]) -> InstanceRecord | None:
         name=name if isinstance(name, str) and name.strip() else None,
         owner=read("owner", lambda: _owner(item.get("owner")), None, required=False),
         auth_tier=read("auth_tier", lambda: AuthTier(_text(item, "auth_tier")), None, required=True),
-        protocol=raw_protocol if raw_protocol in PROTOCOLS else None,
+        protocol=protocol,
         sender_kinds=read("sender_kinds", lambda: _strings(item.get("sender_kinds")), (), required=False),
         destinations=destinations,
         state=read(STATE_ATTRIBUTE, lambda: _record_state(item), None, required=True),
