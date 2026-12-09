@@ -1,10 +1,10 @@
 ---
 id: TASK-205.2
 title: 'Incident tables: deletion protection on, alone in its own apply'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-08T20:41:00Z'
-updated_date: '2026-12-08T21:48:00Z'
+updated_date: '2026-12-09T01:02:00Z'
 labels:
   - incident
   - terraform
@@ -29,7 +29,7 @@ Row 18.L11c.2. After TASK-205.1's apply has succeeded: deletion_protection_enabl
 - [x] #1 deletion_protection_enabled = true on the four incident tables is the only change to them; the plan comment shows each table changing that attribute alone, in place
 - [x] #2 test_incident_core_tables_capacity_declaration.py checks deletion protection on the four tables
 - [x] #3 ruff, the targeted test, the make checks, mypy (no new errors in touched files) and pytest tests --ignore=tests/smoke pass
-- [ ] #4 After merge: the Terraform Apply run succeeds and describe-table shows DeletionProtectionEnabled true on the four tables (human)
+- [x] #4 After merge: the Terraform Apply run succeeds and describe-table shows DeletionProtectionEnabled true on the four tables (human)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -62,6 +62,8 @@ Merge: alone, in working hours, after deploy-checks pre; not in the same deploy 
 - Lane B: TASK-206 merges after this apply and rebases onto it (doc-11 hand-off note).
 
 - 2026-12-08 rebased onto main bd8d4137 (Lane B's #1946) without conflict; dynamodb.tf still equals #1945's declaration. Gates on the rebase (own venv: #1946 adds the audit entry point): ruff All checks passed; targeted tests 32 passed; the make checks OK; mypy Found 30 errors in 9 files (baseline); pytest 9587 passed. Conflicts with Lane B's #1948 (TASK-206) in decisions/deployment.md (Tolerated line, the Checks lines, the Changes end): both sides kept by whichever rebases second (TASK-206 merges after this apply).
+
+2026-12-09: #1949 merged 2026-12-08 22:53 UTC (0cc6bfb3); its Terraform Apply run succeeded (human). deploy-checks post 2026-12-09T00:56:30Z (tmp/deploy-checks/post-20261209T005630Z.txt): rollout, boot_errors, runtime_errors, slack_up and version PASS (6f3a1436, the deploy after it); non_json_lines WARN (4 plain import-time lines, as before). describe-table and describe-continuous-backups 2026-12-09T01:00:49Z (account 283582579564, local endpoint unset): incidents, sre_bot_incident_timeline, sre_bot_incident_status_updates and sre_bot_incident_bindings each DeletionProtectionEnabled True, PAY_PER_REQUEST, on-demand ceilings 1000/1000, PITR ENABLED 35 days. AC #4 checked.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -75,3 +77,9 @@ created: 2026-12-08T21:16:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Deletion protection on for the four incident tables, alone in its own apply (#1949); describe-table confirms protection, on-demand 1000/1000 and 35-day PITR on all four.
+<!-- SECTION:FINAL_SUMMARY:END -->
