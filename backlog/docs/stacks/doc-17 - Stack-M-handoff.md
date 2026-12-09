@@ -67,6 +67,8 @@ M4b (TASK-145.10.6) plan v2, 2026-12-09, **approved** (human, as recommended, af
 
 M4b.1 review fixes (#1962 Copilot threads, 2026-12-09): the records contract states that a guard expecting `None` holds on an absent attribute and on a stored null, at the top level and at an `AttributePath` (both stores already behaved so; DynamoDB's guard is `attribute_not_exists OR = null`, PostgreSQL's `#>>` reads both as NULL); `replace_reference` writes remove the map, never store a null, so M4b.2 and M4b.3 see no difference. An `AttributePath` equals and hashes only as a path, so one `expected` mapping holds a dotted top-level name and the nested guard as two guards. The calendar adapters' docstrings say a deleted key is a permanent NOT_FOUND.
 
+M4b.2a review fix (#1964 Copilot thread, 2026-12-09): two reschedules at once end with one move. `ScheduledMeeting.version` (Calendar's etag) and `MeetingScheduler.patch(..., if_version=)`: the adapter sends `If-Match`, a 412 is `WRITE_CONFLICT`, and `reschedule` answers `RescheduleState.CHANGED` with nothing posted or sent. This closes the M4b.2 OQ-G deferral in the dark layer; M4b.2b renders `CHANGED`, and H35 adds a live check that Calendar refuses a stale `If-Match` on events.patch (Google documents it for update and delete, not patch by name).
+
 ## Planning queue
 
 - 145.10.6.2 (M4b.2) and 145.10.6.3 (M4b.3): outlines approved 2026-12-09; steps refined at pickup.

@@ -15,6 +15,8 @@ The assertions pin these rules:
 - A time-only patch leaves the invitees out of the change.
 - A replaced list is sent whole.
 - The notice and the rescheduled event follow a patch, and only a patch.
+- The patch applies only to the meeting as it was read: a meeting changed meanwhile
+  (another reschedule, a hand edit) is an outcome with nothing posted or sent.
 """
 
 from collections.abc import Mapping
@@ -402,6 +404,33 @@ async def test_a_meeting_deleted_before_the_patch_is_missing() -> None:
     result = await _reschedule(ports)
 
     assert result.data.state is RescheduleState.MISSING
+    assert _posts(ports) == ()
+    assert _sent(ports) == []
+
+
+class _ChangedAfterRead(InMemoryMeetingScheduler):
+    """Changes the meeting by hand right after each read, as a second reschedule finishing first would."""
+
+    async def get(self, meeting_id: str) -> OperationResult[ScheduledMeeting]:
+        read = await super().get(meeting_id)
+        if read.data is not None:
+            self.edit_by_hand(meeting_id, title="Moved by someone else")
+        return read
+
+
+async def test_a_meeting_changed_after_the_read_is_not_patched_and_nothing_is_posted() -> None:
+    ports = _ports(_incident())
+    racing = _ChangedAfterRead()
+    racing.meetings = _scheduler(ports).meetings
+    racing.edit_by_hand(MEETING_ID)
+    ports = replace(ports, scheduler=racing)
+
+    result = await _reschedule(ports)
+
+    assert result.data.state is RescheduleState.CHANGED
+    assert racing.changes == []
+    assert racing.meetings[MEETING_ID].title == "Moved by someone else"
+    assert racing.meetings[MEETING_ID].start == BOOKED
     assert _posts(ports) == ()
     assert _sent(ports) == []
 

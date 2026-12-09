@@ -3,7 +3,7 @@
 import copy
 import threading
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -236,9 +236,10 @@ def google_http_error(status: int, retry_after: str | None = None) -> HttpError:
 class _CalendarRequest:
     def __init__(self, stub: StubCalendar, method: str, params: dict[str, Any], run: Callable[[], Any]) -> None:
         self._stub, self._method, self._params, self._run = stub, method, params, run
+        self.headers: dict[str, str] = {}
 
     def execute(self, num_retries: int | None = None) -> Any:
-        self._stub.calls.append(CalendarCall(self._method, self._params, num_retries, threading.get_ident()))
+        self._stub.calls.append(CalendarCall(self._method, self._params, num_retries, threading.get_ident(), dict(self.headers)))
         failure = self._stub.fail.get(self._method)
         if failure is not None:
             raise failure
@@ -249,12 +250,13 @@ class _CalendarRequest:
 
 @dataclass(frozen=True)
 class CalendarCall:
-    """One executed Calendar request: the method, its parameters, the retries asked for (None = factory default), the thread."""
+    """One executed Calendar request: the method, its parameters, the retries asked for (None = factory default), the thread, the headers."""
 
     method: str
     params: dict[str, Any]
     num_retries: int | None
     thread: int
+    headers: dict[str, str] = field(default_factory=dict)
 
 
 class StubCalendar:
@@ -263,7 +265,8 @@ class StubCalendar:
     ``events().insert`` stores the body under its client-supplied ``id`` (a second insert of the
     same id, deleted or not, is a 409), adds ``htmlLink``, ``hangoutLink`` and a confirmed status;
     ``get`` of an unknown id is a 404 and of a deleted event a minimal cancelled resource;
-    ``patch`` merges the body (arrays replace); ``delete`` cancels the event, and a second delete
+    ``patch`` merges the body (arrays replace) and, with an ``If-Match`` header that is not the
+    event's ``etag``, is a 412; every stored change gives the event a new ``etag``; ``delete`` cancels the event, and a second delete
     is a 410. ``freebusy().query`` answers each requested calendar from ``busy`` (intervals as
     ``(start, end)`` aware datetimes, clipped to the window), ``calendar_errors`` (a reason per
     address) or omits addresses in ``omitted``. ``fail`` maps a method name (``insert``, ``get``,
@@ -280,6 +283,15 @@ class StubCalendar:
         self.calendar_errors: dict[str, str] = {}
         self.omitted: set[str] = set()
         self.transform: dict[str, Callable[[Any], Any]] = {}
+        self._revision = 0
+
+    def _next_etag(self) -> str:
+        self._revision += 1
+        return f'"{self._revision}"'
+
+    def edit_by_hand(self, event_id: str, **fields: Any) -> None:
+        """Change a stored event as a person editing the calendar would, giving it a new etag."""
+        self.stored[event_id].update(fields, etag=self._next_etag())
 
     def calls_to(self, method: str) -> list[CalendarCall]:
         return [call for call in self.calls if call.method == method]
@@ -297,6 +309,7 @@ class StubCalendar:
             if event_id in self.stored:
                 raise google_http_error(409)
             body.update(
+                etag=self._next_etag(),
                 status="confirmed",
                 htmlLink=f"https://calendar.google.com/calendar/event?eid={event_id}",
                 hangoutLink=f"https://meet.google.com/{event_id[:3]}-{event_id[3:7]}-{event_id[7:10]}",
@@ -324,10 +337,14 @@ class StubCalendar:
                 raise google_http_error(404)
             if event["status"] == "cancelled":
                 raise google_http_error(410)
-            event.update(copy.deepcopy(params["body"]))
+            if_match = request.headers.get("If-Match")
+            if if_match is not None and if_match != event["etag"]:
+                raise google_http_error(412)
+            event.update(copy.deepcopy(params["body"]), etag=self._next_etag())
             return copy.deepcopy(event)
 
-        return _CalendarRequest(self, "patch", params, run)
+        request = _CalendarRequest(self, "patch", params, run)
+        return request
 
     def _delete(self, **params: Any) -> _CalendarRequest:
         def run() -> str:

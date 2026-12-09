@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-09T20:56:00Z'
-updated_date: '2026-12-09T21:10:00Z'
+updated_date: '2026-12-09T23:33:00Z'
 labels:
   - incident
   - features
@@ -54,6 +54,8 @@ Tests: meeting_state, reschedule_service, settings_load, sentinel_sink, locales,
 2026-12-09: implemented test-first above #1962 (3f5276ea). AC #1: test_incident_postmortem_meeting_state.py (none without a calendar call; later, in progress, ends now, yesterday; missing; a failed read classified). AC #2-#3: test_incident_postmortem_reschedule_service.py (22 tests: role refusal before any calendar call with the calendar failing; roles from the setting; the declarer when none is held; ended, missing, no reference, past picked time never patched; picked time unchecked with no availability read; every role holder required and the operations lead named not_invited; a calendar-only invitee invited, never required; the current start excluded; replaced list sent whole; no attendees; holiday refuse and proceed; patch failure and NOT_FOUND; one notice and one event; archived channel). AC #4: settings_load (default, empty, repeated, unknown refused, base.toml mirror), locales parity and the three new capped labels, sentinel_sink incident_retro_rescheduled, both TODO lines read TODO(TASK-191). Deviation from the plan outline: ScheduleTexts.rescheduled_notice takes the meeting only (the channel notice reads the same for a picked time; the outcome view says it was not checked). schedule.py: role_holders, read_attendees, read_holidays, read_busy, post_notice and as_failure made public and shared (behaviour unchanged); slack_views._names names a calendar-only attendee by address. Gates: ruff clean; lint-imports 19 kept; settings ownership, package shape, test seams, task references, fake coverage OK; mypy 28 errors in 8 files (main baseline), none in a touched file.
 
 Full pytest (clone, shared venv, under the lock): 9815 passed.
+
+Review fix 2026-12-09 (#1964 Copilot thread, TDD; restacked onto #1962's review fixes): two reschedules at once no longer both succeed. ScheduledMeeting carries the vendor's version (Calendar's etag) and MeetingScheduler.patch takes if_version: the Google adapter sends it as If-Match and maps Calendar's 412 to PERMANENT_ERROR WRITE_CONFLICT, the fake keeps a version per change and refuses a stale one (parity suite on both). reschedule patches at the version it read and answers the new RescheduleState.CHANGED with nothing patched, posted or sent when the meeting changed meanwhile (another reschedule or a hand edit). M4b.1's compare-and-set does not cover this: a reschedule keeps the event id, so the stored reference does not change. This closes the M4b.2 OQ-G deferral in this dark layer (OQ-G had kept it out of the production layer); patch's num_retries=0 stays for TASK-87.1. Google documents If-Match and 412 conditionNotMet for update and delete (version-resources guide, errors guide) but not for events.patch by name: H35 on the dev calendar confirms a stale If-Match patch is refused before M4b.2b merges; were patch to ignore it, behaviour is today's (last write wins). outbound-clients.md updated. Gates: ruff; incident unit tests 3576 passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

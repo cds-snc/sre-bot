@@ -783,6 +783,8 @@ class ScheduledMeeting:
         url: Link to the meeting in the calendar.
         video_url: The meeting's video link, ``None`` while the vendor has not attached one.
         attendees: Invitee addresses.
+        version: The vendor's version of the meeting as read (Calendar's etag), which
+            changes with every change; ``None`` when the vendor gave none.
     """
 
     id: str
@@ -793,6 +795,7 @@ class ScheduledMeeting:
     url: str
     video_url: str | None
     attendees: tuple[str, ...]
+    version: str | None = None
 
     def __post_init__(self) -> None:
         _require_text(self, "id", "url")

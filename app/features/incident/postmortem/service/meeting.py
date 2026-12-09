@@ -34,6 +34,7 @@ from enum import StrEnum
 import structlog
 
 from contracts.operations import OperationResult
+from contracts.operations.codes import ErrorCode
 from contracts.operations.status import OperationStatus
 from features.incident.common.vocabulary import IncidentRole
 from features.incident.core.api import (
@@ -122,6 +123,7 @@ class RescheduleState(StrEnum):
     ENDED = "ended"
     MISSING = "missing"
     PAST_TIME = "past_time"
+    CHANGED = "changed"
 
 
 @dataclass(frozen=True)
@@ -187,8 +189,10 @@ async def reschedule(
         roles: The incident roles that may change the meeting ([incident_postmortem] meeting_change_roles).
 
     Returns:
-        The outcome; the store's refusal, the role refusal (``INCIDENT_ROLE_REQUIRED``),
-        a failed read or a failed patch as their classified results, with nothing written.
+        The outcome; ``CHANGED`` when the meeting changed after it was read (another
+        reschedule or a hand edit won), with nothing patched, posted or sent; the store's
+        refusal, the role refusal (``INCIDENT_ROLE_REQUIRED``), a failed read or a failed
+        patch as their classified results, with nothing written.
     """
     found = await find_incident_for_conversation(ports.incidents, conversation)
     if not found.is_success or found.data is None:
@@ -258,9 +262,12 @@ async def reschedule(
         tuple(dict.fromkeys(attendee.email for attendee in attendees if attendee.email)) if request.replace is not None else None
     )
     change = MeetingChange(start=slot.start, end=slot.end, time_zone=policy.time_zone, attendees=replaced)
-    patched = await ports.scheduler.patch(meeting.id, change)
+    patched = await ports.scheduler.patch(meeting.id, change, if_version=meeting.version)
     if patched.status is OperationStatus.NOT_FOUND:
         return OperationResult.success(RescheduleOutcome(state=RescheduleState.MISSING))
+    if patched.error_code == ErrorCode.WRITE_CONFLICT:
+        logger.info("postmortem_meeting_reschedule_conflict", incident_id=incident.id, meeting_id=meeting.id)
+        return OperationResult.success(RescheduleOutcome(state=RescheduleState.CHANGED))
     if not patched.is_success or patched.data is None:
         return as_failure(patched)
     moved = patched.data

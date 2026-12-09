@@ -4,7 +4,7 @@ title: M4b.2b Scheduled view and reschedule in Slack, booking by compare-and-set
 status: To Do
 assignee: []
 created_date: '2026-12-09T20:56:00Z'
-updated_date: '2026-12-09T20:57:00Z'
+updated_date: '2026-12-09T23:33:00Z'
 labels:
   - incident
   - features
@@ -43,3 +43,9 @@ Approved 2026-12-09 (human, M4b.2 plan, OQ-A..OQ-G as recommended). Production. 
 4. ADR: incident-management.md :34 and :83 with a Changes line; reliability.md compensation sentence (a side effect people can see, created before a guarded write that is lost, is undone by its idempotent inverse, logged, a failure logged at error; one people cannot see is logged by id, TASK-145.8.6); people-and-accounts.md display sentence (a person known only by an address is shown by it only in a view private to the viewer, never in a channel post); doc-17.
 Tests: schedule_guard (new), schedule_views, schedule_entrypoints. Human before merge: dev-workspace check of the root view refresh. Merges alone in a quiet window; one revert; user announcement and change notice (meeting_change_roles, incident_retro_rescheduled).
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-09 (#1964 review): the reschedule service can answer RescheduleState.CHANGED (the meeting changed after it was read; nothing written): M4b.2b renders it in the outcome view with an EN/FR key telling the person the meeting changed meanwhile and offering the scheduled view again. Before merging, H35 also checks on the dev calendar that an events.patch with a stale If-Match is refused (412).
+<!-- SECTION:NOTES:END -->
