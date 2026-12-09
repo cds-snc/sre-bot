@@ -4,6 +4,8 @@ The calendar id is a non-public value (decisions/configuration.md): declared emp
 base.toml, set only from the environment as INCIDENT_POSTMORTEM__CALENDAR_ID. Every
 meeting search policy, tuning and bound value is a typed field whose default mirrors
 base.toml; an out-of-range value fails the slice at boot, naming the field.
+``meeting_change_roles`` names the incident roles that may change a booked meeting
+(decisions/incident-management.md, who may change what).
 """
 
 from datetime import time, timedelta
@@ -14,6 +16,7 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
 from contracts.configuration import ConfigurationSlice, env_only
+from features.incident.common.vocabulary import IncidentRole
 from features.incident.postmortem.domain import HolidayLookupFailure, SlotPolicy
 
 
@@ -51,6 +54,13 @@ class IncidentPostmortemSettings(ConfigurationSlice):
         default=HolidayLookupFailure.PROCEED,
         description="When the holiday list cannot be read: proceed without holidays (and say so) or refuse to book.",
     )
+    meeting_change_roles: tuple[IncidentRole, ...] = Field(
+        default=(IncidentRole.INCIDENT_COMMANDER, IncidentRole.OPERATIONS_LEAD, IncidentRole.POSTMORTEM_OWNER),
+        description=(
+            "Incident roles whose holders may reschedule, cancel or follow up a booked meeting; "
+            "the declarer may when none of them is held."
+        ),
+    )
 
     @field_validator("weekdays")
     @classmethod
@@ -61,6 +71,15 @@ class IncidentPostmortemSettings(ConfigurationSlice):
             raise ValueError("weekdays are ISO numbers, 1 Monday to 7 Sunday")
         if len(set(value)) != len(value):
             raise ValueError("lists a weekday more than once")
+        return value
+
+    @field_validator("meeting_change_roles")
+    @classmethod
+    def _roles_once_each(cls, value: tuple[IncidentRole, ...]) -> tuple[IncidentRole, ...]:
+        if not value:
+            raise ValueError("needs at least one incident role")
+        if len(set(value)) != len(value):
+            raise ValueError("lists a role more than once")
         return value
 
     @model_validator(mode="after")

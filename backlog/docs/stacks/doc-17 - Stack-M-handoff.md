@@ -29,7 +29,9 @@ updated_date: '2026-12-07T17:26:00Z'
 | M4a | TASK-145.10.5 core incident-role check (IC, ops lead, postmortem owner; fallback declared_by); incident-management.md rule | `stack-m/task-145.10.5-meeting-role-check` | #1951 | in review | dark; Done ships with it; merges once M4b.1 is submitted above it (ruling 2026-12-09) |
 | M4b | TASK-145.10.6 coordinator of M4b.1-M4b.3 (plan v2 approved 2026-12-09) | - | - | In Progress | Done when the three are merged |
 | M4b.1 | TASK-145.10.6.1 dark: records `AttributePath` guards (contract, DynamoDB and in-memory stores), `IncidentStore.replace_reference` compare-and-set, the calendar adapter's deleted-key result coded NOT_FOUND; reliability.md and incident-management.md:44 | `stack-m/task-145.10.6.1-reference-guard` | - | implemented 2026-12-09 above #1951 (68d821df) | dark; merges once M4b.2 is submitted above it |
-| M4b.2 | TASK-145.10.6.2 scheduled view and reschedule, role-checked (meeting_change_roles, EN/FR refusal keys), invitees kept unless replaced, incident_retro_rescheduled, booking by compare-and-set | `stack-m/task-145.10.6.2-meeting-reschedule` | - | planned (outline approved) | production; alone in a quiet window |
+| M4b.2 | TASK-145.10.6.2 coordinator of M4b.2a and M4b.2b (plan approved 2026-12-09 with the program-scope assessment, OQ-A..OQ-G) | - | - | In Progress | Done when both are merged |
+| M4b.2a | TASK-145.10.6.2.1 dark: `service/meeting.py` `meeting_state` and `reschedule` (role-checked with `[incident_postmortem] meeting_change_roles`; every current role holder must attend, calendar-only invitees invited, time-only patch unless replaced), `Attendee.account_id` optional, `incident_retro_rescheduled`, EN/FR keys, `TODO(TASK-191)`; implementation-planning split rule | `stack-m/task-145.10.6.2.1-reschedule-service` | - | implemented 2026-12-09 | dark; Done ships with it; merges once M4b.2b is submitted |
+| M4b.2b | TASK-145.10.6.2.2 the scheduled view and reschedule in Slack, booking by compare-and-set (a lost guard deletes its own new event), incident-management.md :34/:83, reliability.md compensation, people-and-accounts.md display | `stack-m/task-145.10.6.2.2-reschedule-view` | - | planned | production; alone in a quiet window; dev-workspace check of the root view refresh before merge |
 | M4b.3 | TASK-145.10.6.3 cancel (confirm object, delete, remove by compare-and-set, incident_retro_cancelled), follow-up, booking key chain with max_meetings; ADR expansions line; DRAFT-8 archived | `stack-m/task-145.10.6.3-meeting-cancel-follow-up` | - | planned (outline approved) | production; alone in a quiet window; H17's live check (deleted id refused on insert) before merge |
 | M5 | TASK-145.11 report draft into postmortem, scribe deleted | - | - | planned (outline) | waits on 145.9 (Stack L rows 18.L10b-L10d), 134 merged; re-plan at pickup |
 
@@ -44,12 +46,14 @@ updated_date: '2026-12-07T17:26:00Z'
 - A legacy record (not upgraded) keeps no meeting reference after a booking (M2b D7): the booking stands, the next schedule replays the key and writes the reference again without a second notice or event; the show link and NC11 work on end-state records only until row 18.L12's upgrade runs.
 
 - 2026-12-09, main 2e6eace5: M3b merged and deployed; M4a #1951 open (68d821df). M4b plan v2 approved (program-scope assessment: v1's lease and timeline kinds dropped) and split into M4b.1-M4b.3; M4b.1 implemented above #1951 in a clone, its PR opened from there.
+- 2026-12-09: M4b.1 open as #1962 (3f5276ea). M4b.2 plan approved with a program-scope assessment (OQ-A..OQ-G) and split by the size gate into M4b.2a (dark, TASK-145.10.6.2.1) and M4b.2b (production, TASK-145.10.6.2.2); M4b.2a implemented above #1962 in a clone; #1962 may merge once M4b.2a is submitted.
 
 ## Next actions
 
 1. **human**: review #1951 (M4a) and M4b.1's PR; #1951 may merge once M4b.1 is submitted.
 2. **human**: record on TASK-145.10.2 the TASK-86 past-retro-event check and the live create/get/patch/delete on the dev calendar (A1, A2, A4), including whether an insert with a deleted event's id is refused (409): M4b.3's key chain relies on it. The agent then closes TASK-145.10.2.
-3. **agent**: M4b.2 (TASK-145.10.6.2) above M4b.1; then M4b.3.
+3. **agent**: M4b.2b (TASK-145.10.6.2.2) above M4b.2a; then M4b.3.
+4. **human**: before M4b.2b merges, on the dev workspace: open the scheduled view, Reschedule, submit, and confirm the view underneath shows the new time.
 
 ## Open decisions
 

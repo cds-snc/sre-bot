@@ -1,6 +1,6 @@
 """Feature-local dependency wiring for the incident postmortem subdomain.
 
-Resolves the ports the schedule service reads and writes through, so the entry
+Resolves the ports the schedule and reschedule services read and write through, so the entry
 points name one place to substitute them (decisions/testing.md,
 provider substitution) and never import adapters.
 """
@@ -52,7 +52,7 @@ def attendee_directory() -> AttendeeDirectory:
 
 
 def event_sink() -> PostmortemEventSink:
-    """Return the sink the scheduled event is sent to (TODO(TASK-122): the audit capability's sink)."""
+    """Return the sink the postmortem events are sent to (TODO(TASK-191): the audit capability's sink)."""
     return SentinelPostmortemEventSink()
 
 

@@ -339,6 +339,10 @@ optional_quorum_percent = 50
 # When the holiday list cannot be read: "proceed" searches without holidays and says so in the
 # view and the channel notice; "refuse" books nothing and says why.
 holiday_lookup_failure = "proceed"
+# Incident roles whose holders may reschedule, cancel or follow up a booked retro (any of
+# incident_commander, operations_lead, communications_lead, policy_lead, postmortem_owner);
+# the person who declared the incident may when none of them is held.
+meeting_change_roles = ["incident_commander", "operations_lead", "postmortem_owner"]
 
 [talent]
 # Non-public: each id is set from the environment as TALENT__<KEY>.

@@ -17,7 +17,8 @@ per booked meeting). A notice that was not posted is reported to the person thro
 ``notice_posted`` and not retried: a later schedule shows the meeting and posts nothing.
 
 ``prepare_schedule`` fills the view's two pickers, and ``preview`` names who cannot
-be counted on before the person submits.
+be counted on before the person submits. ``role_holders`` and the reads, the notice
+and the failure helpers below are shared with the reschedule (service/meeting.py).
 """
 
 from collections.abc import Mapping
@@ -28,6 +29,7 @@ from typing import Any
 
 import structlog
 
+from contracts.languages import MultilingualText
 from contracts.operations import OperationResult
 from contracts.operations.status import OperationStatus
 from contracts.workplace import WorkplaceSystem
@@ -138,6 +140,12 @@ class SchedulePrefill:
     optional: tuple[str, ...]
 
 
+def role_holders(incident: Incident) -> tuple[str, ...]:
+    """The incident's commander, operations lead and postmortem owner, each once: who must attend by default."""
+    holders = (incident.incident_commander, incident.operations_lead, incident.postmortem_owner)
+    return tuple(dict.fromkeys(holder for holder in holders if holder))
+
+
 def first_key(incident_id: str) -> str:
     """The booking key of an incident's first meeting."""
     return f"{incident_id}:postmortem:first"
@@ -158,10 +166,9 @@ async def prepare_schedule(
     """
     found = await find_incident_for_conversation(incidents, conversation)
     if not found.is_success or found.data is None:
-        return _failure(found)
+        return as_failure(found)
     incident = found.data
-    holders = (incident.incident_commander, incident.operations_lead, incident.postmortem_owner)
-    required = tuple(dict.fromkeys(holder for holder in holders if holder)) or (opener,)
+    required = role_holders(incident) or (opener,)
     members = await conversations.members(conversation)
     if not members.is_success or members.data is None:
         logger.warning("postmortem_members_unreadable", incident_id=incident.id, error_code=members.error_code)
@@ -183,13 +190,13 @@ async def preview(
 
     Holidays are not read: the warning is about people, and a holiday removes a day for everyone.
     """
-    attendees = await _attendees(ports, conversation, required, optional)
+    attendees = await read_attendees(ports, conversation, required, optional)
     if isinstance(attendees, OperationResult):
-        return _failure(attendees)
+        return as_failure(attendees)
     candidates = candidate_slots(policy, search_start_date(policy, now, start_after_days), frozenset(), now=now)
-    busy = await _busy(ports, attendees, candidates)
+    busy = await read_busy(ports, attendees, candidates)
     if not busy.is_success or busy.data is None:
-        return _failure(busy)
+        return as_failure(busy)
     return OperationResult.success(attendee_overview(attendees, busy.data, candidates))
 
 
@@ -220,7 +227,7 @@ async def schedule(
     """
     found = await find_incident_for_conversation(ports.incidents, conversation)
     if not found.is_success or found.data is None:
-        return _failure(found)
+        return as_failure(found)
     incident = found.data
 
     key = first_key(incident.id)
@@ -230,25 +237,25 @@ async def schedule(
         if existing.is_success and existing.data is not None:
             return OperationResult.success(ScheduleOutcome(state=ScheduleState.ALREADY_SCHEDULED, meeting=existing.data))
         if existing.status is not OperationStatus.NOT_FOUND:
-            return _failure(existing)
+            return as_failure(existing)
         previous = incident.postmortem_meeting.vendor_id
         key = recreated_key(incident.id, previous)
 
-    attendees = await _attendees(ports, conversation, request.required, request.optional)
+    attendees = await read_attendees(ports, conversation, request.required, request.optional)
     if isinstance(attendees, OperationResult):
-        return _failure(attendees)
+        return as_failure(attendees)
 
     first = search_start_date(policy, request.now, request.start_after_days)
-    holidays = await _holidays(ports, incident, policy, first)
+    holidays = await read_holidays(ports, incident, policy, first)
     holidays_unavailable = holidays is None
     if holidays is None and holiday_failure is HolidayLookupFailure.REFUSE:
         return OperationResult.success(
             ScheduleOutcome(state=ScheduleState.NO_SLOT, reason=NoSlotReason.HOLIDAYS_UNAVAILABLE, holidays_unavailable=True)
         )
     candidates = candidate_slots(policy, first, holidays or frozenset(), now=request.now)
-    busy = await _busy(ports, attendees, candidates)
+    busy = await read_busy(ports, attendees, candidates)
     if not busy.is_success or busy.data is None:
-        return _failure(busy)
+        return as_failure(busy)
     search = find_slot(policy, attendees, busy.data, candidates)
     if search.slot is None:
         return OperationResult.success(
@@ -259,7 +266,7 @@ async def schedule(
 
     booked = await ports.scheduler.create(_meeting_request(incident, attendees, search.slot, policy, texts, key))
     if not booked.is_success or booked.data is None:
-        return _failure(booked)
+        return as_failure(booked)
     meeting = booked.data.meeting
 
     await _write_reference(ports, incident, meeting, meeting_tenant)
@@ -267,7 +274,8 @@ async def schedule(
         logger.info("postmortem_meeting_replayed", incident_id=incident.id, meeting_id=meeting.id)
         return OperationResult.success(ScheduleOutcome(state=ScheduleState.ALREADY_SCHEDULED, meeting=meeting))
     recreated = previous is not None
-    notice_posted = await _post_notice(ports, incident, conversation, texts, meeting, recreated, holidays_unavailable)
+    notice = texts.scheduled_notice(meeting, recreated=recreated, holidays_unavailable=holidays_unavailable)
+    notice_posted = await post_notice(ports, incident, conversation, notice)
     await ports.events.send_meeting_scheduled(
         MeetingScheduledEvent(
             incident_id=incident.id,
@@ -293,7 +301,7 @@ async def schedule(
     )
 
 
-async def _attendees(
+async def read_attendees(
     ports: SchedulePorts, conversation: ConversationReference, required: tuple[str, ...], optional: tuple[str, ...]
 ) -> tuple[Attendee, ...] | OperationResult[Mapping[str, str | None]]:
     """The attendees with their emails, or the directory's failed read."""
@@ -304,7 +312,7 @@ async def _attendees(
     return attendee_list(required=required, optional=optional, emails=emails.data)
 
 
-async def _holidays(ports: SchedulePorts, incident: Incident, policy: SlotPolicy, first: date) -> frozenset[date] | None:
+async def read_holidays(ports: SchedulePorts, incident: Incident, policy: SlotPolicy, first: date) -> frozenset[date] | None:
     """The observed holidays of every year the search spans; ``None`` when they could not be read (logged at warning)."""
     read = await ports.holidays.observed_federal_holidays(search_years(policy, first))
     if read.is_success and read.data is not None:
@@ -313,7 +321,7 @@ async def _holidays(ports: SchedulePorts, incident: Incident, policy: SlotPolicy
     return None
 
 
-async def _busy(
+async def read_busy(
     ports: SchedulePorts, attendees: tuple[Attendee, ...], candidates: tuple[Slot, ...]
 ) -> OperationResult[Mapping[str, AttendeeBusy]]:
     """One availability read for the whole search; nobody to read (or no candidate) is an empty answer without a call."""
@@ -349,27 +357,22 @@ async def _write_reference(ports: SchedulePorts, incident: Incident, meeting: Sc
         )
 
 
-async def _post_notice(
-    ports: SchedulePorts,
-    incident: Incident,
-    conversation: ConversationReference,
-    texts: ScheduleTexts,
-    meeting: ScheduledMeeting,
-    recreated: bool,
-    holidays_unavailable: bool,
+async def post_notice(
+    ports: SchedulePorts, incident: Incident, conversation: ConversationReference, notice: MultilingualText
 ) -> bool:
+    """Post ``notice`` when the conversation is writable; whether it was posted (a failure is logged, never raised)."""
     writable = await conversation_is_writable(ports.conversations, conversation)
     if not writable.is_success or not writable.data:
         logger.info("postmortem_notice_skipped", incident_id=incident.id, error_code=writable.error_code)
         return False
-    notice = texts.scheduled_notice(meeting, recreated=recreated, holidays_unavailable=holidays_unavailable)
     posted = await ports.conversations.post(conversation, notice)
     if not posted.is_success:
         logger.warning("postmortem_notice_failed", incident_id=incident.id, error_code=posted.error_code)
     return posted.is_success
 
 
-def _failure[T](result: OperationResult[Any]) -> OperationResult[T]:
+def as_failure[T](result: OperationResult[Any]) -> OperationResult[T]:
+    """``result``'s failure as an error result of another type: status, message, code and retry delay kept."""
     return OperationResult.error(
         status=result.status, message=result.message or "", error_code=result.error_code, retry_after=result.retry_after
     )

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-18 15:43
-updated_date: '2026-11-25T15:18:00Z'
+updated_date: '2026-12-09T20:57:00Z'
 labels:
   - clients
   - reliability
@@ -86,6 +86,14 @@ created: 2026-11-25T15:18:00Z
 ---
 
 2026-11-25 (TASK-145.10.2): the new Calendar adapter (core/adapters/google_calendar.py) keeps SDK retries on create (client-supplied id derived from the caller key, 409 read-back) and delete (410 = success); only events.patch is a per-call num_retries=0 entry. Patch's end state: send If-Match with the etag from get so it keeps retries (outbound-clients.md optimistic-concurrency rule), a 412 settled by a re-read. The legacy insert_event entry leaves with TASK-145.10.4.
+
+---
+
+created: 2026-12-09T20:57:00Z
+
+---
+
+2026-12-09 (TASK-145.10.6.2, OQ-G): the postmortem reschedule (TASK-145.10.6.2.1/.2.2) is the first concurrent writer of events.patch: two reschedules at once end on the last one (both channel notices show it). Sending If-Match with the etag read by get closes that race (412 -> re-read, then the outcome says the meeting changed meanwhile).
 
 ---
 <!-- COMMENTS:END -->

@@ -196,7 +196,8 @@ def _users_input(
 
 
 def _names(attendees: Sequence[Attendee]) -> str:
-    return ", ".join(f"<@{attendee.account_id}>" for attendee in attendees)
+    """A mention per known account; an invitee known only by the calendar by its address (these views are private)."""
+    return ", ".join(f"<@{attendee.account_id}>" if attendee.account_id else str(attendee.email) for attendee in attendees)
 
 
 def _capped(key: str, languages: Sequence[str]) -> str:
