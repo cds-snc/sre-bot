@@ -9,17 +9,18 @@ import json
 import pytest
 
 from capabilities.webhooks.domain.inbox import ProtocolDelivery, Rejection, RejectReason
-from capabilities.webhooks.domain.kinds import AuthTier, Owner, WebhookInstance
+from capabilities.webhooks.domain.kinds import AuthTier, Owner, TeamConversation, WebhookInstance
 from capabilities.webhooks.domain.passthrough import hardening_fingerprint
 from capabilities.webhooks.entrypoints.http_legacy_slack_json import LegacySlackJsonProtocol
 from capabilities.webhooks.settings import get_webhooks_settings
+from contracts.workplace import WorkplaceSystem
 
 pytestmark = pytest.mark.unit
 
 INSTANCE = WebhookInstance(
     instance_ref="ref-2",
     name="deploys",
-    owner=Owner("sre", "sre@example.com"),
+    owner=Owner("sre", TeamConversation(WorkplaceSystem.SLACK, "T1", "C-TEAM")),
     auth_tier=AuthTier.LEGACY,
     protocol="legacy_slack_json",
     sender_kinds=(),

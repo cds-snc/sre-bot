@@ -12,6 +12,9 @@ sweeper. The inbox is the one retry point: a post is never retried in process, a
 platform's ``retry_after`` sets the item's next attempt (decisions/outbound-clients.md). Each
 finished target is recorded on the item, so a retry repeats none of them.
 
+``WebhookAdminService`` is the control plane, the one writer of instances besides the transitional
+writers decisions/webhooks.md Migration tolerates: reads, guarded writes and replay, each write audited.
+
 ``observe_delivery`` records on an instance what a delivery the legacy route answered showed,
 so protocols are learned from traffic (decisions/webhooks.md section 10).
 """
@@ -33,9 +36,27 @@ from typing import Any
 
 import structlog
 
+from capabilities.audit.api import AuditCaller, AuditEvent, AuditOutcome, AuditTarget, AuditTrail
+from capabilities.webhooks.domain.admin import (
+    DeliveryView,
+    InstanceField,
+    InstanceObservations,
+    InstancePage,
+    InstancePatch,
+    InstanceRecord,
+    PatchRules,
+    decode_page_token,
+    delivery_id_of,
+    delivery_view,
+    encode_page_token,
+    patch_problem,
+    patched,
+)
 from capabilities.webhooks.domain.events import EventType, InboundEvent, JsonDocument
 from capabilities.webhooks.domain.extensions import EventAction, EventConsumer, EventContext, EventHandler, StepLog
 from capabilities.webhooks.domain.inbox import (
+    REPLAYABLE_STATES,
+    DeliveryOutcome,
     InboxItem,
     ItemKind,
     ItemState,
@@ -46,16 +67,27 @@ from capabilities.webhooks.domain.inbox import (
     emptied,
     finished,
     handler_target,
+    item_key,
     new_item,
     next_retry_at,
     post_target,
     recorded_steps,
+    replayed,
     retry_scheduled,
     step_target,
     with_target_done,
 )
 from capabilities.webhooks.domain.interpret import Delivery, Matched, RenderFailed, Suppressed, Unmatched, interpret
-from capabilities.webhooks.domain.kinds import Destination, InstanceState, SenderKind, WebhookInstance, first_match, resolve_kinds
+from capabilities.webhooks.domain.kinds import (
+    PASSTHROUGH_PROTOCOL,
+    UNSIGNED_PROTOCOLS,
+    Destination,
+    InstanceState,
+    SenderKind,
+    WebhookInstance,
+    first_match,
+    resolve_kinds,
+)
 from capabilities.webhooks.domain.messages import (
     FallbackMessage,
     OutboundMessage,
@@ -70,7 +102,15 @@ from capabilities.webhooks.domain.observation import (
     media_class,
     plan_observation,
 )
-from capabilities.webhooks.interfaces import ChannelPoster, DeliveryPoster, InboxStore, SubscriptionConfirmer, WebhookStore
+from capabilities.webhooks.interfaces import (
+    ChannelPoster,
+    DeliveryPoster,
+    InboxStore,
+    InstanceRecords,
+    SubscriptionConfirmer,
+    WebhookAdmin,
+    WebhookStore,
+)
 from capabilities.webhooks.schemas import HANDLER_ID_PATTERN, sender_kinds_content_kind
 from capabilities.webhooks.settings import WebhooksSettings, get_webhooks_settings
 from capabilities.webhooks.store import INSTANCE_REF, instances_table
@@ -78,10 +118,11 @@ from contracts.content import ContentCatalogue
 from contracts.i18n.translator import Translator
 from contracts.languages import LanguagePolicy, MultilingualText
 from contracts.operations import OperationResult, OperationStatus
+from contracts.operations.codes import ErrorCode
 from contracts.plugins.extension_points import ExtensionPointContext
 from contracts.records import RecordStore, RecordTable
 from contracts.services import ServiceResolver, ServiceScopeOpener
-from contracts.workplace import WorkplaceSystem
+from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 
 logger = structlog.get_logger()
 
@@ -223,11 +264,6 @@ def fallback_message(
     return FallbackMessage(header=header, source=source, body=fallback_body(decoded, limit))
 
 
-PASSTHROUGH_PROTOCOL = "legacy_slack_json"
-# Protocols that verify no sender: a kind that names a handler never runs on them.
-UNSIGNED_PROTOCOLS = frozenset({PASSTHROUGH_PROTOCOL})
-
-
 class IngestOutcome(StrEnum):
     """What persisting a delivery came to; the route answers each."""
 
@@ -246,7 +282,7 @@ class _Run:
     transient: bool = False
     retry_after: float | None = None
     permanent: list[str] = field(default_factory=list)
-    render_problem: str | None = None
+    render_problem: DeliveryOutcome | None = None
     kind_id: str | None = None
     sensitive: bool = False
 
@@ -364,16 +400,16 @@ class WebhookProcessor:
                 continue
             item = fresh.data
             if item.attempts >= self._settings.retry_max_attempts:
-                await self._dead(item, reason="attempts")
+                await self._dead(item, reason=DeliveryOutcome.ATTEMPTS)
                 continue
             instance = await self._instances.by_ref(item.instance_ref)
             if instance.status is OperationStatus.NOT_FOUND:
-                await self._dead(item, reason="instance_not_found")
+                await self._dead(item, reason=DeliveryOutcome.INSTANCE_NOT_FOUND)
                 continue
             if not instance.is_success or instance.data is None:
                 continue
             if instance.data.state is InstanceState.DISABLED:
-                await self._dead(item, reason="instance_disabled")
+                await self._dead(item, reason=DeliveryOutcome.INSTANCE_DISABLED)
                 continue
             owned = claimed(item, owner=self._new_token(), now=now, lease_seconds=self._lease_seconds)
             result = await self._inbox.replace(item, owned)
@@ -457,7 +493,7 @@ class WebhookProcessor:
                 message = run.item.envelope if isinstance(run.item.envelope, Mapping) else {}
                 return EventType.SLACK_PASSTHROUGH, PassthroughMessage(message)
             case Unmatched():
-                run.render_problem = "unmatched"
+                run.render_problem = DeliveryOutcome.UNMATCHED
             case RenderFailed(kind_id=kind_id, field=field_name, reason=reason):
                 if run.render_problem is None:
                     logger.warning(
@@ -467,7 +503,7 @@ class WebhookProcessor:
                         field=field_name,
                         reason=reason,
                     )
-                run.render_problem, run.kind_id = "render_failed", kind_id
+                run.render_problem, run.kind_id = DeliveryOutcome.RENDER_FAILED, kind_id
         fallback = fallback_message(
             self._translator, languages, source=instance.name, decoded=run.item.envelope, limit=self._settings.max_render_chars
         )
@@ -507,7 +543,7 @@ class WebhookProcessor:
             result = await session.post(destination, message)
             if not await self._record(run, target, result):
                 return
-        if run.render_problem == "unmatched":
+        if run.render_problem is DeliveryOutcome.UNMATCHED:
             logger.info("webhook_unmatched", instance_ref=instance.instance_ref, protocol=instance.protocol)
         if kinds:
             await self._features(run, instance, kinds)
@@ -581,7 +617,7 @@ class WebhookProcessor:
         item = run.item
         if run.transient:
             if item.attempts >= self._settings.retry_max_attempts:
-                await self._dead(item, reason="attempts", kind_id=run.kind_id)
+                await self._dead(item, reason=DeliveryOutcome.ATTEMPTS, kind_id=run.kind_id)
                 return
             retry_at = next_retry_at(
                 self._clock(),
@@ -591,21 +627,267 @@ class WebhookProcessor:
                 max_seconds=self._settings.retry_max_seconds,
                 random=self._jitter,
             )
-            await self._inbox.replace(item, retry_scheduled(item, retry_at=retry_at, error="transient"))
+            await self._inbox.replace(item, retry_scheduled(item, retry_at=retry_at, error=DeliveryOutcome.TRANSIENT))
         elif run.permanent:
-            await self._dead(item, reason="permanent", kind_id=run.kind_id)
+            await self._dead(item, reason=DeliveryOutcome.PERMANENT, kind_id=run.kind_id)
         elif run.render_problem is not None:
             await self._inbox.replace(item, finished(item, ItemState.RENDER_FAILED, error=run.render_problem))
         else:
             done = finished(item, ItemState.DONE)
             await self._inbox.replace(item, emptied(done) if run.sensitive else done)
 
-    async def _dead(self, item: InboxItem, *, reason: str, kind_id: str | None = None) -> None:
+    async def _dead(self, item: InboxItem, *, reason: DeliveryOutcome, kind_id: str | None = None) -> None:
         result = await self._inbox.replace(item, finished(item, ItemState.DEAD, error=reason))
         if result.data is not None:
             logger.error(
                 "webhook_dead_lettered", instance_ref=item.instance_ref, kind_id=kind_id, attempts=item.attempts, reason=reason
             )
+
+
+_INSTANCE_TARGET = "webhook_instance"
+UPDATE_ACTION = "webhooks.instance.update"
+DISABLE_ACTION = "webhooks.instance.disable"
+ENABLE_ACTION = "webhooks.instance.enable"
+REPLAY_ACTION = "webhooks.delivery.replay"
+_CHANGED = "the instance changed since it was read"
+
+
+@dataclass(frozen=True)
+class _Refusal:
+    code: ErrorCode
+    message: str
+
+
+type _Plan = tuple[InstanceRecord, frozenset[InstanceField]] | _Refusal | None
+
+
+def _relay[T](result: OperationResult[Any]) -> OperationResult[T]:
+    return OperationResult.error(
+        result.status, result.message or "the webhook store refused", result.error_code, result.retry_after
+    )
+
+
+def _invalid[T](message: str) -> OperationResult[T]:
+    return OperationResult.permanent_error(message, ErrorCode.INVALID_REQUEST)
+
+
+class WebhookAdminService(WebhookAdmin):
+    """The control plane over the instances table and the inbox (decisions/webhooks.md 5b).
+
+    Every write reads the record, checks it, then writes the changed fields with the next revision and
+    a write id of its own, guarded on the revision read. A refusal after the caller was authorized is
+    audited with the revision read; an applied write with the revision written. A failed audit record
+    is logged by the trail and never undoes the change.
+    """
+
+    def __init__(
+        self,
+        *,
+        instances: InstanceRecords,
+        inbox: InboxStore,
+        audit: AuditTrail,
+        catalogue: ContentCatalogue,
+        systems: ConfiguredSystems,
+        settings: WebhooksSettings,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        new_write_id: Callable[[], str] = lambda: uuid.uuid4().hex,
+    ) -> None:
+        self._instances = instances
+        self._inbox = inbox
+        self._audit = audit
+        self._catalogue = catalogue
+        self._systems = systems
+        self._settings = settings
+        self._clock = clock
+        self._new_write_id = new_write_id
+
+    async def get(self, instance_ref: str) -> OperationResult[InstanceRecord]:
+        """One record."""
+        return await self._instances.record_by_ref(instance_ref)
+
+    async def list_instances(self, page_size: int | None = None, page_token: str | None = None) -> OperationResult[InstancePage]:
+        """One page of the whole table read under [webhooks] max_instances, sorted by ``instance_ref``."""
+        size = self._settings.admin_page_size_default if page_size is None else page_size
+        if not 1 <= size <= self._settings.admin_page_size_max:
+            return _invalid(f"page_size is between 1 and {self._settings.admin_page_size_max}")
+        after = None if page_token is None else decode_page_token(page_token)
+        if page_token is not None and after is None:
+            return _invalid("page_token is not one this listing issued")
+        read = await self._instances.all_records(self._settings.max_instances)
+        if read.data is None:
+            return _relay(read)
+        remaining = [
+            record for record in sorted(read.data, key=lambda r: r.instance_ref) if after is None or record.instance_ref > after
+        ]
+        page = tuple(remaining[:size])
+        token = encode_page_token(page[-1].instance_ref) if len(remaining) > size else None
+        return OperationResult.success(data=InstancePage(records=page, next_page_token=token))
+
+    async def observations(self, instance_ref: str) -> OperationResult[InstanceObservations]:
+        """What the legacy route observed."""
+        return await self._instances.observations(instance_ref)
+
+    async def deliveries(self, instance_ref: str, limit: int | None = None) -> OperationResult[tuple[DeliveryView, ...]]:
+        """The instance's last deliveries under [webhooks] admin_deliveries_default and admin_deliveries_max."""
+        size = self._settings.admin_deliveries_default if limit is None else limit
+        if not 1 <= size <= self._settings.admin_deliveries_max:
+            return _invalid(f"limit is between 1 and {self._settings.admin_deliveries_max}")
+        found = await self._instances.record_by_ref(instance_ref)
+        if found.data is None:
+            return _relay(found)
+        items = await self._inbox.by_instance(instance_ref, size)
+        if items.data is None:
+            return _relay(items)
+        return OperationResult.success(data=tuple(delivery_view(item) for item in items.data))
+
+    async def update(
+        self, caller: AuditCaller, instance_ref: str, patch: InstancePatch, *, if_match: int | None, reason: str | None = None
+    ) -> OperationResult[InstanceRecord]:
+        """Write the masked fields; refused without ``if_match``."""
+        if if_match is None:
+            message = "an update names the revision it read"
+            return await self._refuse(caller, UPDATE_ACTION, instance_ref, None, ErrorCode.PRECONDITION_REQUIRED, message)
+
+        def plan(record: InstanceRecord) -> _Plan:
+            rules = PatchRules(
+                kinds=self._catalogue.items(sender_kinds_content_kind()),
+                tenants=self._systems.tenants(),
+                max_kinds=self._settings.max_kinds_per_instance,
+                max_text_chars=self._settings.admin_text_max_chars,
+            )
+            problem = patch_problem(record, patch, rules)
+            return _Refusal(ErrorCode.INVALID_REQUEST, problem) if problem else (patched(record, patch), patch.fields)
+
+        return await self._write(caller, UPDATE_ACTION, instance_ref, if_match, reason, plan)
+
+    async def disable(
+        self, caller: AuditCaller, instance_ref: str, *, if_match: int | None = None, reason: str | None = None
+    ) -> OperationResult[InstanceRecord]:
+        """Write ``state`` disabled."""
+        return await self._set_state(caller, DISABLE_ACTION, instance_ref, InstanceState.DISABLED, if_match, reason)
+
+    async def enable(
+        self, caller: AuditCaller, instance_ref: str, *, if_match: int | None = None, reason: str | None = None
+    ) -> OperationResult[InstanceRecord]:
+        """Write ``state`` active."""
+        return await self._set_state(caller, ENABLE_ACTION, instance_ref, InstanceState.ACTIVE, if_match, reason)
+
+    async def replay(
+        self, caller: AuditCaller, instance_ref: str, item_id: str, *, reason: str | None = None
+    ) -> OperationResult[DeliveryView]:
+        """Make a dead or render_failed item due now; its key is built from ``instance_ref``."""
+        found = await self._instances.record_by_ref(instance_ref)
+        if found.data is None:
+            return await self._missing(caller, REPLAY_ACTION, instance_ref, found)
+        delivery_id = delivery_id_of(item_id)
+        current = await self._inbox.get(item_key(instance_ref, delivery_id)) if delivery_id else None
+        if current is None or current.status is OperationStatus.NOT_FOUND:
+            return await self._refuse(
+                caller, REPLAY_ACTION, instance_ref, None, ErrorCode.NOT_FOUND, "no such delivery", OperationStatus.NOT_FOUND
+            )
+        if current.data is None:
+            return _relay(current)
+        item = current.data
+        if item.state not in REPLAYABLE_STATES:
+            message = "only a dead or render_failed delivery is replayed"
+            return await self._refuse(caller, REPLAY_ACTION, instance_ref, None, ErrorCode.INVALID_STATE, message)
+        new = replayed(item, now=self._clock(), ttl_seconds=self._settings.inbox_ttl_seconds)
+        written = await self._inbox.replace(item, new)
+        if not written.is_success:
+            return _relay(written)
+        if written.data is None:
+            message = "the delivery changed since it was read"
+            return await self._refuse(caller, REPLAY_ACTION, instance_ref, None, ErrorCode.PRECONDITION_FAILED, message)
+        await self._record(caller, REPLAY_ACTION, instance_ref, None, None, reason)
+        logger.info("webhook_delivery_replayed", instance_ref=instance_ref)
+        return OperationResult.success(data=delivery_view(new))
+
+    async def _set_state(
+        self, caller: AuditCaller, action: str, instance_ref: str, state: InstanceState, if_match: int | None, reason: str | None
+    ) -> OperationResult[InstanceRecord]:
+        def plan(record: InstanceRecord) -> _Plan:
+            return None if record.state is state else (replace(record, state=state), frozenset({InstanceField.STATE}))
+
+        return await self._write(caller, action, instance_ref, if_match, reason, plan)
+
+    async def _write(
+        self,
+        caller: AuditCaller,
+        action: str,
+        instance_ref: str,
+        if_match: int | None,
+        reason: str | None,
+        plan: Callable[[InstanceRecord], _Plan],
+    ) -> OperationResult[InstanceRecord]:
+        read = await self._instances.record_by_ref(instance_ref)
+        if read.data is None:
+            return await self._missing(caller, action, instance_ref, read)
+        record = read.data
+        if record.unreadable:
+            message = f"the record holds values this release cannot read: {', '.join(sorted(record.unreadable))}"
+            return await self._refuse(caller, action, instance_ref, record.revision, ErrorCode.INVALID_STATE, message)
+        if if_match is not None and if_match != record.revision:
+            return await self._refuse(caller, action, instance_ref, record.revision, ErrorCode.PRECONDITION_FAILED, _CHANGED)
+        planned = plan(record)
+        if isinstance(planned, _Refusal):
+            return await self._refuse(caller, action, instance_ref, record.revision, planned.code, planned.message)
+        if planned is None:
+            return OperationResult.success(data=record)
+        new, fields = planned
+        written = await self._instances.update_guarded(new, fields, revision=record.revision, write_id=self._new_write_id())
+        if not written.is_success:
+            return written
+        if written.data is None:
+            return await self._refuse(caller, action, instance_ref, record.revision, ErrorCode.PRECONDITION_FAILED, _CHANGED)
+        await self._record(caller, action, instance_ref, written.data.revision, None, reason)
+        logger.info("webhook_instance_written", action=action, instance_ref=instance_ref, revision=written.data.revision)
+        return OperationResult.success(data=written.data)
+
+    async def _missing[T](
+        self, caller: AuditCaller, action: str, instance_ref: str, result: OperationResult[Any]
+    ) -> OperationResult[T]:
+        if result.status is not OperationStatus.NOT_FOUND:
+            return _relay(result)
+        return await self._refuse(
+            caller, action, instance_ref, None, ErrorCode.NOT_FOUND, "no such instance", OperationStatus.NOT_FOUND
+        )
+
+    async def _refuse[T](
+        self,
+        caller: AuditCaller,
+        action: str,
+        instance_ref: str,
+        revision: int | None,
+        code: ErrorCode,
+        message: str,
+        status: OperationStatus = OperationStatus.PERMANENT_ERROR,
+    ) -> OperationResult[T]:
+        await self._record(caller, action, instance_ref, revision, code, message)
+        logger.info("webhook_admin_refused", action=action, instance_ref=instance_ref, error_code=code.value)
+        return OperationResult.error(status, message, code)
+
+    async def _record(
+        self,
+        caller: AuditCaller,
+        action: str,
+        instance_ref: str,
+        revision: int | None,
+        code: ErrorCode | None,
+        reason: str | None,
+    ) -> None:
+        await self._audit.record(
+            AuditEvent(
+                actor=caller.actor,
+                action=action,
+                target=AuditTarget(kind=_INSTANCE_TARGET, id=instance_ref, revision=revision),
+                outcome=AuditOutcome.APPLIED if code is None else AuditOutcome.REFUSED,
+                surface=caller.surface,
+                occurred_at=self._clock(),
+                error_code=code,
+                reason=reason,
+                source_address=caller.source_address,
+            )
+        )
 
 
 @lru_cache(maxsize=1)

@@ -3,10 +3,10 @@ id: TASK-206
 title: >-
   Bound DynamoDB spend: a monthly budget alarm, and ceilings on the webhook
   indexes
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-08T19:59:00Z'
-updated_date: '2026-12-08T21:31:00Z'
+updated_date: '2026-12-09T13:51:00Z'
 labels:
   - terraform
   - cost
@@ -41,7 +41,7 @@ Production-changing (new terraform resources, possibly lower ceilings): states i
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 A monthly DynamoDB cost budget exists in terraform with actual and forecast notifications to the cloudwatch_warning topic; amount and thresholds are variables with defaults
-- [ ] #2 The topic and key policies let the budgets service publish under source conditions, and the apply creates the notifications (Budgets refuses a topic it cannot publish to); a read-only post-apply check lists the budget and its notifications
+- [x] #2 The topic and key policies let the budgets service publish under source conditions, and the apply creates the notifications (Budgets refuses a topic it cannot publish to); a read-only post-apply check lists the budget and its notifications
 - [x] #3 The ceiling defaults are set from the measured 30-day peak with stated headroom (totals only in the notes), or kept with the reason
 - [x] #4 decisions/deployment.md Capacity records the budget alarm as the spend bound beside the rate ceiling, with a dated Changes line
 - [x] #5 terraform fmt and validate pass; the PR states blast radius and the one-revert rollback
@@ -88,4 +88,12 @@ Gates 2026-12-08 (cd app, under flock, sequential): mypy . --exclude .venv: Foun
 Plan comment read 2026-12-08 (human): add aws_budgets_budget.dynamodb and aws_sns_topic_policy.cloudwatch_warning; update the two webhook tables, aws_kms_key.sns_cloudwatch and aws_iam_policy.sre-bot_secrets_manager; nothing replaced or destroyed. The IAM policy line is a deferred read: its document reads every table ARN, so an update to any listed table defers it to apply, and the ARNs do not change (the 2026-12-08 21:01 apply showed the same line and ended 0 added, 4 changed, the four tables only). Expected apply: 2 added, 3 changed, 0 destroyed.
 
 Review (Copilot, #1948, two threads): an empty actual or forecast percentage list passed the validation and left the budget without that alert; each list now also requires length > 0. Exercised in a scratch module holding only the budget variables: defaults plan clean; [] for either list and [0] are refused with their messages. terraform fmt and validate pass.
+
+2026-12-09 AC #2 verified after the apply (#1948 merged 2026-12-08, ae25230b; Terraform Apply success: 2 added, 3 changed, 0 destroyed). Read-only post-apply listing (human, local AWS; totals only): one COST MONTHLY budget, limit 10 USD, one service filter value; 3 notifications (ACTUAL 80 and 100, FORECASTED 100, PERCENTAGE), each with 1 SNS subscriber, the warning topic; topic policy 2 statements: the default owner statement and BudgetsPublish for the budgets service under aws:SourceAccount and aws:SourceArn.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A monthly AWS Budgets cost budget on DynamoDB (default 10 USD; actual alerts at 80 and 100 percent, forecast at 100) publishes to the cloudwatch_warning topic, whose topic and KMS key policies let the budgets service publish under source conditions. The webhook tables' three indexes carry the on-demand ceiling variables, with a declaration test. Ceiling defaults stay 1000 (the measured peak does not size them yet; the budget bounds spend). deployment.md Capacity names the ceiling as the rate bound and the budget as the spend bound, and adds the resource-policy source-condition rule. Applied green (2 added, 3 changed, 0 destroyed); the post-apply listing confirmed the budget, its three notifications and the topic policy.
+<!-- SECTION:FINAL_SUMMARY:END -->

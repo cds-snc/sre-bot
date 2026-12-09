@@ -10,10 +10,11 @@ from datetime import timedelta
 import pytest
 
 from capabilities.webhooks.domain.inbox import ItemKind, ProtocolDelivery, Rejection, RejectReason
-from capabilities.webhooks.domain.kinds import AuthTier, Owner, WebhookInstance
+from capabilities.webhooks.domain.kinds import AuthTier, Owner, TeamConversation, WebhookInstance
 from capabilities.webhooks.entrypoints.http_aws_sns import AwsSnsProtocol
 from capabilities.webhooks.settings import get_webhooks_settings
 from contracts.operations import OperationResult
+from contracts.workplace import WorkplaceSystem
 from tests.unit.capabilities.webhooks.sns_signing import (
     CERT_URL,
     SENT_AT,
@@ -31,7 +32,7 @@ def _instance(topic_arns: tuple[str, ...] = ()) -> WebhookInstance:
     return WebhookInstance(
         instance_ref="ref-1",
         name="budgets",
-        owner=Owner("sre", "sre@example.com"),
+        owner=Owner("sre", TeamConversation(WorkplaceSystem.SLACK, "T1", "C-TEAM")),
         auth_tier=AuthTier.LEGACY,
         protocol="aws_sns",
         sender_kinds=("budget-alert",),

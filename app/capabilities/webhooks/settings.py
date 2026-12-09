@@ -110,6 +110,16 @@ class WebhooksSettings(ConfigurationSlice):
         default=86400, ge=60, description="How long a fetched SNS certificate is kept."
     )
     sns_certificate_cache_size: int = Field(default=32, ge=1, description="Most SNS certificates kept at once.")
+    max_instances: int = Field(
+        default=500, ge=1, description="Most instances the admin listing reads; past it the listing fails whole."
+    )
+    admin_page_size_default: int = Field(default=50, ge=1, description="Instances on a listing page when none is asked.")
+    admin_page_size_max: int = Field(default=200, ge=1, description="Most instances one listing page may ask for.")
+    admin_deliveries_default: int = Field(default=50, ge=1, description="Deliveries listed when no limit is asked.")
+    admin_deliveries_max: int = Field(default=200, ge=1, description="Most deliveries one listing may ask for.")
+    admin_text_max_chars: int = Field(
+        default=100, ge=1, description="Longest instance name and owner team identifier an update may write."
+    )
     # TODO(TASK-37.6.2): the upgrade_* keys are deleted with the instance upgrade job.
     upgrade_mode: UpgradeMode = Field(
         default=UpgradeMode.OFF, description="Webhook instance upgrade job mode: off (not registered), dry_run or apply."
@@ -136,6 +146,10 @@ class WebhooksSettings(ConfigurationSlice):
             raise ValueError("sns_max_message_age_seconds must not exceed inbox_ttl_seconds")
         if self.retry_base_seconds > self.retry_max_seconds:
             raise ValueError("retry_base_seconds must not exceed retry_max_seconds")
+        if self.admin_page_size_default > self.admin_page_size_max:
+            raise ValueError("admin_page_size_default must not exceed admin_page_size_max")
+        if self.admin_deliveries_default > self.admin_deliveries_max:
+            raise ValueError("admin_deliveries_default must not exceed admin_deliveries_max")
         return self
 
     def limits(self) -> WebhookLimits:

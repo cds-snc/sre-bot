@@ -43,6 +43,18 @@ class ItemState(StrEnum):
 DUE_STATES = frozenset({ItemState.PROCESSING, ItemState.RETRY})
 
 
+class DeliveryOutcome(StrEnum):
+    """Why an item is waiting for a retry or ended without being done, as its ``last_error`` records it."""
+
+    TRANSIENT = "transient"
+    ATTEMPTS = "attempts"
+    INSTANCE_NOT_FOUND = "instance_not_found"
+    INSTANCE_DISABLED = "instance_disabled"
+    PERMANENT = "permanent"
+    UNMATCHED = "unmatched"
+    RENDER_FAILED = "render_failed"
+
+
 class RejectReason(StrEnum):
     """Why a protocol refused a delivery; the HTTP entrypoint maps each to its status."""
 
@@ -100,7 +112,7 @@ class InboxItem:
     done_targets: frozenset[str] = field(default=frozenset())
     fingerprint: tuple[str, ...] = ()
     subscribe_url: str | None = None
-    last_error: str | None = None
+    last_error: DeliveryOutcome | None = None
 
 
 def item_key(instance_ref: str, delivery_id: str) -> str:
@@ -138,6 +150,17 @@ def new_item(
     )
 
 
+def replayed(item: InboxItem, *, now: datetime, ttl_seconds: int) -> InboxItem:
+    """A dead or render_failed item due now for a fresh run: attempts reset, its life extended, its progress kept."""
+    epoch = int(now.timestamp())
+    return replace(
+        item, state=ItemState.RETRY, owner=None, due_at=epoch, attempts=0, expires_at=epoch + ttl_seconds, last_error=None
+    )
+
+
+REPLAYABLE_STATES = frozenset({ItemState.DEAD, ItemState.RENDER_FAILED})
+
+
 def claimable(item: InboxItem, now: datetime) -> bool:
     """True when a retry is due or a processing lease has run out."""
     return item.state in DUE_STATES and item.due_at is not None and item.due_at <= now.timestamp()
@@ -160,14 +183,14 @@ def emptied(item: InboxItem) -> InboxItem:
     return replace(item, envelope={})
 
 
-def finished(item: InboxItem, state: ItemState, *, error: str | None = None) -> InboxItem:
+def finished(item: InboxItem, state: ItemState, *, error: DeliveryOutcome | None = None) -> InboxItem:
     """The item in a terminal state, out of the due index and owned by no one."""
     if state in DUE_STATES:
         raise ValueError(f"{state} is not a terminal state")
     return replace(item, state=state, owner=None, due_at=None, last_error=error)
 
 
-def retry_scheduled(item: InboxItem, *, retry_at: int, error: str) -> InboxItem:
+def retry_scheduled(item: InboxItem, *, retry_at: int, error: DeliveryOutcome) -> InboxItem:
     """The item waiting for its next attempt at ``retry_at``."""
     return replace(item, state=ItemState.RETRY, owner=None, due_at=retry_at, last_error=error)
 

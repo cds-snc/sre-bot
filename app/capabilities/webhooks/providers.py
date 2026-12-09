@@ -10,10 +10,11 @@ from collections.abc import Mapping
 from functools import lru_cache
 from types import MappingProxyType
 
+from capabilities.audit.api import build_audit_trail
 from capabilities.webhooks.adapters.aws_sns import AwsSnsHttp, build_aws_sns_http
 from capabilities.webhooks.adapters.slack import build_slack_poster
 from capabilities.webhooks.interfaces import ChannelPoster, SubscriptionConfirmer
-from capabilities.webhooks.service import WebhookExtensions, WebhookProcessor
+from capabilities.webhooks.service import WebhookAdminService, WebhookExtensions, WebhookProcessor
 from capabilities.webhooks.settings import get_webhooks_settings
 from capabilities.webhooks.store import RecordInboxStore, RecordWebhookStore, inbox_table, instances_table
 from contracts.content import ContentCatalogue
@@ -21,7 +22,7 @@ from contracts.i18n.translator import Translator
 from contracts.languages import LanguagePolicy
 from contracts.records import RecordStore
 from contracts.services import ServiceResolver
-from contracts.workplace import WorkplaceSystem
+from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 
 
 def build_channel_posters() -> Mapping[WorkplaceSystem, ChannelPoster]:
@@ -72,5 +73,19 @@ def build_processor(
         extensions=services.get(WebhookExtensions),
         posters=get_channel_posters() if posters is None else posters,
         confirmer=confirmer,
+        settings=settings,
+    )
+
+
+def build_webhook_admin(services: ServiceResolver) -> WebhookAdminService:
+    """The control plane on the resolved records contract, the audit trail and the configured workplaces."""
+    settings = get_webhooks_settings()
+    records = services.get(RecordStore)
+    return WebhookAdminService(
+        instances=RecordWebhookStore(records, instances_table(settings.instances_table_name)),
+        inbox=RecordInboxStore(records, inbox_table(settings.inbox_table_name)),
+        audit=build_audit_trail(services),
+        catalogue=services.get(ContentCatalogue),
+        systems=services.get(ConfiguredSystems),
         settings=settings,
     )
