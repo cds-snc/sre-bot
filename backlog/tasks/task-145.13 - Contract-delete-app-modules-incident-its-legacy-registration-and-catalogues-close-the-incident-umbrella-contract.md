@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-10-09 16:43
-updated_date: '2026-12-07T16:36:00Z'
+updated_date: '2026-12-09T16:53:00Z'
 labels:
   - incident
   - features
@@ -52,7 +52,7 @@ THIS SLICE
 - [ ] #9 legacy_sre_web_client_seam (tests/integration/legacy_surface/conftest.py) and app/bin/baselines/test_seams_legacy.txt line 20 are deleted once no pin reaches a legacy /sre incident subcommand (moved from TASK-145.8.5, OQ4 2026-11-16)
 - [ ] #10 The value-scoped legacy attachment aliases (archive_channel: archive, ignore, schedule_retro) are removed, and the core roles read bridge and the job's Drive roles input (TASK-145.8.5.1, TASK-145.7.12) are deleted once a production run reports nothing pending
 - [ ] #11 IncidentConversation.post takes MultilingualText only (the plain-text form TASK-193 kept during the migration is removed)
-- [ ] #12 The incident legacy upgrade job rerun (dry run, then apply) after the last legacy writer is gone is recorded in the notes, with pending 0 and unbound empty (moved from TASK-145.12.2 on 2026-12-01)
+- [x] #12 The incident legacy upgrade job rerun (dry run, then apply when the dry run plans any write) after the last legacy writer is gone is recorded in the notes, with pending 0 and unbound empty (moved from TASK-145.12.2 on 2026-12-01; apply skippable 2026-12-09, human)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -106,6 +106,8 @@ Deleting the legacy module is final for the surfaces already cut over; a revert 
 2026-11-09 (human, Stack L OQ12): no longer waits on TASK-165.1 or TASK-146.3: declare invites on-call through the capability inside TASK-145.7 (146.3 delivered there); the only remnant is the read-only schedule-source adapter owned by 165.1, outside modules/incident. The dev incident commands are deleted by TASK-145.12 (OQ17).
 
 2026-11-17 (TASK-145.8.6): add to the deletion list: the retired-surface pin test_incident_create_retired_surface.py, its INVENTORY.md row, and the legacy create-folder deprecation text (incident_helper; tells users to run a create folder form that never existed).
+
+Rerun (row 18.L12), 2026-12-09: production dry run (#1952, 4d64e9e7, deployed 16:26 UTC) reported at 16:36 and 16:41 UTC, both identical: outcome succeeded, failures none, scanned 351, already_upgraded 351, to_upgrade 0, upgraded 0, pending 0, bindings_put 0, marker_raised 0, unbound empty, unmatched_status empty, unreadable empty, roles_to_map 0, roles_none 315, roles_unread empty, dropped 8 (field roles only), tenant_check verified. Nothing to upgrade, so the apply step was skipped (human, 2026-12-09; incident-management.md Migration rule 3 amended) and the mode went back to off. No incident_legacy_field_dropped warning was logged since the deploy (the batch run reports its drops; the README's per-drop warning did not appear). This report is the 'production run reports nothing pending' that ACs #5 and #10 wait on; #8 follows with the job's deletion.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
