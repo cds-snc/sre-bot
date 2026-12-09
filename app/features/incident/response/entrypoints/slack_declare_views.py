@@ -1,4 +1,4 @@
-"""Block Kit views of the declare: the loading view, the declare form and the success view.
+"""Block Kit views of the declare: the loading view, the declare form, the success view and the notice view.
 
 The form carries its language in the locale button's value, which the toggle flips
 and the submission's success view reads; its private metadata is the caller's
@@ -143,6 +143,16 @@ def build_success_view(*, locale: str, channel_id: str) -> dict[str, Any]:
             _section(_t("success.brief_up", locale)),
             _section(_t("success.planned_testing", locale)),
         ],
+    }
+
+
+def build_notice_view(*, locale: str, text: str) -> dict[str, Any]:
+    """The view a refused declare, or one that made no channel, leaves open: ``text`` and a close button."""
+    return {
+        "type": "modal",
+        "title": _plain(_t("modal.title", locale)),
+        "close": _plain(_t("success.close", locale)),
+        "blocks": [_section(text)],
     }
 
 

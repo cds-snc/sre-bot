@@ -3,8 +3,8 @@
 Pure builders over the real catalogues (the directory's conftest loads them).
 Assertions are on what the user sees and on the ids the handlers read back: the
 products in label order, unset then the offered severities in the configured order, both yes/no questions defaulting to no, the locale carried
-on the locale button, the product block left out with no placements, and the
-success view naming the channel.
+on the locale button, the product block left out with no placements, the
+success view naming the channel, and the notice view closing on the given text.
 """
 
 import pytest
@@ -17,6 +17,7 @@ from features.incident.response.entrypoints.slack_declare_views import (
     LOCALE_ACTION_ID,
     build_declare_view,
     build_loading_view,
+    build_notice_view,
     build_success_view,
     form_locale,
     toggled,
@@ -107,3 +108,13 @@ def test_the_loading_and_success_views() -> None:
     success = build_success_view(locale="en-US", channel_id="C0NEW")
     assert success["blocks"][0]["text"]["text"] == "Incident successfully created"
     assert "<#C0NEW>" in success["blocks"][1]["text"]["text"]
+
+
+def test_the_notice_view_shows_the_text_alone_with_the_close_button_in_the_forms_language() -> None:
+    notice = build_notice_view(locale="fr-FR", text=":warning: refused")
+
+    assert notice["type"] == "modal"
+    assert notice["title"]["text"] == "IFS - Lancer un incident"
+    assert notice["blocks"] == [{"type": "section", "text": {"type": "mrkdwn", "text": ":warning: refused"}}]
+    assert "submit" not in notice
+    assert notice["close"]["text"] == build_success_view(locale="fr-FR", channel_id="C0NEW")["close"]["text"]

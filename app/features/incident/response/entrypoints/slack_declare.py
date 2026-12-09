@@ -8,12 +8,19 @@ language, keeping the typed name.
 
 The form's submission is validated before its single ack: a name that is not
 letters, digits, spaces and dashes, or is 60 characters or more, answers the field
-error in the instance languages and declares nothing. A valid one acks, then runs
-``declare`` with the view id as its idempotency key, so a redelivered submission is
-the same incident. The record is written first; then the success view opens on the
-submission's trigger, naming the new channel. A declare that could not record the
-incident, or created no channel, tells the declarer in a direct message; one whose
-later steps failed says so in the incident channel.
+error in the instance languages and declares nothing. A valid one acks with the
+launching view, which keeps the modal open, then runs ``declare`` with the view id as
+its idempotency key, so a redelivered submission is the same incident. The record is
+written first; once the declarer is invited, the open view is updated by its id to the
+success view naming the new channel (decisions/transport-slack.md, Ack-then-work). When
+that update fails (the user closed the modal), the declarer gets the channel link in a
+direct message; a success view shown during the run is shown once more when the run ends,
+since an ack of a redelivered submission would have put the launching view back. When
+the declarer's invite failed, the view shows a notice with the channel link and the
+declarer gets it by direct message too. A declare that could not record the incident, or created no channel,
+updates the view to a notice and tells the declarer in a direct message; a submission
+refused while the same view's declare runs only sends the direct message, leaving the
+view to that run; a declare whose later steps failed says so in the incident channel.
 
 The alert buttons arrive as a legacy attachment's ``interactive_message`` under
 ``incident.response.alert_buttons``, which the webhook producer posts, or its legacy
@@ -41,6 +48,7 @@ import structlog
 
 from contracts.coordination import ClaimResult, ConditionalWriteStore
 from contracts.languages import LanguagePolicy, MultilingualText
+from contracts.operations import OperationResult
 from contracts.operations.codes import ErrorCode
 from contracts.records import RecordStore
 from contracts.services import ServiceScopeOpener
@@ -49,7 +57,7 @@ from contracts.slack.registrar import SlackCommandRegistrar
 from contracts.slack.reply import SlackReplySender
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from features.incident.common.vocabulary import Severity
-from features.incident.core.api import ConversationReference, MessageReference, ReportPlacement
+from features.incident.core.api import ConversationReference, Incident, MessageReference, ReportPlacement
 from features.incident.core.api import translate as t
 from features.incident.response import providers
 from features.incident.response.entrypoints.scope import language_policy, shared_languages
@@ -65,12 +73,22 @@ from features.incident.response.entrypoints.slack_declare_views import (
     SEVERITY_BLOCK_ID,
     build_declare_view,
     build_loading_view,
+    build_notice_view,
     build_success_view,
     form_locale,
     toggled,
     view_locale,
 )
-from features.incident.response.service.declare import ChatSurface, Declared, DeclareRequest, declare
+from features.incident.response.interfaces import DeclareTexts
+from features.incident.response.service.declare import (
+    ChatSurface,
+    Declared,
+    DeclarePolicy,
+    DeclarePorts,
+    DeclareProgress,
+    DeclareRequest,
+    declare,
+)
 from features.incident.response.service.status import StageOutcome
 from features.incident.response.settings import get_incident_response_settings
 
@@ -199,7 +217,7 @@ def handle_locale_toggle(ack: Callable[..., Any], body: dict[str, Any], reply: S
 def handle_declare_submission(
     ack: Callable[..., Any], body: dict[str, Any], reply: SlackReplySender, scopes: ServiceScopeOpener
 ) -> None:
-    """Handle the form's submission: validate, ack once, declare, then open the success view or tell the declarer."""
+    """Handle the form's submission: validate, ack once keeping the modal open, declare, then update the view."""
     view = body.get("view") or {}
     name = (_input_value(view, NAME_BLOCK_ID) or "").strip()
     policy = language_policy(scopes)
@@ -207,17 +225,18 @@ def handle_declare_submission(
     if error is not None:
         ack(response_action="errors", errors={NAME_BLOCK_ID: error})
         return
-    ack()
+    locale = view_locale(view)
+    ack(response_action="update", view=build_loading_view(locale))
 
     user_id = str((body.get("user") or {}).get("id", ""))
-    locale = view_locale(view)
-    log = logger.bind(operation="incident_declare_submission", user_id=user_id, view_id=view.get("id"))
+    view_id = str(view.get("id", ""))
+    log = logger.bind(operation="incident_declare_submission", user_id=user_id, view_id=view_id)
     with scopes.create_scope() as services:
         systems = services.get(ConfiguredSystems)
         tenants = systems.tenants()
         placement = _placement(view, tenants.get(WorkplaceSystem.GOOGLE))
         request = DeclareRequest(
-            idempotency_key=f"slack:{tenants.get(WorkplaceSystem.SLACK, '')}:{view.get('id', '')}",
+            idempotency_key=f"slack:{tenants.get(WorkplaceSystem.SLACK, '')}:{view_id}",
             title=name,
             security_incident=_selected(view, SECURITY_BLOCK_ID) == "yes",
             declarer=user_id,
@@ -232,25 +251,79 @@ def handle_declare_submission(
         )
         declare_policy = providers.declare_policy()
         texts = SlackDeclareTexts(placement, primary=policy.reply_languages(None)[0])
-        result = asyncio.run(declare(request, ports, declare_policy, texts))
-        if result.is_success and result.data is not None:
-            asyncio.run(_warn_followers(result.data, ports.chat, policy))
-    asyncio.run(providers.response_event_sink().send(DECLARE_SUBMITTED, {"user_id": user_id, "view_id": str(view.get("id"))}))
+        progress = _ViewProgress(reply, view_id=view_id, user_id=user_id, locale=locale, log=log)
+        event = {"user_id": user_id, "view_id": view_id}
+        result = asyncio.run(_submitted(request, ports, declare_policy, texts, progress, policy, event))
 
     if not result.is_success or result.data is None:
         log.warning("incident_declare_refused", operation_status=result.status.value, error_code=result.error_code)
-        key = "reply.in_progress" if result.error_code == ErrorCode.DECLARE_IN_PROGRESS else "reply.record_failed"
-        _direct(reply, user_id, _t(key, locale), log)
+        if result.error_code == ErrorCode.DECLARE_IN_PROGRESS:
+            # The run already declaring this view owns it: only the direct message is sent.
+            _direct(reply, user_id, _t("reply.in_progress", locale), log)
+            return
+        _notice(reply, view_id, user_id, _t("reply.record_failed", locale), locale, log)
         return
     conversation = result.data.incident.conversation
     if conversation is None:
         log.warning("incident_declare_no_conversation", incident_id=result.data.incident.id)
-        _direct(reply, user_id, _t("reply.conversation_failed", locale), log)
+        _notice(reply, view_id, user_id, _t("reply.conversation_failed", locale), locale, log)
         return
-    success = build_success_view(locale=locale, channel_id=conversation.vendor_id)
-    opened = reply.open_view(trigger_id=str(body.get("trigger_id", "")), view=success)
-    if not opened.is_success:
-        log.warning("incident_declare_success_view_failed", error_code=opened.error_code)
+    if not progress.told:
+        log.warning("incident_declare_declarer_not_invited", incident_id=result.data.incident.id)
+        text = f"{_t('reply.resources_failed', locale)}\n<#{conversation.vendor_id}>"
+        _notice(reply, view_id, user_id, text, locale, log)
+        return
+    if progress.shown:
+        success = build_success_view(locale=locale, channel_id=conversation.vendor_id)
+        shown_again = reply.update_view(view_id=view_id, view=success)
+        if not shown_again.is_success:
+            log.info("incident_declare_view_refresh_failed", error_code=shown_again.error_code)
+
+
+async def _submitted(
+    request: DeclareRequest,
+    ports: DeclarePorts,
+    declare_policy: DeclarePolicy,
+    texts: DeclareTexts,
+    progress: DeclareProgress,
+    policy: LanguagePolicy,
+    event: dict[str, str],
+) -> OperationResult[Declared]:
+    """Declare, warn the incident channel when a later step failed, then send the Sentinel event."""
+    result = await declare(request, ports, declare_policy, texts, progress)
+    if result.is_success and result.data is not None:
+        await _warn_followers(result.data, ports.chat, policy)
+    await providers.response_event_sink().send(DECLARE_SUBMITTED, event)
+    return result
+
+
+class _ViewProgress:
+    """Shows the declarer the channel in the open modal once invited; a view not updated leaves a direct message."""
+
+    def __init__(
+        self, reply: SlackReplySender, *, view_id: str, user_id: str, locale: str, log: structlog.stdlib.BoundLogger
+    ) -> None:
+        self._reply = reply
+        self._view_id = view_id
+        self._user_id = user_id
+        self._locale = locale
+        self._log = log
+        self.told = False
+        self.shown = False
+
+    async def joined(self, incident: Incident) -> None:
+        conversation = incident.conversation
+        if conversation is None:
+            return
+        self.told = True
+        success = build_success_view(locale=self._locale, channel_id=conversation.vendor_id)
+        updated = await asyncio.to_thread(self._reply.update_view, view_id=self._view_id, view=success)
+        if updated.is_success:
+            self.shown = True
+            return
+        self._log.warning("incident_declare_view_update_failed", error_code=updated.error_code)
+        link = _t("success.user_added", self._locale, channel=f"<#{conversation.vendor_id}>")
+        await asyncio.to_thread(_direct, self._reply, self._user_id, link, self._log)
 
 
 def handle_alert_button(
@@ -469,6 +542,16 @@ def _replace_buttons(
     )
     if not updated.is_success:
         log.warning("incident_alert_buttons_replace_failed", error_code=updated.error_code)
+
+
+def _notice(
+    reply: SlackReplySender, view_id: str, user_id: str, text: str, locale: str, log: structlog.stdlib.BoundLogger
+) -> None:
+    """Update the open view to ``text`` and tell the declarer in a direct message too."""
+    updated = reply.update_view(view_id=view_id, view=build_notice_view(locale=locale, text=text))
+    if not updated.is_success:
+        log.warning("incident_declare_view_update_failed", error_code=updated.error_code)
+    _direct(reply, user_id, text, log)
 
 
 def _direct(reply: SlackReplySender, user_id: str, text: str, log: structlog.stdlib.BoundLogger) -> None:

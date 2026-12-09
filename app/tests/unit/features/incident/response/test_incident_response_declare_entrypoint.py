@@ -10,10 +10,19 @@ read what users see (the views, the field errors, the direct messages) and the i
 as stored.
 
 Rules under test (the declare cutover's named changes): the submission is validated before
-its single ack; the view id is the idempotency key, so a redelivered submission is one
-incident; the record is written first and the declarer is its commander; SEV0 is a
-severity (value 0, never read as unset); a failed record write tells the declarer and
-creates nothing else; the locale toggle and the legacy ids reach the same handlers.
+its single ack; a valid one keeps the modal open on the launching view and updates that
+view by its id, to the success view once the declarer is in the channel or to a notice
+when the declare was refused or made no channel (the direct message is kept), except a
+submission refused while its own declare runs, which leaves the view to that run; a view
+that cannot be updated leaves the channel link in a direct message; a declarer whose
+invite failed sees a notice with the channel link and gets it by direct message; a
+success view shown during the run is shown again when the run ends, so a redelivered
+submission's ack cannot leave the launching view in place; the declare, the
+follower warning and the event run in one event loop; the view id is the idempotency
+key, so a redelivered submission is one incident; the record is written first and the
+declarer is its commander; SEV0 is a severity (value 0, never read as unset); a failed
+record write tells the declarer and creates nothing else; the locale toggle and the
+legacy ids reach the same handlers.
 """
 
 import asyncio
@@ -35,7 +44,7 @@ from features.incident.core.adapters.in_memory import (
     InMemoryPlacementScheduleLookup,
     InMemoryVideoCall,
 )
-from features.incident.core.api import Incident, ReportPlacement
+from features.incident.core.api import ConversationName, ConversationReference, Incident, ReportPlacement
 from features.incident.response import providers
 from features.incident.response.entrypoints.slack_declare import (
     ALERT_BUTTONS_CALLBACK_ID,
@@ -46,9 +55,10 @@ from features.incident.response.entrypoints.slack_declare import (
     handle_locale_toggle,
     register_declare,
 )
-from features.incident.response.entrypoints.slack_declare_views import DECLARE_CALLBACK_ID, LOCALE_ACTION_ID
-from features.incident.response.service.declare import incident_id_for
+from features.incident.response.entrypoints.slack_declare_views import DECLARE_CALLBACK_ID, LOCALE_ACTION_ID, build_loading_view
+from features.incident.response.service.declare import declare_claim_key, incident_id_for
 from features.incident.response.settings import get_incident_response_settings
+from infrastructure.coordination.in_memory import InMemoryConditionalWriteStore
 from tests.factories.incident import GOOGLE_TENANT, SLACK_TENANT, SwitchableRecordStore, incident_scopes, record_incident_store
 from tests.factories.slack import FakeSlackRegistrar, FakeSlackReply
 
@@ -154,6 +164,25 @@ def _submission(
             "state": {"values": values},
         },
     }
+
+
+class ClosedViewReply(FakeSlackReply):
+    """Every view update fails as Slack answers for a modal the user closed; other calls succeed."""
+
+    def update_view(self, *, view_id: str, view: dict[str, Any], hash: str | None = None) -> OperationResult[None]:  # noqa: A002 -- Slack's parameter name
+        super().update_view(view_id=view_id, view=view, hash=hash)
+        return OperationResult.permanent_error("not_found", error_code="not_found")
+
+
+class NoCreate(InMemoryIncidentConversation):
+    """Every conversation create fails transiently with nothing created."""
+
+    async def create(self, name: ConversationName, *, private: bool) -> OperationResult[ConversationReference]:
+        return OperationResult.transient_error("Slack create timed out")
+
+
+def _texts(view: dict[str, Any]) -> list[str]:
+    return [block["text"]["text"] for block in view["blocks"] if "text" in block]
 
 
 def _block_ids(view: dict[str, Any]) -> list[str]:
@@ -277,14 +306,113 @@ def test_a_valid_submission_acks_once_and_records_the_incident_with_the_declarer
 
     handle_declare_submission(ack, _submission("db down", security="yes"), world.reply, world.scopes)
 
-    assert ack.calls == [{}]
+    assert ack.calls == [{"response_action": "update", "view": build_loading_view("en-US")}]
     incident = world.incident()
     assert incident is not None
     assert (incident.title, incident.security_incident, incident.severity) == ("db down", True, Severity.SEV2)
     assert (incident.declared_by, incident.incident_commander) == (USER, USER)
     assert incident.conversation is not None
-    [success] = world.reply.calls_to("open_view")
-    assert success["trigger_id"] == "T0SUBMIT"
+    assert world.sink.events == [("incident_called", {"user_id": USER, "view_id": VIEW_ID})]
+
+
+def test_the_open_modal_is_updated_by_its_view_id_to_the_success_view_naming_the_channel(world: World) -> None:
+    handle_declare_submission(Ack(), _submission("db down"), world.reply, world.scopes)
+
+    incident = world.incident()
+    assert incident is not None and incident.conversation is not None
+    updates = world.reply.calls_to("update_view")
+    assert len(updates) == 2
+    for success in updates:
+        assert success["view_id"] == VIEW_ID
+        assert _texts(success["view"])[:2] == [
+            "Incident successfully created",
+            f"You have been added to the incident's conversation:\n<#{incident.conversation.vendor_id}>",
+        ]
+    assert world.reply.calls_to("open_view") == []
+    assert world.reply.calls_to("post_message") == []
+
+
+class NoInvite(InMemoryIncidentConversation):
+    """Every invite fails transiently; everything else behaves as the fake."""
+
+    async def invite(self, conversation: ConversationReference, account_ids: Any) -> OperationResult[None]:
+        return OperationResult.transient_error("Slack invite timed out")
+
+
+def test_a_declarer_whose_invite_failed_sees_a_notice_with_the_channel_and_gets_it_by_direct_message(world: World) -> None:
+    world.conversations = NoInvite(tenant=SLACK_TENANT)
+
+    handle_declare_submission(Ack(), _submission("db down"), world.reply, world.scopes)
+
+    incident = world.incident()
+    assert incident is not None and incident.conversation is not None
+    text = (
+        ":warning: There was an error initiating the incident resources. Please contact the SRE team.\n"
+        f"<#{incident.conversation.vendor_id}>"
+    )
+    [notice] = world.reply.calls_to("update_view")
+    assert (notice["view_id"], _texts(notice["view"])) == (VIEW_ID, [text])
+    assert [(call["channel_id"], call["text"]) for call in world.reply.calls_to("post_message")] == [(USER, text)]
+
+
+def test_a_view_that_cannot_be_updated_leaves_the_channel_link_in_a_direct_message(world: World) -> None:
+    reply = ClosedViewReply()
+
+    handle_declare_submission(Ack(), _submission("db down"), reply, world.scopes)
+
+    incident = world.incident()
+    assert incident is not None and incident.conversation is not None
+    assert len(reply.calls_to("update_view")) == 1
+    assert [(call["channel_id"], call["text"]) for call in reply.calls_to("post_message")] == [
+        (USER, f"You have been added to the incident's conversation:\n<#{incident.conversation.vendor_id}>")
+    ]
+    assert reply.calls_to("open_view") == []
+
+
+def test_a_declare_without_a_channel_updates_the_modal_to_the_notice_and_keeps_the_direct_message(world: World) -> None:
+    world.conversations = NoCreate(tenant=SLACK_TENANT)
+
+    handle_declare_submission(Ack(), _submission("db down"), world.reply, world.scopes)
+
+    text = ":warning: Channel creation failed. Please contact the SRE team."
+    [notice] = world.reply.calls_to("update_view")
+    assert (notice["view_id"], _texts(notice["view"])) == (VIEW_ID, [text])
+    assert [(call["channel_id"], call["text"]) for call in world.reply.calls_to("post_message")] == [(USER, text)]
+    assert world.sink.events == [("incident_called", {"user_id": USER, "view_id": VIEW_ID})]
+
+
+def test_a_submission_refused_while_its_declare_runs_leaves_the_view_to_that_run(world: World) -> None:
+    store = InMemoryConditionalWriteStore(record_ttl_seconds=3600, in_progress_ttl_seconds=300)
+    run_key = declare_claim_key(incident_id_for(f"slack:{SLACK_TENANT}:{VIEW_ID}"))
+    held = asyncio.run(providers.claims(store).claim(run_key))
+    assert held.claim_token is not None
+
+    handle_declare_submission(
+        Ack(), _submission("db down"), world.reply, incident_scopes(world.records, claims_store=store, tenants=TENANTS)
+    )
+
+    assert world.reply.calls_to("update_view") == []
+    assert [(call["channel_id"], call["text"]) for call in world.reply.calls_to("post_message")] == [
+        (USER, "This incident is already being declared. Please wait a moment.")
+    ]
+
+
+def test_the_declare_the_follower_warning_and_the_event_run_in_one_event_loop(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs: list[object] = []
+    run = asyncio.run
+
+    def counting(main: Any) -> Any:
+        runs.append(main)
+        return run(main)
+
+    monkeypatch.setattr(asyncio, "run", counting)
+
+    handle_declare_submission(Ack(), _submission("db down"), world.reply, world.scopes)
+
+    monkeypatch.undo()
+    assert len(runs) == 1
     assert world.sink.events == [("incident_called", {"user_id": USER, "view_id": VIEW_ID})]
 
 
@@ -355,9 +483,10 @@ def test_a_record_that_cannot_be_written_tells_the_declarer_and_creates_nothing(
     handle_declare_submission(Ack(), _submission("db down"), world.reply, world.scopes)
 
     assert world.conversations.created_names == []
-    assert [(call["channel_id"], call["text"]) for call in world.reply.calls_to("post_message")] == [
-        (USER, ":warning: The incident could not be recorded. Please submit the form again or contact the SRE team.")
-    ]
+    text = ":warning: The incident could not be recorded. Please submit the form again or contact the SRE team."
+    assert [(call["channel_id"], call["text"]) for call in world.reply.calls_to("post_message")] == [(USER, text)]
+    [notice] = world.reply.calls_to("update_view")
+    assert (notice["view_id"], _texts(notice["view"])) == (VIEW_ID, [text])
     assert world.reply.calls_to("open_view") == []
 
 

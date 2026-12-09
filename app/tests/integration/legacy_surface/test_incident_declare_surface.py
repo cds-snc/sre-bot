@@ -356,7 +356,7 @@ def test_locale_button_keeps_an_empty_name_empty(declare_surface: DeclareSurface
 def test_declare_submission_creates_the_channel_and_hands_the_incident_to_the_fan_out(
     declare_surface: DeclareSurface, name: str
 ) -> None:
-    """A valid submission acks empty, creates the dated channel, shows the success modal and records the incident once.
+    """A valid submission keeps the modal, creates the dated channel, shows the success view and records the incident once.
 
     The 59-character name is the longest the form accepts; its channel name is
     cut to 80 characters. The incident is recorded with the form's answers and its
@@ -365,11 +365,17 @@ def test_declare_submission_creates_the_channel_and_hands_the_incident_to_the_fa
     """
     response = declare_surface.interaction(_declare_submission(name))
 
-    assert (response.status, response.body) == (200, "")
+    # decisions/migration.md step 4 kind (b): decisions/transport-slack.md Ack-then-work (2026-12-09), a view
+    # submission whose outcome comes after the work keeps the modal and updates it by view id (legacy: an
+    # empty ack closed the modal, and the success view opened on the submission's expired trigger).
+    assert response.status == 200
+    assert json.loads(response.body)["response_action"] == "update"
     client = declare_surface.client
     assert declare_surface.conversations.created_names == [_expected_channel_name(name)]
-    [success] = client.calls_to("views_open")
-    assert success["trigger_id"] == SUBMIT_TRIGGER_ID
+    assert client.calls_to("views_open") == []
+    updates = client.calls_to("views_update")
+    assert {update["view_id"] for update in updates} == {VIEW_ID}
+    success = updates[-1]
     assert success["view"]["blocks"][0]["text"]["text"] == "Incident successfully created"
     assert f"<#{NEW_CHANNEL_ID}>" in success["view"]["blocks"][1]["text"]["text"]
     assert declare_surface.sentinel_event_names() == ["incident_called"]
@@ -390,7 +396,9 @@ def test_declare_submission_shows_the_success_modal_in_the_forms_locale(declare_
     """The success modal follows the locale of the submitted form's language button."""
     declare_surface.interaction(_declare_submission("database outage", locale="fr-FR"))
 
-    [success] = declare_surface.client.calls_to("views_open")
+    # decisions/migration.md step 4 kind (b): decisions/transport-slack.md Ack-then-work (2026-12-09), the
+    # success view updates the submitted view by its id (legacy: opened on the submission's trigger).
+    success = declare_surface.client.calls_to("views_update")[-1]
     assert success["view"]["blocks"][0]["text"]["text"] == "Incident créé avec succès"
 
 
