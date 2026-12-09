@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-09T14:25:00Z'
-updated_date: '2026-12-09T15:27:00Z'
+updated_date: '2026-12-09T15:42:00Z'
 labels:
   - incident
   - features
@@ -70,6 +70,8 @@ Plan (approved 2026-12-09 with TASK-207, Q1 (a); tmp/task-207/plan.md slice 207.
 - AC #5 (human, 2026-12-09, dev workspace, /dev-incident on 3d8a237b): the modal stayed open and switched in place from the launching view to the success view with the channel link, so the submitted view keeps its id after the update ack. The human noted the wait in the modal is still long: with 207.2 alone the update comes after the invites, near the end of the declare; 207.3 moves the invites and the update right after the channel.
 
 2026-12-09, Stack D: rebased onto 207.1 (#1954, 0766e661) as layer 2 (human asked to stack 207.3 above 207.1 and 207.2). Conflicts kept both sides: declare.py docstring, the in_conversation call between clock laps, the invite timing followed by progress.joined; the run test docstring. Response tests 589 passed on the rebased tree.
+
+2026-12-09 review (Copilot on #1955, two threads; own commit): (1) DeclareProgress.joined is told only when the declarer's invite call succeeded (a failed group read alone still tells it); when the invite failed, the handler shows a notice with reply.resources_failed and the channel link and sends the same text by DM (incident_declare_declarer_not_invited). (2) A redelivered submission's update ack could put the launching view back after the success view: Slack's pages (handling-user-interaction, using-socket-mode, modals; read 2026-12-09) do not state whether a view_submission is ever redelivered, so the handler shows the success view once more when the run ends if it was shown during the run (a failed refresh logs incident_declare_view_refresh_failed at info, no DM). The pin's success view is read from the last views_update, all by the submitted view id. Tests: test_the_progress_is_not_told_when_the_declarers_invite_failed, test_a_group_that_cannot_be_read_still_tells_the_progress_once_the_declarer_is_invited, test_a_declarer_whose_invite_failed_sees_a_notice_with_the_channel_and_gets_it_by_direct_message, the success test expects two updates.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

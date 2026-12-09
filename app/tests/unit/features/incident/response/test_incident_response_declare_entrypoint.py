@@ -14,7 +14,10 @@ its single ack; a valid one keeps the modal open on the launching view and updat
 view by its id, to the success view once the declarer is in the channel or to a notice
 when the declare was refused or made no channel (the direct message is kept), except a
 submission refused while its own declare runs, which leaves the view to that run; a view
-that cannot be updated leaves the channel link in a direct message; the declare, the
+that cannot be updated leaves the channel link in a direct message; a declarer whose
+invite failed sees a notice with the channel link and gets it by direct message; a
+success view shown during the run is shown again when the run ends, so a redelivered
+submission's ack cannot leave the launching view in place; the declare, the
 follower warning and the event run in one event loop; the view id is the idempotency
 key, so a redelivered submission is one incident; the record is written first and the
 declarer is its commander; SEV0 is a severity (value 0, never read as unset); a failed
@@ -317,14 +320,39 @@ def test_the_open_modal_is_updated_by_its_view_id_to_the_success_view_naming_the
 
     incident = world.incident()
     assert incident is not None and incident.conversation is not None
-    [success] = world.reply.calls_to("update_view")
-    assert success["view_id"] == VIEW_ID
-    assert _texts(success["view"])[:2] == [
-        "Incident successfully created",
-        f"You have been added to the incident's conversation:\n<#{incident.conversation.vendor_id}>",
-    ]
+    updates = world.reply.calls_to("update_view")
+    assert len(updates) == 2
+    for success in updates:
+        assert success["view_id"] == VIEW_ID
+        assert _texts(success["view"])[:2] == [
+            "Incident successfully created",
+            f"You have been added to the incident's conversation:\n<#{incident.conversation.vendor_id}>",
+        ]
     assert world.reply.calls_to("open_view") == []
     assert world.reply.calls_to("post_message") == []
+
+
+class NoInvite(InMemoryIncidentConversation):
+    """Every invite fails transiently; everything else behaves as the fake."""
+
+    async def invite(self, conversation: ConversationReference, account_ids: Any) -> OperationResult[None]:
+        return OperationResult.transient_error("Slack invite timed out")
+
+
+def test_a_declarer_whose_invite_failed_sees_a_notice_with_the_channel_and_gets_it_by_direct_message(world: World) -> None:
+    world.conversations = NoInvite(tenant=SLACK_TENANT)
+
+    handle_declare_submission(Ack(), _submission("db down"), world.reply, world.scopes)
+
+    incident = world.incident()
+    assert incident is not None and incident.conversation is not None
+    text = (
+        ":warning: There was an error initiating the incident resources. Please contact the SRE team.\n"
+        f"<#{incident.conversation.vendor_id}>"
+    )
+    [notice] = world.reply.calls_to("update_view")
+    assert (notice["view_id"], _texts(notice["view"])) == (VIEW_ID, [text])
+    assert [(call["channel_id"], call["text"]) for call in world.reply.calls_to("post_message")] == [(USER, text)]
 
 
 def test_a_view_that_cannot_be_updated_leaves_the_channel_link_in_a_direct_message(world: World) -> None:

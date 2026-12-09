@@ -21,9 +21,9 @@ could be invited, and the next steps; last, the list row, written whatever faile
 before it. Each message posted to a conversation is rendered in that conversation's
 languages, read from the chat surface's language policy.
 
-A caller may pass a ``DeclareProgress``: it is told once the invites to the
-conversation were sent, so an entry point can show the declarer the channel before
-the declare returns; it is never told when there is no conversation.
+A caller may pass a ``DeclareProgress``: it is told once the declarer was invited to
+the conversation, so an entry point can show the declarer the channel before the
+declare returns; it is never told when there is no conversation or that invite failed.
 
 ``incident_declared`` logs each step's duration in seconds (``<step>_duration_s``,
 decisions/observability.md) and ``announced_after_s``, the time from the run's start
@@ -163,7 +163,7 @@ class DeclareProgress(Protocol):
     """Told how a declare is going while it runs, by the entry point that started it."""
 
     async def joined(self, incident: Incident) -> None:
-        """The invites to ``incident``'s conversation were sent; told once per run, only when it has one."""
+        """The declarer was invited to ``incident``'s conversation; told once per run, never when that invite failed."""
         ...
 
 
@@ -210,7 +210,7 @@ async def declare(
         ports: The stores and systems written through.
         policy: The organisation's declare choices.
         texts: The words of every message, rendered by the caller.
-        progress: Told once the conversation's invites were sent, when there is a conversation.
+        progress: Told once the declarer was invited to the conversation; never when that invite failed.
 
     Returns:
         The committed declare with each step's outcome; ``DECLARE_IN_PROGRESS`` while
@@ -370,6 +370,7 @@ class _Steps:
         self._texts = texts
         self._new_report = False
         self._new_video_call = False
+        self._declarer_invited = False
 
     async def conversation(self) -> StageResult:
         """Find or create the conversation and bind it as the primary; skipped without a chat platform."""
@@ -493,7 +494,7 @@ class _Steps:
         started = time.perf_counter()
         invites = await self._invite(talk, conversation, people)
         self._clock.took("invites", started)
-        if progress is not None:
+        if progress is not None and self._declarer_invited:
             await progress.joined(incident)
         if on_call.outcome is not StageOutcome.DONE:
             notice = texts.on_call_unavailable(incident, here)
@@ -534,7 +535,9 @@ class _Steps:
                 logger.warning("incident_declare_group_read_failed", incident_id=self.incident.id, group_id=group_id)
             results.append(stage_result(members))
             accounts.extend(members.data or ())
-        results.append(stage_result(await talk.invite(conversation, _unique(accounts))))
+        invited = stage_result(await talk.invite(conversation, _unique(accounts)))
+        self._declarer_invited = invited.outcome is StageOutcome.DONE
+        results.append(invited)
         return _first_failure(results)
 
     def _groups(self) -> list[str]:

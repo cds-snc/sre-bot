@@ -14,7 +14,10 @@ its idempotency key, so a redelivered submission is the same incident. The recor
 written first; once the declarer is invited, the open view is updated by its id to the
 success view naming the new channel (decisions/transport-slack.md, Ack-then-work). When
 that update fails (the user closed the modal), the declarer gets the channel link in a
-direct message. A declare that could not record the incident, or created no channel,
+direct message; a success view shown during the run is shown once more when the run ends,
+since an ack of a redelivered submission would have put the launching view back. When
+the declarer's invite failed, the view shows a notice with the channel link and the
+declarer gets it by direct message too. A declare that could not record the incident, or created no channel,
 updates the view to a notice and tells the declarer in a direct message; a submission
 refused while the same view's declare runs only sends the direct message, leaving the
 view to that run; a declare whose later steps failed says so in the incident channel.
@@ -260,9 +263,21 @@ def handle_declare_submission(
             return
         _notice(reply, view_id, user_id, _t("reply.record_failed", locale), locale, log)
         return
-    if result.data.incident.conversation is None:
+    conversation = result.data.incident.conversation
+    if conversation is None:
         log.warning("incident_declare_no_conversation", incident_id=result.data.incident.id)
         _notice(reply, view_id, user_id, _t("reply.conversation_failed", locale), locale, log)
+        return
+    if not progress.told:
+        log.warning("incident_declare_declarer_not_invited", incident_id=result.data.incident.id)
+        text = f"{_t('reply.resources_failed', locale)}\n<#{conversation.vendor_id}>"
+        _notice(reply, view_id, user_id, text, locale, log)
+        return
+    if progress.shown:
+        success = build_success_view(locale=locale, channel_id=conversation.vendor_id)
+        shown_again = reply.update_view(view_id=view_id, view=success)
+        if not shown_again.is_success:
+            log.info("incident_declare_view_refresh_failed", error_code=shown_again.error_code)
 
 
 async def _submitted(
@@ -293,14 +308,18 @@ class _ViewProgress:
         self._user_id = user_id
         self._locale = locale
         self._log = log
+        self.told = False
+        self.shown = False
 
     async def joined(self, incident: Incident) -> None:
         conversation = incident.conversation
         if conversation is None:
             return
+        self.told = True
         success = build_success_view(locale=self._locale, channel_id=conversation.vendor_id)
         updated = await asyncio.to_thread(self._reply.update_view, view_id=self._view_id, view=success)
         if updated.is_success:
+            self.shown = True
             return
         self._log.warning("incident_declare_view_update_failed", error_code=updated.error_code)
         link = _t("success.user_added", self._locale, channel=f"<#{conversation.vendor_id}>")

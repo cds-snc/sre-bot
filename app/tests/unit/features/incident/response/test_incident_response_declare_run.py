@@ -25,6 +25,7 @@ logs each step's duration in seconds (decisions/observability.md), and how long 
 its start the announcement was posted, so a slow step shows in production logs.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 
@@ -466,6 +467,38 @@ async def test_a_failing_conversation_leaves_an_open_incident_with_no_surface_an
     assert declared.conversation.outcome is StageOutcome.FAILED
     assert declared.list_row.outcome is StageOutcome.DONE
     assert world.projection.rows[0][10] == declared.incident.id
+
+
+class NoInvite(InMemoryIncidentConversation):
+    """Every invite fails transiently; everything else behaves as the fake."""
+
+    async def invite(self, conversation: ConversationReference, account_ids: Sequence[str]) -> OperationResult[None]:
+        return OperationResult.transient_error("Slack invite timed out")
+
+
+async def test_the_progress_is_not_told_when_the_declarers_invite_failed() -> None:
+    world = _world(
+        conversations=NoInvite(tenant=SLACK_TENANT, open_ids=[ANNOUNCEMENTS, "C0ALERTS"], groups=GROUPS, accounts=ACCOUNTS)
+    )
+    progress = RecordingProgress(world.conversations)
+
+    declared = await _declare(world, progress=progress)
+
+    assert declared.invites.outcome is StageOutcome.FAILED
+    assert progress.told == []
+
+
+async def test_a_group_that_cannot_be_read_still_tells_the_progress_once_the_declarer_is_invited() -> None:
+    world = _world()
+    progress = RecordingProgress(world.conversations)
+
+    declared = await _declare(
+        world, _request(security_incident=True), policy=replace(POLICY, security_group_id="S0MISSING"), progress=progress
+    )
+
+    assert declared.invites.outcome is StageOutcome.FAILED
+    [(_, invited)] = progress.told
+    assert DECLARER in invited
 
 
 @pytest.mark.parametrize("chat", [True, False], ids=["channel_not_created", "no_chat_platform"])

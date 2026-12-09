@@ -373,8 +373,9 @@ def test_declare_submission_creates_the_channel_and_hands_the_incident_to_the_fa
     client = declare_surface.client
     assert declare_surface.conversations.created_names == [_expected_channel_name(name)]
     assert client.calls_to("views_open") == []
-    [success] = client.calls_to("views_update")
-    assert success["view_id"] == VIEW_ID
+    updates = client.calls_to("views_update")
+    assert {update["view_id"] for update in updates} == {VIEW_ID}
+    success = updates[-1]
     assert success["view"]["blocks"][0]["text"]["text"] == "Incident successfully created"
     assert f"<#{NEW_CHANNEL_ID}>" in success["view"]["blocks"][1]["text"]["text"]
     assert declare_surface.sentinel_event_names() == ["incident_called"]
@@ -397,7 +398,7 @@ def test_declare_submission_shows_the_success_modal_in_the_forms_locale(declare_
 
     # decisions/migration.md step 4 kind (b): decisions/transport-slack.md Ack-then-work (2026-12-09), the
     # success view updates the submitted view by its id (legacy: opened on the submission's trigger).
-    [success] = declare_surface.client.calls_to("views_update")
+    success = declare_surface.client.calls_to("views_update")[-1]
     assert success["view"]["blocks"][0]["text"]["text"] == "Incident créé avec succès"
 
 
