@@ -11,7 +11,19 @@ Turns inbound webhook deliveries from senders that cannot hold an identity (AWS 
 - `entrypoints/http.py`: `POST /hook/{webhook_id}` (built, not mounted yet): instance lookup, media type, a body cap per protocol, verify and decode, persist, inline processing, and the responses table. `entrypoints/http_aws_sns.py` and `http_legacy_slack_json.py` are the wire protocols; `domain/strict_json.py` parses every body strictly (RFC 7493).
 - `adapters/aws_sns.py`: SNS certificate fetches and subscription confirmations on async httpx (SNS hosts only, no redirects), with a bounded certificate cache.
 - `domain/inbox.py`, `store.py` and `service.py`: the durable inbox on the records contract. The item's conditional insert is the delivery dedupe; transitions are guarded on state and owner; each finished target is recorded so a retry repeats none; `WebhookProcessor` persists, processes inline within the deadline and sweeps due items.
-- `domain/admin.py`, `WebhookAdminService` in `service.py` and `providers.build_webhook_admin`: the control plane (built, no caller yet). Reads (`InstanceRecord`, never the URL token; an unknown state, auth tier, protocol or revision is named in `unreadable` and refuses every write), a listing paged in memory with an opaque token, updates with a field mask, disable and enable (writing `state`), the delivery list and replay. Every write is guarded on `revision` with a per-call `last_write_id`, and every write and refusal is one audit event through `capabilities.audit.api`.
+- `domain/admin.py`, `WebhookAdminService` in `service.py` and `providers.build_webhook_admin`: the control plane. Reads (`InstanceRecord`, never the URL token; an unknown state, auth tier, protocol or revision is named in `unreadable` and refuses every write), a listing paged in memory with an opaque token, updates with a field mask, disable and enable (writing `state`), the delivery list and replay. Every write is guarded on `revision` with a per-call `last_write_id`, and every write and refusal is one audit event through `capabilities.audit.api`.
+- `entrypoints/http_admin.py`: the control plane's HTTP binding, mounted by `register_routes` under the `webhook-admin` tag. Every route authenticates the caller and requires `webhooks.admin` (declared by `register_permissions`: role, write, not privileged), so it answers 403 to everyone until a role grants it.
+
+  | Method | Path | Does |
+  | --- | --- | --- |
+  | GET | `/api/v1/webhooks` | One page of instances (`page_size`, `page_token`) |
+  | GET | `/api/v1/webhooks/{instance_ref}` | One instance, with its `ETag` and `etag` field |
+  | GET | `/api/v1/webhooks/{instance_ref}/observations` | What the legacy route observed |
+  | PATCH | `/api/v1/webhooks/{instance_ref}` | Writes the fields present; `If-Match` required (428 absent, 412 false, `*` any) |
+  | POST | `/api/v1/webhooks/{instance_ref}/disable`, `/enable` | Writes `state`; `If-Match` checked when sent |
+  | GET | `/api/v1/webhooks/{instance_ref}/deliveries` | The last deliveries (`limit`), never a payload |
+  | POST | `/api/v1/webhooks/{instance_ref}/deliveries/{delivery_id}/replay` | Makes a dead or render_failed delivery due now |
+
 - `entrypoints/jobs.py`: the leased sweeper job (built, not registered yet).
 - `domain/instance_upgrade.py` and `entrypoints/instance_upgrade_job.py`: the leased job that brings legacy webhook records to the instance shape (off by default; run procedure below).
 - `domain/observation.py` and `observe_delivery` in `service.py`: what a delivery the legacy route answered showed, recorded on its instance (transitional; section below).
