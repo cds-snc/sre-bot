@@ -109,8 +109,9 @@ async def test_attachments_are_sent_as_file_links(stub_calendar: StubCalendar) -
 async def test_create_returns_the_booked_meeting(stub_calendar: StubCalendar) -> None:
     result = await _scheduler().create(_request())
 
-    meeting = result.data
-    assert meeting is not None
+    assert result.data is not None
+    assert result.data.replayed is False
+    meeting = result.data.meeting
     assert meeting.id == meeting_event_id(KEY)
     assert (meeting.start, meeting.end) == (START, END)
     assert meeting.status is MeetingStatus.CONFIRMED
@@ -132,7 +133,9 @@ async def test_a_replay_of_the_same_key_returns_the_booked_meeting(stub_calendar
     second = await _scheduler().create(_request())
 
     assert second.status is OperationStatus.SUCCESS
-    assert second.data == first.data
+    assert first.data is not None and second.data is not None
+    assert second.data.meeting == first.data.meeting
+    assert second.data.replayed is True
     assert len(stub_calendar.stored) == 1
 
 
@@ -140,7 +143,7 @@ async def test_a_replay_of_a_deleted_meeting_key_is_a_permanent_conflict(stub_ca
     """A deleted event's id cannot be booked again: the caller needs a new key for a new booking."""
     first = await _scheduler().create(_request())
     assert first.data is not None
-    await _scheduler().delete(first.data.id)
+    await _scheduler().delete(first.data.meeting.id)
 
     result = await _scheduler().create(_request())
 
@@ -204,4 +207,4 @@ async def test_a_label_leads_the_summary_in_every_language_and_a_multilingual_de
     assert body["summary"] == "Rétro / Retro — Payments down"
     assert body["description"] == "Revue de l'incident.\n\nReview of the incident."
     assert result.data is not None
-    assert result.data.title == "Rétro / Retro — Payments down"
+    assert result.data.meeting.title == "Rétro / Retro — Payments down"

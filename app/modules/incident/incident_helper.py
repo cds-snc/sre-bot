@@ -5,16 +5,11 @@ from slack_sdk import WebClient
 from structlog import get_logger
 
 from features.incident.common.settings import get_incident_core_settings
-from features.incident.common.vocabulary import SCHEDULE_POSTMORTEM_ACTION_ID
 from features.incident.core.adapters import google_docs as incident_drive
 from integrations.slack import (
     commands as slack_commands,
 )
-from modules.incident import (
-    incident_conversation,
-    incident_folder,
-    schedule_retro,
-)
+from modules.incident import incident_folder
 
 UPDATES_RETIRED_POINTER = (
     "`/sre incident updates` has been retired. "
@@ -128,12 +123,6 @@ def register(bot: App):
     bot.view("view_folder_metadata_modal")(incident_folder.list_folders_view)
     bot.view("add_metadata_view")(incident_folder.save_metadata)
     bot.action("delete_folder_metadata")(incident_folder.delete_folder_metadata)
-    bot.view("view_save_event")(schedule_retro.handle_schedule_retro_submit)
-    bot.action("confirm_click")(schedule_retro.confirm_click)
-    bot.action("user_select_action")(schedule_retro.incident_selected_users_updated)
-    bot.action("archive_channel")(incident_conversation.archive_channel_action)
-    # TODO(TASK-145.10.4): incident.postmortem claims this id and its handler.
-    bot.action(SCHEDULE_POSTMORTEM_ACTION_ID)(incident_conversation.archive_channel_action)
 
 
 def get_incident_actions() -> dict[str, Callable]:
@@ -142,7 +131,6 @@ def get_incident_actions() -> dict[str, Callable]:
         "help": handle_help,
         "aide": handle_help,
         "list": handle_retired_list,
-        "schedule": handle_schedule,
         # legacy commands
         "create-folder": handle_legacy_create_folder,
         "list-folders": handle_legacy_list_folders,
@@ -225,25 +213,6 @@ def _answer_list_retired(command: str, body: dict, respond: Respond) -> None:
         channel_id=body.get("channel_id"),
     )
     respond(LIST_RETIRED_POINTER)
-
-
-def handle_schedule(client, body, respond, ack, args, _flags):
-    """Handle the schedule command"""
-    schedule_help_text = """`/sre incident schedule [options]`
-
-*Options:*
-• `retro` — schedule a retrospective for the incident
-
-Use `/sre incident help` to see a list of commands."""
-    try:
-        option = args.pop(0)
-    except IndexError:
-        option = "retro"  # default to retro if no option is provided
-    match option:
-        case "retro":
-            schedule_retro.open_incident_retro_modal(client, body, ack)
-        case _:
-            respond(schedule_help_text)
 
 
 # resource level actions

@@ -241,16 +241,25 @@ async def test_a_busy_required_attendee_moves_the_meeting_to_the_next_slot() -> 
 
 
 async def test_a_meeting_booked_before_its_reference_was_written_is_replayed_not_booked_twice() -> None:
-    """A double submit, or a retry after a failed reference write, sends the same key and gets the same meeting."""
+    """A double submit, or a retry after a failed reference write, sends the same key and gets the same meeting.
+
+    The replay writes the reference and shows the meeting: the notice and the event went out with the booking.
+    """
     ports = _ports(_incident())
     first = await _schedule(ports)
     ports.incidents.seed(_incident())  # the reference write lost
 
-    again = await _schedule(ports)
+    with capture_logs() as logs:
+        again = await _schedule(ports)
 
-    assert again.data.state is ScheduleState.BOOKED
-    assert again.data.meeting.id == first.data.meeting.id
+    assert again.data.state is ScheduleState.ALREADY_SCHEDULED
+    assert again.data.meeting == first.data.meeting
     assert len(_scheduler(ports).requests) == 1
+    stored = (await ports.incidents.get("INC1")).data
+    assert stored is not None and stored.postmortem_meeting is not None
+    assert stored.postmortem_meeting.vendor_id == first.data.meeting.id
+    assert (len(_posts(ports)), len(_sent(ports))) == (1, 1)
+    assert any(log["event"] == "postmortem_meeting_replayed" for log in logs)
 
 
 async def test_an_existing_meeting_is_shown_and_nothing_is_booked_posted_or_sent() -> None:
@@ -374,6 +383,19 @@ async def test_a_reference_conflict_still_books_and_warns() -> None:
     assert result.data.state is ScheduleState.BOOKED
     assert len(_sent(ports)) == 1
     assert any(log["event"] == "postmortem_meeting_reference_failed" and log["log_level"] == "warning" for log in logs)
+
+
+async def test_a_second_schedule_on_a_record_that_cannot_keep_the_reference_posts_and_sends_nothing_again() -> None:
+    """Every submission replays the key while the reference cannot be stored: one notice and one event in all."""
+    ports = _ports(_incident(), store=ConflictingStore())
+    first = await _schedule(ports)
+
+    again = await _schedule(ports)
+
+    assert again.data.state is ScheduleState.ALREADY_SCHEDULED
+    assert again.data.meeting == first.data.meeting
+    assert len(_scheduler(ports).requests) == 1
+    assert (len(_posts(ports)), len(_sent(ports))) == (1, 1)
 
 
 async def test_an_archived_conversation_gets_no_notice_and_the_meeting_is_still_booked() -> None:

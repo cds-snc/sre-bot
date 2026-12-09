@@ -14,7 +14,6 @@ _MODULES = [
     "modules.ops.notifications",
     "modules.aws.groups",
     "modules.aws.users",
-    "modules.incident.incident_conversation",
     "modules.webhooks.aws_sns",
     "modules.webhooks.patterns.aws_sns_notification.api_key_detected",
     "modules.webhooks.slack",

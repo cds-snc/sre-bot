@@ -88,6 +88,7 @@ from features.incident.core.domain import (
     IncidentChanges,
     Keep,
     MeetingAttachment,
+    MeetingBooking,
     MeetingChange,
     MeetingRequest,
     MeetingStatus,
@@ -155,6 +156,7 @@ __all__ = [
     "LegacyUpgrade",
     "ListRebuildPlan",
     "MeetingAttachment",
+    "MeetingBooking",
     "MeetingChange",
     "MeetingRequest",
     "MeetingScheduler",
@@ -638,12 +640,13 @@ class MeetingScheduler(Protocol):
     exceptions; a deleted or cancelled meeting is NOT_FOUND with ``ErrorCode.NOT_FOUND``.
     """
 
-    async def create(self, request: MeetingRequest) -> OperationResult[ScheduledMeeting]:
+    async def create(self, request: MeetingRequest) -> OperationResult[MeetingBooking]:
         """Book the meeting, inviting the attendees, and return it.
 
         Idempotent on ``request.idempotency_key``: a repeat with the key returns the meeting
-        it booked. The key of a meeting deleted since is a PERMANENT_ERROR (a new booking
-        needs a new key). Invitees cannot change the meeting or invite others.
+        it booked, marked ``replayed``. The key of a meeting deleted since is a
+        PERMANENT_ERROR (a new booking needs a new key). Invitees cannot change the meeting
+        or invite others.
         """
         ...
 

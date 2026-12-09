@@ -7,9 +7,10 @@ dropping or adding a legacy slash command, interaction id or event listener
 fails here. What each listener does is pinned by the per-surface test files.
 ``/incident``, ``incident_change_locale``, ``incident_view`` and
 ``handle_incident_action_buttons`` are served by incident.response (the declare
-cutover), so the legacy modules no longer register them.
-``incident.postmortem.schedule`` is the schedule button of the rebuilt stale notice, which the
-legacy scheduling handler answers until incident.postmortem claims it.
+cutover), so the legacy modules no longer register them. The retro scheduling ids
+(``view_save_event``, ``user_select_action``, ``confirm_click``) retired with the schedule
+cutover (named change NC14); ``archive_channel`` and ``incident.postmortem.schedule``
+are answered by incident.response and incident.postmortem.
 """
 
 from collections import Counter
@@ -35,10 +36,6 @@ LEGACY_ACTIONS = (
     "add_folder_metadata",
     "view_folder_metadata",
     "delete_folder_metadata",
-    "confirm_click",
-    "user_select_action",
-    "archive_channel",
-    "incident.postmortem.schedule",
 )
 
 LEGACY_VIEWS = (
@@ -49,7 +46,6 @@ LEGACY_VIEWS = (
     "create_webhooks_view",
     "view_folder_metadata_modal",
     "add_metadata_view",
-    "view_save_event",
 )
 
 

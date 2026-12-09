@@ -3,7 +3,7 @@ id: doc-17
 title: Stack M handoff
 type: guide
 created_date: '2026-11-20T21:03:00Z'
-updated_date: '2026-12-07T17:20:00Z'
+updated_date: '2026-12-07T17:26:00Z'
 ---
 ## Stack
 
@@ -24,24 +24,27 @@ updated_date: '2026-12-07T17:20:00Z'
 | M1 | TASK-145.10.1 verbatim move dissolving features/incident/scheduling/ | `stack-m/task-145.10.1-dissolve-scheduling` | #1884 | merged | merged 2026-11-25 17:26Z as 8696f5c7; TASK-145.10.1 Done (task-file edit rides with M2b's commit) |
 | M2a | TASK-145.10.2 core MeetingScheduler + CalendarAvailability ports, Google Calendar adapters, fakes; integrations/canada_holidays, HolidayCalendar port, adapter, fake | `stack-m/task-145.10.2-meeting-scheduler-port` | #1885 | merged | TASK-145.10.2 stays In Progress on its two human checks (below) |
 | M2b | TASK-145.10.3 postmortem availability model, settings, schedule service, views, EN/FR catalogue, Sentinel sink; core members/account_emails and MeetingRequest label | `stack-m/task-145.10.3-availability-model` | #1888 | merged | merged alone 2026-12-01 20:25Z as a989ff77 (squash of the PR's four commits) under the dark-layer exception, which closed the first Stack M; TASK-145.10.3 Done on main |
-| M3a | TASK-145.10.4.1 dark: EnabledPlugins host value, the schedule handlers (unregistered), dispatch_action previews, the show meeting link | `stack-m/task-145.10.4.1-schedule-handlers` | - | ready | bottom of the new Stack M from main ed9d1256 (gh stack init 2026-12-07); implemented 2026-12-07, gates green (9317 passed); Done ships with its PR; ~514 production lines, rule-1 dark exception in the PR body; merges once M3b is submitted above it |
-| M3b | TASK-145.10.4.2 cutover: plugin.py, entry point incident.postmortem, the nudge reads EnabledPlugins, legacy retro flow and archive_channel_action deleted, NC1-NC14 | `stack-m/task-145.10.4.2-cutover` | - | plan approved | plan: TASK-145.10.4 section 2 (M3b); production-changing; merges alone in a quiet window once M4a is submitted above it; human checks before merge (below) |
-| M4a | TASK-145.10.5 core incident-role check (IC, ops lead, postmortem owner; fallback declared_by); incident-management.md rule | `stack-m/task-145.10.5-...` | - | planned (outline) | dark until M4b |
+| M3a | TASK-145.10.4.1 dark: EnabledPlugins host value, the schedule handlers (unregistered), dispatch_action previews, the show meeting link | `stack-m/task-145.10.4.1-schedule-handlers` | #1936 | merged | merged 2026-12-07 18:39Z as a1052946, deployed; TASK-145.10.4.1 Done on main |
+| M3b | TASK-145.10.4.2 cutover: plugin.py, entry point incident.postmortem, the nudge reads EnabledPlugins, legacy retro flow, archive_channel_action, legacy calendar/holiday/slot-search code, extract_google_doc_id, pytz and (after #1935) is_incident_channel with modules/incident/incident_conversation.py deleted, NC1-NC14 | `stack-m/task-145.10.4.2-cutover` | #1938 | in review | the only open layer, base main; 2026-12-08 rebased by bundle onto main 17e36a57 (#1941 merged; both Changes lines kept in people-and-accounts.md), then a review commit for Copilot's two threads (a booking replay posts no second notice and sends no second event; the pin's docstring states behaviour and stubs only), both threads answered and resolved; Done ships with it; 2026-12-09 rebased by bundle onto main 6f3a1436 (#1940 merged: incident-management.md keeps the list rebuild and the EnabledPlugins sentence, outbound-clients.md counts nine `num_retries=0` writes, both Changes lines kept); production-changing: merges alone in a quiet window once M4a is submitted above it, after the two pre-merge checks; conflicts with #1205 (uv.lock): the second to merge rebases |
+| M4a | TASK-145.10.5 core incident-role check (IC, ops lead, postmortem owner; fallback declared_by); incident-management.md rule | `stack-m/task-145.10.5-meeting-role-check` | - | plan written 2026-12-08 on the task, awaiting approval (OQ1 (a) recommended: the declarer stays commander) | dark until M4b |
 | M4b | TASK-145.10.6 meeting lifecycle: claim before booking, scheduled view (Reschedule, Cancel, Close; Recreate when missing), reschedule (events.patch), cancel, follow-up after the end, timeline kinds, audit | `stack-m/task-145.10.6-...` | - | planned (outline) | "missing" wording changed 2026-11-25 (recreated by the next schedule, M2b rule); confirm a clear-reference store operation at pickup; A1 result decides a "same time" option |
 | M5 | TASK-145.11 report draft into postmortem, scribe deleted | - | - | planned (outline) | waits on 145.9 (Stack L rows 18.L10b-L10d), 134 merged; re-plan at pickup |
 
 ## Position
 
-- 2026-12-07, main ed9d1256: Stack M has no open PR. /workspace is on `stack-m/task-145.10.4.1-schedule-handlers` (gh stack init from main) with M3a implemented in the working tree (uncommitted); tmp/task-145.10.4.1/commit.zsh sets TASK-145.10.4.1 Done, commits M3a with the planning edits (this doc, TASK-145.10.4, .4.1, .4.2, 145.10, 145.13, 147.7, 189) and submits it.
-- Uncommitted work: M3a and the planning edits above.
+- 2026-12-08, main 7fcf3013: M3a merged (a1052946); M3b #1938 is the only open layer, rebased by bundle (tmp/task-145.10.4.2/m3b-rebase-2026-12-08.bundle, 095ffdfb) onto main. The modules/incident/incident_conversation.py deletion rides with it (its last caller left with #1935).
+- 2026-12-08, main 17e36a57: #1941 merged; M3b rebased again by bundle (tmp/task-145.10.4.2/m3b-rebase-2026-12-08b.bundle) with its review commit on top.
+- 2026-12-08, later, main 984fda85: Lane B's #1944 merged; M3b rebased by bundle onto it (tmp/task-145.10.4.2/m3b-rebase-2026-12-08c.bundle; both outbound-clients.md Changes lines kept). It still conflicts with #1940 (incident-management.md and outbound-clients.md Changes lines) and #1205 (uv.lock): the second to merge rebases.
+- 2026-12-09, main 6f3a1436: #1940 merged (Stack L2 closed); M3b rebased by bundle onto it (tmp/task-145.10.4.2/m3b-rebase-2026-12-09d.bundle, pushed by tmp/task-145.10.4.2/rebase-d.zsh): clean with main and every open PR but #1205 (uv.lock). Own venv: ruff, eleven make checks, mypy 28/8 (no touched file); the full pytest at 00:06 UTC failed the retro pin's delay bound (it counted days from the UTC date, the target from the [incident_core] date: NC7), fixed in a fourth commit; full pytest then green.
 - Background agents: none.
+- A legacy record (not upgraded) keeps no meeting reference after a booking (M2b D7): the booking stands, the next schedule replays the key and writes the reference again without a second notice or event; the show link and NC11 work on end-state records only until row 18.L12's upgrade runs.
 
 ## Next actions
 
-1. **human**: record on TASK-145.10.2 the TASK-86 past-retro-event check and the live create/get/patch/delete on the dev calendar (A1, A2, A4), best before M3's plan is approved. The agent then closes TASK-145.10.2.
-2. **human**: run tmp/task-145.10.4.1/commit.zsh (commit, submit M3a), then `gh stack add stack-m/task-145.10.4.2-cutover`.
-3. **agent**: implement M3b (TDD; the pin renames first), gates, ACs; the human commits and submits.
-4. **agent**: plan M4a (TASK-145.10.5) above M3b; M3a merges once M3b is submitted, M3b once M4a is submitted.
+1. **human**: push M3b's rebase (tmp/task-145.10.4.2/rebase-d.zsh); request a human review of #1938; approve M4a's plan with OQ1's answer.
+2. **human**: record on TASK-145.10.2 the TASK-86 past-retro-event check and the live create/get/patch/delete on the dev calendar (A1, A2, A4). The agent then closes TASK-145.10.2.
+3. **human**: before M3b merges: INCIDENT_POSTMORTEM__CALENDAR_ID non-empty in production and no Sentinel query on the press event.
+4. **agent**: implement M4a (TASK-145.10.5) above M3b once its plan is approved; M3b merges alone in a quiet window once M4a is submitted, after the two pre-merge checks below.
 
 ## Open decisions
 
@@ -53,6 +56,5 @@ Pending human checks:
 
 ## Planning queue
 
-- 145.10.4.2 (M3b): plan approved 2026-12-07 (TASK-145.10.4 section 2); its PR body lists NC1-NC14.
-- 145.10.5 (M4a), 145.10.6 (M4b): outlines; plan in full at pickup.
+- 145.10.5 (M4a): plan written 2026-12-08, awaiting approval. 145.10.6 (M4b): outline; plan in full at pickup.
 - 145.11 (M5): outline; re-plan at pickup after 145.9.4 merges.

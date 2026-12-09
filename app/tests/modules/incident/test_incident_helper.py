@@ -127,69 +127,6 @@ def test_handle_help_with_french():
     respond.assert_called_once_with(incident_helper.help_text_fr)
 
 
-@patch("modules.incident.incident_helper.schedule_retro")
-def test_handle_schedule_with_no_option(mock_schedule_retro):
-    client = MagicMock()
-    body = {
-        "channel_id": "channel_id",
-        "channel_name": "incident-2024-01-12-test",
-        "user_id": "user_id",
-    }
-    respond = MagicMock()
-    ack = MagicMock()
-
-    incident_helper.handle_schedule(client, body, respond, ack, [], {})
-    mock_schedule_retro.open_incident_retro_modal.assert_called_once_with(client, body, ack)
-
-
-def test_handle_schedule_with_invalid_option():
-    respond = MagicMock()
-    ack = MagicMock()
-    client = MagicMock()
-    body = MagicMock()
-    schedule_help_text = """`/sre incident schedule [options]`
-
-*Options:*
-• `retro` — schedule a retrospective for the incident
-
-Use `/sre incident help` to see a list of commands."""
-    incident_helper.handle_schedule(client, body, respond, ack, ["asdf"], {})
-    respond.assert_called_once_with(schedule_help_text)
-
-
-@patch("modules.incident.incident_helper.schedule_retro")
-def test_handle_schedule_with_retro(mock_schedule_retro):
-    client = MagicMock()
-    body = {
-        "channel_id": "channel_id",
-        "channel_name": "incident-2024-01-12-test",
-        "user_id": "user_id",
-    }
-    respond = MagicMock()
-    ack = MagicMock()
-
-    incident_helper.handle_schedule(client, body, respond, ack, ["retro"], {})
-    mock_schedule_retro.open_incident_retro_modal.assert_called_once_with(client, body, ack)
-
-
-@patch("modules.incident.incident_helper.schedule_retro")
-def test_handle_incident_command_with_schedule(mock_schedule_retro):
-    client = MagicMock()
-    body = {
-        "channel_id": "channel_id",
-        "channel_name": "incident-2024-01-12-test",
-        "user_id": "user_id",
-    }
-    respond = MagicMock()
-    ack = MagicMock()
-
-    incident_helper.handle_incident_command(["schedule", "retro"], client, body, respond, ack)
-    mock_schedule_retro.open_incident_retro_modal.assert_called_once_with(client, body, ack)
-
-
-# resource level actions
-
-
 def test_handle_channels_with_no_action():
     respond = MagicMock()
     ack = MagicMock()

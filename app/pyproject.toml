@@ -23,7 +23,6 @@ dependencies = [
     "PyYAML!=6.0.0,!=5.4.0,!=5.4.1",
     "python-dotenv>=1.2.4",
     "python-i18n>=0.3.9",
-    "pytz>=2026.5",
     "requests>=2.34.2",
     "slowapi>=0.1.10",
     "schedule>=1.2.2",
@@ -45,6 +44,7 @@ dependencies = [
 "access.sync" = "packages.access.sync"
 geolocate = "packages.geolocate"
 "incident.comms" = "features.incident.comms"
+"incident.postmortem" = "features.incident.postmortem.plugin"
 "incident.response" = "features.incident.response.plugin"
 "incident.scribe" = "features.incident.scribe"
 oncall_sync = "packages.oncall_sync"
@@ -122,7 +122,7 @@ module = ["google.oauth2.service_account", "googleapiclient.*", "google_auth_htt
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["yaml", "pandas.*", "requests", "pytz", "sns_message_validator"]
+module = ["yaml", "pandas.*", "requests", "sns_message_validator"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -458,6 +458,7 @@ protected_modules = [
     "packages.access.sync",
     "packages.geolocate",
     "features.incident.comms",
+    "features.incident.postmortem.plugin",
     "features.incident.response.plugin",
     "features.incident.scribe",
     "packages.oncall_sync",

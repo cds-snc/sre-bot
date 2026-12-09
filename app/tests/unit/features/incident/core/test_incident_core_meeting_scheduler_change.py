@@ -40,7 +40,7 @@ async def _booked(scheduler: GoogleCalendarMeetingScheduler) -> str:
     )
     result = await scheduler.create(request)
     assert result.data is not None
-    return result.data.id
+    return result.data.meeting.id
 
 
 async def test_patch_sends_only_the_fields_set_with_one_attempt(

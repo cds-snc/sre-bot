@@ -718,7 +718,9 @@ class FakeCalendar:
 
     ``fully_busy`` holds the emails whose calendars are busy over the whole
     requested range; every other calendar is free. Inserted events are kept in
-    ``events`` (calendar id and body); ``insert_error`` makes inserts fail.
+    ``events`` (calendar id and body); ``insert_error`` makes inserts fail. As on
+    Google, an insert under an id already used is a 409 and stores nothing, and
+    ``get`` reads an inserted event back by its id.
     """
 
     def __init__(self) -> None:
@@ -726,6 +728,7 @@ class FakeCalendar:
         self.queries: list[dict[str, Any]] = []
         self.events: list[dict[str, Any]] = []
         self.insert_error: Exception | None = None
+        self._stored: dict[str, dict[str, Any]] = {}
 
     def query(self, *, body: dict[str, Any]) -> _Request:
         self.queries.append(body)
@@ -736,8 +739,17 @@ class FakeCalendar:
     def insert(self, *, calendarId: str, body: dict[str, Any], **_: Any) -> _Request:
         if self.insert_error is not None:
             return _Request(self.insert_error)
+        event_id = body.get("id", "retro-1")
+        if event_id in self._stored:
+            return _Request(google_http_error(409, "The requested identifier already exists."))
         self.events.append({"calendarId": calendarId, "body": body})
-        return _Request({"id": "retro-1", "htmlLink": EVENT_LINK, "start": body["start"], "end": body["end"]})
+        self._stored[event_id] = {"id": event_id, "htmlLink": EVENT_LINK, "start": body["start"], "end": body["end"]}
+        return _Request(self._stored[event_id])
+
+    def get(self, *, calendarId: str, eventId: str, **_: Any) -> _Request:
+        if eventId not in self._stored:
+            return _Request(google_http_error(404, "Not Found"))
+        return _Request(self._stored[eventId])
 
 
 class FakeSheetValues:
@@ -779,7 +791,8 @@ class FakeGoogleWorkspace:
                 return SimpleNamespace(spreadsheets=lambda: SimpleNamespace(values=lambda: sheet))
             case "calendar":
                 return SimpleNamespace(
-                    freebusy=lambda: SimpleNamespace(query=calendar.query), events=lambda: SimpleNamespace(insert=calendar.insert)
+                    freebusy=lambda: SimpleNamespace(query=calendar.query),
+                    events=lambda: SimpleNamespace(insert=calendar.insert, get=calendar.get),
                 )
         raise AssertionError(api_name)
 

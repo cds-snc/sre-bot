@@ -5,8 +5,10 @@ Stored strings, levels and action ids only; labels belong to whoever renders the
 
 from enum import IntEnum, StrEnum
 
-# The button that schedules the postmortem meeting: rendered by incident.response, answered for incident.postmortem.
+# The button that schedules the postmortem meeting: rendered by incident.response, answered by incident.postmortem.
 SCHEDULE_POSTMORTEM_ACTION_ID = "incident.postmortem.schedule"
+# The entry-point name of the plugin that answers it; the button is shown only while that plugin is loaded.
+POSTMORTEM_PLUGIN = "incident.postmortem"
 
 
 class IncidentStatus(StrEnum):

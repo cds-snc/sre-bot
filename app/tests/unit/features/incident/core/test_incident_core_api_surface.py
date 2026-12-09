@@ -69,6 +69,7 @@ def test_api_exports_exactly_the_public_names() -> None:
         "LegacyUpgrade",
         "ListRebuildPlan",
         "MeetingAttachment",
+        "MeetingBooking",
         "MeetingChange",
         "MeetingRequest",
         "MeetingScheduler",

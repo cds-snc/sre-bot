@@ -32,7 +32,7 @@ from server.plugins.requirements import PluginRequirementsUnmetError
 pytestmark = pytest.mark.integration
 
 ACCESS_PLUGINS = frozenset({"access.catalog", "access.request", "access.sync"})
-OTHER_REQUIRING_PLUGINS = frozenset({"incident.response", "oncall_sync", "rant"})
+OTHER_REQUIRING_PLUGINS = frozenset({"incident.postmortem", "incident.response", "oncall_sync", "rant"})
 
 
 @pytest.fixture(autouse=True)

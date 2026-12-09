@@ -1,19 +1,7 @@
 from pathlib import Path
 
-from features.incident.core.adapters import google_docs
-
 APP_ROOT = Path(__file__).resolve().parents[5]
 ADAPTER_PATH = APP_ROOT / "features" / "incident" / "core" / "adapters" / "google_docs.py"
-
-
-def test_incident_google_docs_adapter_exposes_extract_google_doc_id():
-    assert callable(google_docs.extract_google_doc_id)
-
-
-def test_extract_google_doc_id_is_not_left_in_google_workspace_sources():
-    package_dir = APP_ROOT / "integrations" / "google_workspace"
-    offenders = [path.name for path in package_dir.glob("*.py") if "extract_google_doc_id" in path.read_text(encoding="utf-8")]
-    assert offenders == []
 
 
 def test_incident_google_docs_adapter_exists_and_has_no_hookimpls():

@@ -5,7 +5,7 @@ resolves a conversation through ``InMemoryIncidentStore`` exercises the same
 system, tenant and channel match the real store applies.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -13,6 +13,7 @@ from contracts.coordination import ConditionalWriteStore
 from contracts.languages import LanguagePolicy
 from contracts.operations import OperationResult
 from contracts.operations.status import OperationStatus
+from contracts.plugins.enablement import EnabledPlugins
 from contracts.records import ExpectedValue, RecordChange, RecordQuery, RecordStore, RecordTable
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
@@ -28,6 +29,8 @@ from tests.factories.services import FakeServiceScopeOpener
 
 SLACK_TENANT = "T0SLACK"
 DEFAULT_LANGUAGES = ("en-US", "fr-FR")
+# The incident plugins production runs, as the host lists them in EnabledPlugins.
+DEFAULT_PLUGINS = ("incident.response", "incident.postmortem")
 GOOGLE_TENANT = "C0GOOGLE"
 DECLARED_AT = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
 
@@ -139,14 +142,16 @@ def incident_scopes(
     tenants: Mapping[WorkplaceSystem, str] | None = None,
     languages: Sequence[str] | None = None,
     claims_store: ConditionalWriteStore | None = None,
+    plugins: Collection[str] | None = None,
 ) -> FakeServiceScopeOpener:
-    """A scope opener resolving the stores, ConfiguredSystems and LanguagePolicy an incident entry point needs.
+    """A scope opener resolving the stores, ConfiguredSystems, LanguagePolicy and EnabledPlugins an incident entry point needs.
 
     ``records`` defaults to an empty ``InMemoryRecordStore`` and ``claims_store``
     to an empty ``InMemoryConditionalWriteStore``; ``tenants`` defaults to Slack
     configured under ``SLACK_TENANT``; ``languages`` is the instance's shared
     list, English then French by default (the base file's). The policy is the
-    host's own, a pure value with no I/O.
+    host's own, a pure value with no I/O. ``plugins`` are the loaded plugin names,
+    ``DEFAULT_PLUGINS`` by default.
     """
     return FakeServiceScopeOpener(
         {
@@ -158,6 +163,7 @@ def incident_scopes(
             LanguagePolicy: ConfiguredLanguagePolicy(
                 shared=tuple(languages) if languages is not None else DEFAULT_LANGUAGES, supported=DEFAULT_LANGUAGES
             ),
+            EnabledPlugins: EnabledPlugins(names=frozenset(DEFAULT_PLUGINS if plugins is None else plugins)),
         }
     )
 

@@ -800,6 +800,21 @@ class ScheduledMeeting:
 
 
 @dataclass(frozen=True)
+class MeetingBooking:
+    """A booking's answer: the meeting, and whether its key had already booked it.
+
+    Attributes:
+        meeting: The meeting as the calendar holds it.
+        replayed: True when the idempotency key had booked this meeting before (a double
+            submit, or a retry after a write that follows the booking failed): nothing new
+            was booked and nobody was invited again.
+    """
+
+    meeting: ScheduledMeeting
+    replayed: bool = False
+
+
+@dataclass(frozen=True)
 class BusyInterval:
     """A period a person's calendar is busy."""
 

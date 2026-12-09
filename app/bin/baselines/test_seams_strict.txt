@@ -34,12 +34,9 @@ tests/unit/features/incident/comms/test_incident_comms_status_update_review_view
 tests/unit/features/incident/comms/test_incident_comms_status_update_save_entrypoint.py::features.incident.comms.service.form.get_draft_for_review
 tests/unit/features/incident/comms/test_incident_comms_status_update_save_entrypoint.py::features.incident.comms.service.form.save_status_update_draft
 tests/unit/features/incident/comms/test_incident_comms_status_update_slack.py::features.incident.comms.entrypoints.slack.get_status_update_overview
-tests/unit/features/incident/core/test_incident_core_calendar_adapter.py::features.incident.core.adapters.google_calendar.generate_unique_id
-tests/unit/features/incident/core/test_incident_core_calendar_adapter.py::features.incident.core.adapters.google_calendar.logger.warning
 tests/unit/features/incident/core/test_incident_core_google_docs_drive.py::features.incident.core.adapters.google_docs._drive_service
 tests/unit/features/incident/core/test_incident_core_google_docs_drive.py::features.incident.core.adapters.google_docs.get_metadata
 tests/unit/features/incident/core/test_incident_core_google_docs_drive.py::features.incident.core.adapters.google_docs.logger.warning
-tests/unit/features/incident/postmortem/test_incident_postmortem_slot_search.py::features.incident.postmortem.domain.get_federal_holidays
 tests/unit/features/incident/scribe/test_incident_scribe_conversation_draft.py::features.incident.scribe.service._now
 tests/unit/features/incident/scribe/test_incident_scribe_conversation_draft.py::features.incident.scribe.service.draft_incident_document
 tests/unit/features/incident/scribe/test_incident_scribe_conversation_draft.py::features.incident.scribe.service.get_incident_report
