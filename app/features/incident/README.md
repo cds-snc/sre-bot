@@ -87,9 +87,12 @@ its own configuration file.
   unauthorized read is in `roles_unread` and counted in `pending`; a failure the read does not
   classify fails the run before its first write. Each run in `dry_run` or `apply` reads Drive again
   for every roleless item, including the dropped ones.
-- **Rerun rule.** Once the incident tables are on-demand (TASK-205), run the job again (`dry_run`, then `apply`) and
-  confirm `pending` 0 and `unbound` empty before TASK-145.13 deletes the job. Items written by a
-  legacy writer after the last run have no marker and no binding.
+- **Rerun rule.** Once the incident tables are on-demand (TASK-205), run the job again (`dry_run`, then `apply`
+  when the dry run plans any write) and confirm `pending` 0 and `unbound` empty before TASK-145.13
+  deletes the job. Items written by a legacy writer after the last run have no marker and no
+  binding. Production's rerun dry run on 2026-12-09 planned no write (351 scanned, all already
+  upgraded, `pending` 0, `unbound` empty, 8 `roles` drops), so the mode went back to `off` with no
+  apply (row 18.L12, recorded on TASK-145.13).
 - **Where it runs.** `[scheduler] enabled` must be true (production sets it). The job is a
   leased interval job: one replica runs it, every `upgrade_interval_minutes` (30), under a lease
   of `upgrade_lease_ttl_seconds` (900). The first run is one interval after the task starts, so
@@ -112,11 +115,11 @@ its own configuration file.
   enterprise_id`), not in code. `already_upgraded` is not 0 in production: the rebuilt writers
   upgrade each legacy item they write (upgrade on write). Read the event, read-only:
   `aws logs filter-log-events --region ca-central-1 --log-group-name /ecs/sre-bot-app --filter-pattern '"incident_legacy_upgrade_report"' --start-time $(( ($(date +%s) - 7200) * 1000 )) --query 'events[].message' --output text`.
-  The mode stays `dry_run` until the apply PR replaces it. Each run also logs one
-  `incident_legacy_field_dropped` warning per dropped field (the shared bridge's read-path
-  warning), so a run with ten or more drops sets off the warning alarm every interval; if it does,
-  a PR sets the mode to `off` and a batch run's drops move to its report only (TASK-145.7.8 OQ4;
-  the first production dry run dropped none).
+  The mode stays `dry_run` until the apply PR replaces it. A dropped optional attribute also logs one
+  `incident_legacy_field_dropped` warning (the shared bridge's read-path warning), so a run with
+  ten or more such drops sets off the warning alarm every interval; if it does, a PR sets the mode
+  to `off` (TASK-145.7.8 OQ4). A `roles` drop is in the report only and logs no warning (the
+  2026-12-09 rerun dry run reported 8 and logged none).
 - **A blocked dry run.** Any unmatched status, unreadable item or `unbound` item fails the run,
   logged at error, so the error alarm fires on every run. `unbound` lists, by id only, the open
   items without a conversation: set their `channel_id` or mark them Closed by hand in the table.
