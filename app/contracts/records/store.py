@@ -259,7 +259,9 @@ class RecordStore(Protocol):
 
     ``read_all`` reads every item of the table (never an index) for a batch
     job or a configuration-sized table; it is never a lookup, which goes
-    through a declared index, nor a user-facing listing:
+    through a declared index, nor a user-facing listing, except a managed
+    kind's admin listing paged in memory under the kind's item limit
+    (decisions/cloud-portability.md contract 4):
 
     - it returns ``success`` with every item, or ``PERMANENT_ERROR`` with
       ``READ_LIMIT_EXCEEDED`` and no data when the table holds more than

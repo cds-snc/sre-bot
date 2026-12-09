@@ -144,12 +144,50 @@ class AuthTier(StrEnum):
     ENFORCE = "enforce"
 
 
+# The closed set of wire protocols an instance may declare; the ingress route serves exactly these.
+AWS_SNS_PROTOCOL = "aws_sns"
+PASSTHROUGH_PROTOCOL = "legacy_slack_json"
+PROTOCOLS = frozenset({AWS_SNS_PROTOCOL, PASSTHROUGH_PROTOCOL})
+# Protocols that verify no sender: a kind that names a handler never runs on them.
+UNSIGNED_PROTOCOLS = frozenset({PASSTHROUGH_PROTOCOL})
+
+_PERSON_ENTITY = "user:"
+
+
+@dataclass(frozen=True)
+class TeamConversation:
+    """A team's conversation in a workplace system: the owner's contact, never a person's address."""
+
+    system: WorkplaceSystem
+    tenant: str
+    conversation_id: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.system, WorkplaceSystem):
+            raise ValueError(f"system must be a WorkplaceSystem member, got {self.system!r}")
+        for name in ("tenant", "conversation_id"):
+            if not getattr(self, name).strip():
+                raise ValueError(f"{name} must not be blank")
+
+
 @dataclass(frozen=True)
 class Owner:
-    """The team that owns an instance, and how to reach it."""
+    """The team that owns an instance, and its team conversation (decisions/webhooks.md 5b).
+
+    ``team`` is a team identifier, for example a catalogue group reference; an email address or a
+    user entity reference names a person and is refused (decisions/people-and-accounts.md).
+    """
 
     team: str
-    contact: str
+    contact: TeamConversation
+
+    def __post_init__(self) -> None:
+        if not self.team.strip():
+            raise ValueError("team must not be blank")
+        if "@" in self.team or self.team.strip().lower().startswith(_PERSON_ENTITY):
+            raise ValueError("team names a team, never a person")
+        if not isinstance(self.contact, TeamConversation):
+            raise ValueError("contact must be a team conversation")
 
 
 @dataclass(frozen=True)

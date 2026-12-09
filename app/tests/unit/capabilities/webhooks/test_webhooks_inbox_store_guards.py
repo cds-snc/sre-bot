@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from capabilities.webhooks.domain.inbox import (
+    DeliveryOutcome,
     InboxItem,
     ItemKind,
     ItemState,
@@ -83,7 +84,7 @@ async def test_a_transition_applies_only_under_the_state_and_owner_read(store: R
     done = finished(item, ItemState.DONE)
 
     applied = await store.replace(item, done)
-    stale = await store.replace(item, retry_scheduled(item, retry_at=1, error="late"))
+    stale = await store.replace(item, retry_scheduled(item, retry_at=1, error=DeliveryOutcome.TRANSIENT))
 
     assert applied.data == done
     assert stale.is_success and stale.data is None
@@ -121,8 +122,8 @@ async def test_a_replayed_write_that_already_landed_counts_as_applied(
 
 async def test_only_due_items_are_in_the_due_index(store: RecordInboxStore, records: InMemoryRecordStore) -> None:
     leased = _item("m-1")
-    retrying = retry_scheduled(_item("m-2"), retry_at=int(NOW.timestamp()) - 1, error="x")
-    later = retry_scheduled(_item("m-3"), retry_at=int(NOW.timestamp()) + 600, error="x")
+    retrying = retry_scheduled(_item("m-2"), retry_at=int(NOW.timestamp()) - 1, error=DeliveryOutcome.TRANSIENT)
+    later = retry_scheduled(_item("m-3"), retry_at=int(NOW.timestamp()) + 600, error=DeliveryOutcome.TRANSIENT)
     terminal = finished(_item("m-4"), ItemState.DEAD)
     for item in (leased, retrying, later, terminal):
         await store.insert(item)

@@ -4,6 +4,9 @@ One record per audited action: who acted, what they did to which target, when, f
 and how it ended. The record shape is decisions/observability.md's (Audit records); which actions
 are audited is TASK-191's catalogue. `api.py` exposes:
 
+- `AuditCaller`: who calls an audited service (the actor, the surface and, on the HTTP API only,
+  the source address); a service that audits its writes takes one first, whichever binding called
+  it, and the request id comes from the bound log context;
 - `AuditEvent`, `AuditTarget`, `AuditOutcome` (`applied`, `refused`, `failed`) and `AuditSurface`
   (`api`, `chat`, `job`): frozen values that refuse a malformed record when built;
 - the `AuditTrail` Protocol: async `record(event)` returning an `OperationResult[None]`, never

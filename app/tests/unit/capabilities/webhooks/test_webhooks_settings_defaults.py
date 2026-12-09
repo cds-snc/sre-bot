@@ -101,3 +101,22 @@ def test_the_base_file_sets_every_ingest_key_to_its_default() -> None:
     for key, value in base.items():
         expected = getattr(defaults, key)
         assert (tuple(value) if isinstance(value, list) else value) == expected, key
+
+
+def test_the_admin_bounds_default_to_the_recorded_values() -> None:
+    settings = get_webhooks_settings()
+
+    assert (settings.max_instances, settings.admin_page_size_default, settings.admin_page_size_max) == (500, 50, 200)
+    assert (settings.admin_deliveries_default, settings.admin_deliveries_max, settings.admin_text_max_chars) == (50, 200, 100)
+
+
+@pytest.mark.parametrize(
+    "environment",
+    ["[webhooks]\nadmin_page_size_default = 300\n", "[webhooks]\nadmin_deliveries_default = 300\n"],
+    ids=["page-size", "deliveries"],
+)
+def test_an_admin_default_above_its_maximum_is_refused(tmp_path: Path, environment: str) -> None:
+    install_webhooks_files(tmp_path, environment=environment)
+
+    with pytest.raises(ConfigurationError):
+        WebhooksSettings()

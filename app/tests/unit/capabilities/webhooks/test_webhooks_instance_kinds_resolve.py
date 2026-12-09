@@ -5,7 +5,15 @@ A stored instance is untrusted: unknown, repeated or excess ids are skipped and 
 
 import pytest
 
-from capabilities.webhooks.domain.kinds import AuthTier, Destination, Owner, SenderKind, WebhookInstance, resolve_kinds
+from capabilities.webhooks.domain.kinds import (
+    AuthTier,
+    Destination,
+    Owner,
+    SenderKind,
+    TeamConversation,
+    WebhookInstance,
+    resolve_kinds,
+)
 from contracts.workplace import WorkplaceSystem
 from tests.unit.capabilities.webhooks.conftest import build_kind, kind_document
 
@@ -16,7 +24,7 @@ def _instance(*kind_ids: str) -> WebhookInstance:
     return WebhookInstance(
         instance_ref="inst-1",
         name="Billing",
-        owner=Owner(team="sre", contact="sre@example.com"),
+        owner=Owner(team="sre", contact=TeamConversation(WorkplaceSystem.SLACK, "T1", "C-TEAM")),
         auth_tier=AuthTier.LEGACY,
         protocol="aws_sns",
         sender_kinds=kind_ids,

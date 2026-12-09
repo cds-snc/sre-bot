@@ -524,6 +524,33 @@ source_modules = [
 forbidden_modules = ["slack_sdk", "slack_bolt"]
 
 [[tool.importlinter.contracts]]
+id = "capability-layers"
+name = "(r) Capabilities are independent of each other, above the audit capability"
+# decisions/plugin-architecture.md: a capability may use another only through a layer below it and
+# only through that capability's api.py (contract s). Audit is the one shared lower layer; a new
+# capability joins the top layer here by review.
+type = "layers"
+containers = ["capabilities"]
+layers = [
+    "ai_writing | oncall | webhooks",
+    "audit",
+]
+
+[[tool.importlinter.contracts]]
+id = "capability-api-only"
+name = "(s) A capability imports another capability through its api.py only"
+type = "forbidden"
+source_modules = ["capabilities.ai_writing", "capabilities.oncall", "capabilities.webhooks"]
+forbidden_modules = [
+    "capabilities.audit.adapters",
+    "capabilities.audit.domain",
+    "capabilities.audit.providers",
+    "capabilities.audit.settings",
+    "capabilities.audit.store",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
 id = "no-group-membership-outside-the-host"
 name = "(q) Packages, features and capabilities never import the group membership contract"
 # decisions/authorization.md Checks: a feature checks a permission through the Authorizer and never

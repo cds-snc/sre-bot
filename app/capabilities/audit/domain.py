@@ -39,6 +39,23 @@ class AuditSurface(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class AuditCaller:
+    """Who calls an audited service and from where: the actor, the surface and, on the HTTP API, the source address.
+
+    A service that audits its writes takes one as its first argument, whichever binding called it
+    (the API, a chat surface or a job); the request id comes from the bound log context.
+    """
+
+    actor: ActorReference
+    surface: AuditSurface
+    source_address: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.source_address is not None and self.surface is not AuditSurface.API:
+            raise ValueError("source_address is recorded only for the HTTP API surface")
+
+
+@dataclass(frozen=True, slots=True)
 class AuditTarget:
     """What the action was applied to: a kind, an id and, for versioned records, the revision written."""
 

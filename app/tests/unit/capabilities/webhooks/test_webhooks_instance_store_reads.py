@@ -31,7 +31,7 @@ def _provisioned(**overrides: Any) -> dict[str, Any]:
         "protocol": "aws_sns",
         "sender_kinds": ["budget-alert"],
         "destinations": [{"system": "slack", "tenant": "T1", "conversation_id": "C1", "triage": True}],
-        "owner": {"team": "sre", "contact": "sre@example.com"},
+        "owner": {"team": "sre", "contact": {"system": "slack", "tenant": "T1", "conversation_id": "C-TEAM"}},
         "auth_tier": "legacy",
         "topic_arns": ["arn:aws:sns:ca-central-1:123456789012:budgets"],
     }

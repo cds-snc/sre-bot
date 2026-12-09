@@ -1,10 +1,10 @@
 ---
 id: TASK-37.6.1.1
 title: 'WebhookAdmin service: revision guard, listing, deliveries and replay (dark)'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-07T16:36:00Z'
-updated_date: '2026-12-09T00:06:00Z'
+updated_date: '2026-12-09T14:26:00Z'
 labels:
   - migration
   - webhooks
@@ -40,15 +40,15 @@ Production: dark (no caller writes state until TASK-37.6.1.2). Revert: one rever
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 WebhookAdmin is the only writer of instances outside the tolerated transitional writers, and every write is guarded on revision (test + grep)
-- [ ] #2 A PATCH writes only its masked fields, refuses an unregistered kind, a handler kind on an unsigned protocol and an update leaving the record unclaimed without an owner (tests)
-- [ ] #3 A lost guard is a refusal unless the record carries the call's last_write_id (test)
-- [ ] #4 The listing pages with an opaque token, reads malformed records tolerantly and never returns the URL token (tests)
-- [ ] #5 Deliveries list item id, received_at, item kind, state, outcome code and attempts, newest first, never a payload (test)
-- [ ] #6 Replaying a dead or render_failed item resets its attempts, extends expires_at and keeps its recorded steps and finished targets; another instance's item cannot be addressed (tests)
-- [ ] #7 Every write and refusal emits one audit event with the TASK-191.1 fields (test)
-- [ ] #8 An unknown state, auth_tier or protocol is never defaulted: the record is listed as unreadable and every write to it is refused and audited (test)
-- [ ] #9 An owner is a team identifier that is not a person and a team conversation; an email or a user entity reference is refused (test)
+- [x] #1 WebhookAdmin is the only writer of instances outside the tolerated transitional writers, and every write is guarded on revision (test + grep)
+- [x] #2 A PATCH writes only its masked fields, refuses an unregistered kind, a handler kind on an unsigned protocol and an update leaving the record unclaimed without an owner (tests)
+- [x] #3 A lost guard is a refusal unless the record carries the call's last_write_id (test)
+- [x] #4 The listing pages with an opaque token, reads malformed records tolerantly and never returns the URL token (tests)
+- [x] #5 Deliveries list item id, received_at, item kind, state, outcome code and attempts, newest first, never a payload (test)
+- [x] #6 Replaying a dead or render_failed item resets its attempts, extends expires_at and keeps its recorded steps and finished targets; another instance's item cannot be addressed (tests)
+- [x] #7 Every write and refusal emits one audit event with the TASK-191.1 fields (test)
+- [x] #8 An unknown state, auth_tier or protocol is never defaulted: the record is listed as unreadable and every write to it is refused and audited (test)
+- [x] #9 An owner is a team identifier that is not a person and a team conversation; an email or a user entity reference is refused (test)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -98,4 +98,30 @@ test_webhooks_admin_instance_updates.py (ACs 1-3, 7, 9), test_webhooks_admin_ins
 2026-12-07 (TASK-116.1 plan, human-approved), planning flag: Owner.contact is a team contact (a channel or a group mailbox), never a person's email, per people-and-accounts.md line 31; define and validate it as such, or it becomes a new human reference keyed by email.
 
 2026-12-08 (TASK-28.5): a guarded write found already applied by its own call answers 2xx (errors-and-http.md); precondition failures are PERMANENT_ERROR PRECONDITION_FAILED (412) and PRECONDITION_REQUIRED (428), both in ErrorCode now.
+
+2026-12-09 implemented (plan v1, Q1-Q5), TDD: the new tests failed on import first, then passed.
+As built:
+- capabilities/audit: AuditCaller (actor, surface, source_address on the api surface only) in domain.py, exported by api.py; README.
+- contracts/operations/codes.py: INVALID_REQUEST and INVALID_STATE (both 400 today; errors-and-http.md: TASK-37.6.1.2, the first consumer, adds the 409 row for INVALID_STATE if it wants one).
+- domain/kinds.py: the protocol names (AWS_SNS_PROTOCOL, PASSTHROUGH_PROTOCOL, PROTOCOLS, UNSIGNED_PROTOCOLS) move here from service.py so the store can tell an unknown protocol; a test keeps PROTOCOLS equal to the ingress route's protocols. TeamConversation; Owner refuses a blank team, an @, a user: reference and a contact that is not a TeamConversation.
+- domain/inbox.py: DeliveryOutcome (seven values); InboxItem.last_error is one and the processor writes members; the store reads an unknown value as None and logs webhook_delivery_outcome_unknown. replayed() and REPLAYABLE_STATES.
+- domain/admin.py (new, pure): InstanceField, InstanceRecord, InstancePage, InstanceObservations, InstancePatch, PatchRules, patched, patch_problem, the opaque page token, DeliveryView.
+- interfaces.py: deviation: the admin's reads and writes are a new InstanceRecords port (record_by_ref, all_records, observations, update_guarded), not methods on WebhookStore, whose test fakes the processor uses (interface segregation). InboxStore gains by_instance; the WebhookAdmin Protocol.
+- store.py: record_from_item; RecordWebhookStore implements InstanceRecords: the key from the by_instance_ref index, then a strongly consistent get by key; the guarded update (changed fields, revision + 1, last_write_id; guard on absent revision for 0, since no writer stores 0) with one re-read when the guard is reported unmet; the owner's stored shape (team, contact system/tenant/conversation_id); inbox expires_at is mutable (replay extends it); by_instance newest first.
+- service.py: WebhookAdminService. Deviation: the listing method is list_instances (a method named list shadows the builtin in the class's annotations). A store failure is returned and not audited (nothing changed, nothing refused; the store logs it). A replay's audit target is the instance, without a revision.
+- providers.py: build_webhook_admin. Deviation: not exported from api.py, which contract (p) bars from importing providers (the Slack adapter).
+- settings.py and config/base.toml: max_instances 500, admin_page_size_default 50 and max 200, admin_deliveries_default 50 and max 200, admin_text_max_chars 100 (name and owner team: the plan's 100-character bound as a setting); a default above its maximum fails boot.
+- pyproject.toml: contracts (r) capability-layers (ai_writing, oncall, webhooks independent, above audit) and (s) capability-api-only (no direct import of audit's internals); a probe import broke each, then was removed.
+- contracts/records/store.py: read_all's docstring names the admin-listing exception.
+- ADRs: cloud-portability.md contract 4 exception; managed-content.md revision as the future version; webhooks.md 5b operations and instance model (field mask, revision guard, owner rule, unreadable values, sunset_at and expires_at to TASK-48); observability.md AuditCaller; a dated Changes line in each.
+- Tests moved to the new owner shape: five webhooks test modules and the notify_key_leak shipped-kind test.
+Size: about 830 changed production lines in 15 files plus the new admin.py (207), docstrings, config and import contracts included, over the plan's ~640 estimate; one subsystem plus AuditCaller; no caller; dark-slices exception as approved.
+AC evidence: #1 test_only_the_tolerated_modules_open_the_instances_table (store, providers, service observation (TASK-37.5), upgrade job (TASK-37.6.2)); the legacy Slack module writes through its own adapter, tolerated until TASK-37.6.2 (managed-content.md); every WebhookAdmin write goes through update_guarded. #2 #3 #7 #9 test_webhooks_admin_instance_updates.py; #4 test_webhooks_admin_instance_listing.py; #5 test_webhooks_admin_deliveries_lists.py; #6 test_webhooks_admin_delivery_replays.py; #8 test_webhooks_admin_record_reads.py.
+Gates 2026-12-09 (cd app, under flock, sequential): ruff check and format clean; make check-import-contracts (19 kept), check-settings-key-ownership, check-package-shape (2 baselined), check-test-seams, check-task-references pass. mypy: first run 36 errors, 6 new in store.py and service.py (Optional message, AuthTier and DeliveryOutcome argument types), fixed; rerun: 30 errors in 9 untouched files, the baseline. pytest tests --ignore=tests/smoke: first run stopped at collection (the notify_key_leak test built an owner with an email contact), fixed; rerun: 9753 passed.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+WebhookAdmin, the webhooks control plane, built dark: get, a listing paged in memory with an opaque token, PATCH with a field mask, disable and enable writing state, deliveries newest first and replay of dead or render_failed items. Every write is guarded on revision with a per-call last_write_id and records one audit event per write and refusal, through the new AuditCaller. The InstanceRecord read model never defaults an unknown state, auth tier, protocol or revision and refuses writes to such a record; an owner is a team and its conversation, never a person. DeliveryOutcome types the inbox's last_error. New import contracts put the other capabilities above audit, reached through its api.py only. ADRs: cloud-portability.md contract 4, managed-content.md, webhooks.md 5b, observability.md.
+<!-- SECTION:FINAL_SUMMARY:END -->

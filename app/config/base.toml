@@ -446,6 +446,13 @@ sns_fetch_timeout_seconds = 3.0
 sns_connect_retries = 2
 sns_certificate_cache_ttl_seconds = 86400
 sns_certificate_cache_size = 32
+# The control plane (WebhookAdmin): the listing's instance limit and page sizes, the delivery list, text bounds.
+max_instances = 500
+admin_page_size_default = 50
+admin_page_size_max = 200
+admin_deliveries_default = 50
+admin_deliveries_max = 200
+admin_text_max_chars = 100
 # The webhook instance upgrade job (capabilities/webhooks/README.md, run procedure): off registers
 # nothing; an environment switches it to dry_run, then apply, in its own file.
 upgrade_mode = "off"
