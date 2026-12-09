@@ -108,6 +108,18 @@ async def test_a_no_is_reused_only_for_the_denied_lifetime() -> None:
     assert membership.asked == [ADMINS.reference()]
 
 
+async def test_a_no_is_audited_with_its_source_and_the_denied_expiry() -> None:
+    authorizer, _, clock = _setup()
+
+    _, events = await _decide(authorizer, "webhooks.read")
+    assert (_decision(events)["outcome"], _decision(events)["source"]) == ("denied", "checked")
+    assert _decision(events)["expires_at"] == "2026-12-09T12:01:00+00:00"
+
+    clock.advance(30)
+    _, events = await _decide(authorizer, "webhooks.read")
+    assert (_decision(events)["source"], _decision(events)["expires_at"]) == ("cached", "2026-12-09T12:01:00+00:00")
+
+
 async def test_only_the_groups_of_a_role_granting_the_permission_are_asked() -> None:
     authorizer, membership, _ = _setup(PERSON)
 

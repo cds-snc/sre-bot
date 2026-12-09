@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-09T20:11:00Z'
-updated_date: '2026-12-09T20:30:00Z'
+updated_date: '2026-12-09T21:16:00Z'
 labels:
   - security
   - authorization
@@ -71,6 +71,10 @@ Size: ~250 production LOC, 5 production files + 2 ADRs; one subsystem (server/se
 Tests: test_server_security_directory_membership_check.py (new), test_server_security_authorizer_lifetime.py (new), settings and require tests extended, the permissions collect test builds real settings.
 Gates (cd app, flock, sequential): ruff check and format clean; make check-import-contracts (19 kept), check-settings-key-ownership, check-package-shape (2 baselined), check-test-seams, check-task-references OK. mypy first run 30 errors: 2 new in directory_membership.py (_unreadable argument type), fixed with a type parameter; rerun 28 errors in 8 untouched files (the baseline). pytest first run 1 failed (boot INFO budget: the new INFO event), moved to DEBUG; rerun 9797 passed.
 Production: none (no role with groups in production). No change notice (dark).
+
+2026-12-09 Copilot review of #1963, three fail-closed fixes (TDD, failing first): an identity whose active status the Directory does not state is unreadable (transient error, no group asked), and the Google provider maps a non-boolean suspended to unknown; a hasMember answer without a boolean isMember is DIRECTORY_MEMBERSHIP_PAYLOAD_INVALID, not a coerced yes or no; a denial from role verdicts keeps their source and the earliest expiry in the authorization_decision event (one existing test had asserted the old expiry of now). authorization.md records both rules. Targeted tests: 371 passed.
+
+2026-12-09 gates after the Copilot fixes: ruff clean; check-import-contracts, settings-key-ownership, package-shape, test-seams and task-references OK; mypy Found 28 errors in 8 files (baseline, untouched legacy files); pytest 9805 passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

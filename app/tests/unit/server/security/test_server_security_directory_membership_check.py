@@ -110,6 +110,15 @@ async def test_an_unknown_or_suspended_identity_is_not_a_member_and_no_group_is_
     assert directory.calls == [("get_user", EMAIL)]
 
 
+async def test_an_identity_whose_active_status_is_unknown_answers_a_transient_error_and_no_group_is_asked() -> None:
+    directory = FakeDirectory(active=None, members=frozenset({"group-first"}))
+
+    answer = await _ask(directory)
+
+    assert answer.status is OperationStatus.TRANSIENT_ERROR
+    assert directory.calls == [("get_user", EMAIL)]
+
+
 @pytest.mark.parametrize(
     "directory",
     [

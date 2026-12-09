@@ -2,7 +2,8 @@
 
 The identity checked is the IdP-asserted email (``ActorReference.display_email``),
 tolerated until people are resolved (decisions/authorization.md). An actor without
-one, an identity the Directory does not know or a suspended one is in no group.
+one, an identity the Directory does not know or a suspended one is in no group;
+an identity whose active status the Directory does not state is unreadable.
 Otherwise the groups are asked in order and the first yes wins; hasMember counts
 nested groups of the same domain. Any read that fails, or answers unexpectedly,
 makes the whole answer a TRANSIENT_ERROR, so the authorizer refuses rather than
@@ -61,7 +62,9 @@ class DirectoryGroupMembership:
             return OperationResult.success(False)
         if not user.is_success or user.data is None:
             return _unreadable(user)
-        if user.data.is_active is False:
+        if user.data.is_active is None:
+            return OperationResult.transient_error("Group membership unreadable: identity has no active status")
+        if not user.data.is_active:
             return OperationResult.success(False)
         for group in groups:
             answer = await asyncio.to_thread(self._directory.check_membership, group.group_id, email)

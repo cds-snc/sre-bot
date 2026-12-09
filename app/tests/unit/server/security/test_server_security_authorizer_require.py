@@ -7,7 +7,7 @@ authorization_decision event, whose fields must never carry the actor's email.
 """
 
 from collections.abc import MutableMapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -157,7 +157,7 @@ async def test_a_decision_records_its_time_source_and_expiry_and_never_the_email
         "actor_subject": PERSON.subject,
         "decided_at": DECIDED_AT.isoformat(),
         "source": "checked",
-        "expires_at": DECIDED_AT.isoformat(),
+        "expires_at": (DECIDED_AT + timedelta(seconds=60)).isoformat(),
     }
     assert "person@example.invalid" not in repr(event)
 

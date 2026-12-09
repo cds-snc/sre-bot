@@ -105,6 +105,7 @@ class HostAuthorizer:
 
     async def _by_role(self, actor: ActorReference, permission: Permission) -> OperationResult[None]:
         unavailable = False
+        answers: list[_RoleAnswer] = []
         for name, role in self._roles.items():
             if permission.id not in role.permissions:
                 continue
@@ -119,10 +120,17 @@ class HostAuthorizer:
                 unavailable = True
             elif answer.member:
                 return self._granted(actor, permission, name, answer.source, answer.expires_at)
+            else:
+                answers.append(answer)
         if unavailable:
             self._log(actor, permission.id, permission.level, "unavailable", "membership_unavailable", None)
             return OperationResult.transient_error(f"Group membership unreadable for permission {permission.id}")
-        return self._denied(actor, permission.id, permission.level, "not_granted")
+        if not answers:
+            return self._denied(actor, permission.id, permission.level, "not_granted")
+        # A no is cached only when every role's no was; it lasts until the first of them lapses.
+        source = "cached" if all(answer.source == "cached" for answer in answers) else "checked"
+        expires_at = min(answer.expires_at for answer in answers)
+        return self._denied(actor, permission.id, permission.level, "not_granted", source, expires_at)
 
     async def _role_answer(
         self, membership: GroupMembership, actor: ActorReference, permission: Permission, name: str, role: RoleEntry
@@ -175,9 +183,15 @@ class HostAuthorizer:
         return OperationResult.success(None)
 
     def _denied(
-        self, actor: ActorReference | None, permission_id: str, level: PermissionLevel | None, reason: str
+        self,
+        actor: ActorReference | None,
+        permission_id: str,
+        level: PermissionLevel | None,
+        reason: str,
+        source: str = "checked",
+        expires_at: datetime | None = None,
     ) -> OperationResult[None]:
-        self._log(actor, permission_id, level, "denied", reason, None)
+        self._log(actor, permission_id, level, "denied", reason, None, source, expires_at)
         return OperationResult.error(
             OperationStatus.UNAUTHORIZED, f"Permission {permission_id} not granted", ErrorCode.PERMISSION_DENIED
         )
