@@ -131,7 +131,9 @@ def handle_webhook(
         if not webhook:
             raise HTTPException(status_code=404, detail="Webhook not found")
 
-        if not webhook.get("active", {}).get("BOOL", False):
+        # state, once written, decides over the legacy flag; an unreadable value is not active.
+        # TODO(TASK-37.5): delete with the legacy route.
+        if webhooks.webhook_enabled(webhook) is not True:
             log.info("webhook_not_active", error="Webhook is not active")
             raise HTTPException(status_code=404, detail="Webhook not active")
         webhooks.increment_invocation_count(webhook_id)

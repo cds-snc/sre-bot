@@ -306,6 +306,33 @@ def test_webhook_admin_reveal_store_failure_pushes_unavailable(webhook_admin_sur
 # --- toggle -----------------------------------------------------------------
 
 
+def test_webhook_admin_toggle_writes_state_on_a_record_that_holds_it(webhook_admin_surface: WebhookAdminSurface) -> None:
+    """A record holding ``state`` is toggled by it alone: the stale legacy flag is untouched, the revision bumped."""
+    webhook_admin_surface.records.seed(name="notify prod alerts", channel=OTHER_CHANNEL, active=True, state="disabled")
+    view = webhook_admin_surface.open("webhooks list")
+
+    click(webhook_admin_surface, view, webhook_button(view, WEBHOOK_ID, reveal=False))
+
+    assert webhook_admin_surface.records.is_active()
+    assert webhook_admin_surface.records.stored(WEBHOOK_ID, "state") == {"S": "active"}
+    assert webhook_admin_surface.records.stored(WEBHOOK_ID, "active") == {"BOOL": True}
+    assert webhook_admin_surface.records.stored(WEBHOOK_ID, "revision") == {"N": "1"}
+    (notice,) = webhook_admin_surface.posts()
+    assert "notify prod alerts has been enabled" in notice["text"]
+
+
+def test_webhook_admin_toggle_bumps_the_revision_and_writes_no_state(webhook_admin_surface: WebhookAdminSurface) -> None:
+    """Without ``state`` the legacy flag is flipped; no ``state`` is written, so a revert still reads the record."""
+    webhook_admin_surface.records.seed(name="notify prod alerts", channel=OTHER_CHANNEL, active=True)
+    view = webhook_admin_surface.open("webhooks list")
+
+    click(webhook_admin_surface, view, webhook_button(view, WEBHOOK_ID, reveal=False))
+
+    assert not webhook_admin_surface.records.is_active()
+    assert webhook_admin_surface.records.stored(WEBHOOK_ID, "state") is None
+    assert webhook_admin_surface.records.stored(WEBHOOK_ID, "revision") == {"N": "1"}
+
+
 @pytest.mark.parametrize(("active", "outcome"), [(True, "disabled"), (False, "enabled")])
 def test_webhook_admin_toggle_flips_the_webhook_and_tells_its_channel(
     webhook_admin_surface: WebhookAdminSurface, active: bool, outcome: str

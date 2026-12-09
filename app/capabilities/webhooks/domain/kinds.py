@@ -181,6 +181,14 @@ class InstanceState(StrEnum):
     DISABLED = "disabled"
 
 
+# The stored attribute holding an instance's InstanceState; once written it decides over the legacy
+# ``active`` flag (decisions/webhooks.md Migration).
+STATE_ATTRIBUTE = "state"
+# The stored attribute counting changes to what an admin reads: absent reads as 0, and every writer of
+# such an attribute adds 1 (decisions/webhooks.md 5b).
+REVISION_ATTRIBUTE = "revision"
+
+
 @dataclass(frozen=True)
 class WebhookInstance:
     """One endpoint: its protocol, the sender kinds it tries in order, and its destinations.

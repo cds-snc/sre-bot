@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T16:36:00Z'
-updated_date: '2026-12-08T16:14:00Z'
+updated_date: '2026-12-08T21:54:00Z'
 labels:
   - security
   - authorization
@@ -48,4 +48,6 @@ Production: prod. Revert: one revert closes the API again. Change notice: follow
 2026-12-07 (TASK-116.1 plan, human-approved, Q2): R1-D1's membership by email holds: the forwarded Backstage user token carries an email claim (the CDS sign-in resolver adds it), exposed as ActorReference.display_email. A caller without one is not a member.
 
 2026-12-08 (TASK-131.1 built, human-approved Q2): GroupMembership in contracts/security/membership.py is the port this task's Directory adapter implements (InMemoryGroupMembership in tests/fixtures shares its behaviour tests); GroupReference.tenant is opaque there and its meaning (the Google customer id) is decided here. Permission.action (read or write, default write) and Permission.privileged (default False) are declared now: the outage grace applies to read only, privileged always re-checks. The production authorizer is built with membership=None, tagged TODO(TASK-131.2) in server/security/permissions.py. The permission is spelled webhooks.admin and the role table is [authorization.roles.<name>].
+
+2026-12-08 (TASK-37.6.1.1 plan v1, human-approved, Q2): lighting the API makes the first WebhookAdmin state write. After it, TASK-37.6.1.4 (row 22.6e.1) can no longer be reverted alone: its revert target reads only active (incident-management.md Migration rule 1), so the rollback is fix forward, or re-enabling through the API before the revert. State it in this PR's blast radius.
 <!-- SECTION:NOTES:END -->

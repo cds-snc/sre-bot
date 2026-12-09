@@ -1020,13 +1020,24 @@ SNS_TIMESTAMP = "2026-11-20T12:00:00.000Z"
 _SNS_CONFIRMATION_TYPES = ("SubscriptionConfirmation", "UnsubscribeConfirmation")
 
 
+def _condition_holds(condition: str, item: dict[str, Any], names: dict[str, str], values: dict[str, Any]) -> bool:
+    """Evaluate one ``attribute_not_exists(name)`` or ``name = :value`` condition against a stored item."""
+    absent = re.fullmatch(r"attribute_not_exists\((#?\w+)\)", condition)
+    if absent is not None:
+        return names.get(absent.group(1), absent.group(1)) not in item
+    name, placeholder = condition.split(" = ")
+    return bool(item.get(names.get(name, name)) == values[placeholder])
+
+
 class FakeWebhooksDynamoDbClient:
     """In-memory stand-in for the boto3 DynamoDB client the webhooks table adapter wraps.
 
     Serves ``get_item`` by id, scans (whole, or filtered by ``field = :field``), ``put_item``,
-    the ``SET active = :active`` update and the ``SET <counter> = if_not_exists(...) + :inc``
-    counter update. ``read_error``, ``write_error`` and ``counter_error`` are raised by the
-    matching request, the way a throttled or rejected table answers.
+    the toggle's guarded ``SET <flag> = :new ADD #revision :one`` update (its ``=`` and
+    ``attribute_not_exists`` conditions are checked, a failed one raising
+    ``ConditionalCheckFailedException`` as DynamoDB does) and the
+    ``SET <counter> = if_not_exists(...) + :inc`` counter update. ``read_error``, ``write_error``
+    and ``counter_error`` are raised by the matching request, the way a throttled or rejected table answers.
     """
 
     def __init__(self) -> None:
@@ -1069,10 +1080,18 @@ class FakeWebhooksDynamoDbClient:
 
     def update_item(self, **kwargs: Any) -> dict[str, Any]:
         assert kwargs["TableName"] == "webhooks"
-        if kwargs["UpdateExpression"] == "SET active = :active":
+        toggle = re.fullmatch(r"SET (#?\w+) = :new ADD (#\w+) :one", kwargs["UpdateExpression"])
+        if toggle is not None:
             if self.write_error is not None:
                 raise self.write_error
-            self.items[kwargs["Key"]["id"]["S"]]["active"] = kwargs["ExpressionAttributeValues"][":active"]
+            names = kwargs.get("ExpressionAttributeNames", {})
+            values = kwargs["ExpressionAttributeValues"]
+            item = self.items[kwargs["Key"]["id"]["S"]]
+            if not all(_condition_holds(part, item, names, values) for part in kwargs["ConditionExpression"].split(" AND ")):
+                raise ClientError({"Error": {"Code": "ConditionalCheckFailedException", "Message": "guard"}}, "UpdateItem")
+            flag, counter = (names.get(name, name) for name in toggle.groups())
+            item[flag] = values[":new"]
+            item[counter] = {"N": str(int(item.get(counter, {"N": "0"})["N"]) + int(values[":one"]["N"]))}
             return {}
         if self.counter_error is not None:
             raise self.counter_error
@@ -1101,10 +1120,12 @@ class WebhookRecords:
         invocations: int = 0,
         acknowledgements: int = 0,
         upgraded: bool = False,
+        state: str | None = None,
     ) -> None:
         """Add one webhook; ``hook_type=None`` stores a record without the attribute, as older webhooks are.
 
-        ``upgraded`` adds the attributes the instance upgrade job writes beside the legacy ones.
+        ``upgraded`` adds the attributes the instance upgrade job writes beside the legacy ones;
+        ``state`` stores the end-state attribute the control plane writes, which decides over ``active``.
         """
         item: dict[str, Any] = {
             "id": {"S": webhook_id},
@@ -1126,6 +1147,8 @@ class WebhookRecords:
                 "destinations": {"L": [{"M": {**destination, "triage": {"BOOL": hook_type != "info"}}}]},
                 "record_version": {"N": "1"},
             }
+        if state is not None:
+            item["state"] = {"S": state}
         self._client.items[webhook_id] = item
 
     def invocation_count(self, webhook_id: str = WEBHOOK_ID) -> int:
@@ -1137,9 +1160,16 @@ class WebhookRecords:
         return list(self._client.items)
 
     def is_active(self, webhook_id: str = WEBHOOK_ID) -> bool:
-        """Whether ``webhook_id`` is enabled."""
-        active: bool = self._client.items[webhook_id]["active"]["BOOL"]
+        """Whether ``webhook_id`` is enabled: by ``state`` when the record holds it, else by ``active``."""
+        item = self._client.items[webhook_id]
+        if "state" in item:
+            return bool(item["state"]["S"] == "active")
+        active: bool = item["active"]["BOOL"]
         return active
+
+    def stored(self, webhook_id: str, attribute: str) -> object:
+        """The raw stored value of ``attribute`` on ``webhook_id``, None when absent."""
+        return self._client.items[webhook_id].get(attribute)
 
     def hook_type(self, webhook_id: str) -> str:
         """The type ``webhook_id`` was created with."""

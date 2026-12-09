@@ -2,9 +2,10 @@
 
 The pure half of the legacy data upgrade (decisions/incident-management.md Migration,
 decisions/webhooks.md section 10). It writes the record's shape only: a reference, the tier, the
-destination and a version marker. It never writes ``state``, so the legacy ``active`` flag keeps
-deciding; no owner, which would be guessed; and no protocol, kinds or topics, which are learned
-from traffic, so an upgraded record stays on the legacy path. A value it cannot map is reported,
+destination and a version marker, and adds 1 to the revision. It never writes ``state``, so readers
+keep their fallback: ``state`` when the record holds it, otherwise the legacy ``active`` flag. It
+writes no owner, which would be guessed, and no protocol, kinds or topics, which are learned from
+traffic, so an upgraded record stays on the legacy path. A value it cannot map is reported,
 never guessed. TODO(TASK-37.6.2): delete with the upgrade job.
 """
 
@@ -14,8 +15,8 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from capabilities.webhooks.domain.kinds import AuthTier
-from contracts.records import ExpectedValue, SetAttribute
+from capabilities.webhooks.domain.kinds import REVISION_ATTRIBUTE, AuthTier
+from contracts.records import ExpectedValue, IncrementAttribute, RecordChange, SetAttribute
 from contracts.workplace import WorkplaceSystem
 
 # A version marker stored data depends on: a record at or above it is never written again.
@@ -32,7 +33,7 @@ class InstanceUpgrade:
     """
 
     key: str
-    changes: tuple[SetAttribute, ...]
+    changes: tuple[RecordChange, ...]
     expected: Mapping[str, ExpectedValue]
 
     def __repr__(self) -> str:
@@ -78,6 +79,7 @@ def plan_instance_upgrade(
             SetAttribute("instance_ref", new_ref()),
             SetAttribute("auth_tier", AuthTier.LEGACY.value),
             SetAttribute("destinations", [destination]),
+            IncrementAttribute(REVISION_ATTRIBUTE, 1),
             SetAttribute("record_version", RECORD_VERSION),
         ),
         expected={"record_version": None, "instance_ref": None, "channel": item["channel"], "hook_type": hook_type},

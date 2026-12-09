@@ -22,7 +22,7 @@ from typing import Any
 import structlog
 
 from capabilities.webhooks.domain.inbox import DUE_STATES, InboxItem, ItemKind, ItemState
-from capabilities.webhooks.domain.kinds import AuthTier, Destination, InstanceState, Owner, WebhookInstance
+from capabilities.webhooks.domain.kinds import STATE_ATTRIBUTE, AuthTier, Destination, InstanceState, Owner, WebhookInstance
 from capabilities.webhooks.interfaces import InboxStore, WebhookStore
 from contracts.operations import OperationResult, OperationStatus
 from contracts.records import (
@@ -130,7 +130,7 @@ def instance_from_item(item: Mapping[str, Any]) -> WebhookInstance | None:
             logger.warning("webhook_destination_unreadable", instance_ref=item[INSTANCE_REF])
             continue
         destinations.append(destination)
-    stored_state = item.get("state")
+    stored_state = item.get(STATE_ATTRIBUTE)
     if stored_state is None:
         state = InstanceState.ACTIVE if item.get("active", True) is True else InstanceState.DISABLED
     else:

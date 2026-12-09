@@ -4,7 +4,7 @@ title: /api/v1/webhooks routes over WebhookAdmin (developer notice)
 status: To Do
 assignee: []
 created_date: '2026-12-07T16:36:00Z'
-updated_date: '2026-12-08T16:14:00Z'
+updated_date: '2026-12-08T21:54:00Z'
 labels:
   - migration
   - webhooks
@@ -45,4 +45,6 @@ Production: new authenticated routes, 403 for everyone. Revert: one revert. Chan
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-08 (TASK-131.1, TASK-28.5): routes follow the reference dependencies in tests/unit/server/test_server_security_contract_route.py: Authenticator, then Authorizer.require(actor, "webhooks.admin"), each refusal raised as OperationFailed; responses= from contracts.http.problem_responses(401, 403, ...). webhooks.admin is declared write, so an admin read also fails closed in an IdP outage unless a webhooks.read is split (not proposed).
+
+2026-12-08 (TASK-37.6.1.1 plan v1, human-approved): the routes build an AuditCaller (actor from the Authenticator, surface api, source address from request.client) for every WebhookAdmin call; request_id comes from the bound contextvars. The ETag is an opaque form of revision; If-Match is required on PATCH (412 on a mismatch, 428 when missing) and optional on disable, enable and replay. An unreadable record (unknown state, auth_tier or protocol) is listed with unreadable set; writes to it are refused.
 <!-- SECTION:NOTES:END -->

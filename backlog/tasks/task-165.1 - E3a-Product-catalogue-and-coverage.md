@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-11-09T19:04:00Z'
+updated_date: '2026-12-08T21:54:00Z'
 labels:
   - incident
 milestone: m-7
@@ -43,6 +43,8 @@ The bot must run standalone: its product catalogue's default source is a product
 2026-11-04 (human approved, coordinated-incidents reconciliation): the incident record keeps an optional product meaning one product's response (incident-management.md 2026-11-04). This task defines its identifier (a product-catalogue id) and builds the ProductCatalog port in features/incident/core with its catalogue adapter (Backstage); TASK-145.6 no longer builds one over Drive folders. A product is not a team: teams own products many-to-many. Legacy stored items carry teams (a Drive folder name list) as a legacy attribute; nothing maps it to a product or infers engagements from it (D33). Adding product to declare (TASK-145.7 ships without it) is part of this task's consumer work or a follow-up it names.
 
 2026-11-06 (TASK-36.1.2 OQ5, human-approved): depends on TASK-145.6 (core, where ProductCatalog lives) instead of all of TASK-145, and gates TASK-145.13, so the legacy schedule source (on_call.py, folder metadata) is not deleted before the product list holds the references. Scenarios for the plan: one schedule; none (declare invites nobody and says so); unknown metadata keys; self-managed rotation or after the Opsgenie end of service 2027-04-05 (system-typed reference, TASK-146.3); coordinated incident engaging many products; one schedule shared by several products; a folder that is report placement only.
+
+2026-12-08 (Lane B, TASK-37.6.1.1 plan v1, human-approved, Q4): a webhook instance's owner team is a non-person identifier string until the catalogue provides team identifiers; once this task or TASK-165.6 (doc-15 D33) does, webhook owners are re-keyed onto them.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

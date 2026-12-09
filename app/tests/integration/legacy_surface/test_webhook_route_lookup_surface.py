@@ -80,6 +80,38 @@ def test_webhook_route_inactive_webhook_answers_404_without_counting(webhook_sur
     assert webhook_surface.records.invocation_count() == 0
 
 
+def test_webhook_route_webhook_disabled_by_state_answers_404_over_an_active_flag(webhook_surface: WebhookSurface) -> None:
+    """A record holding ``state`` is decided by it: disabled answers 404 although the legacy flag says active."""
+    webhook_surface.records.seed(active=True, state="disabled")
+
+    response = webhook_surface.post(TEXT_PAYLOAD)
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Webhook not active"}
+    assert webhook_surface.all_posts == []
+    assert webhook_surface.records.invocation_count() == 0
+
+
+def test_webhook_route_webhook_enabled_by_state_is_served_over_an_inactive_flag(webhook_surface: WebhookSurface) -> None:
+    """A record whose ``state`` is active is served although its stale legacy flag says inactive."""
+    webhook_surface.records.seed(active=False, state="active")
+
+    response = webhook_surface.post(TEXT_PAYLOAD)
+
+    assert response.status_code == 200
+    assert [post["text"] for post in webhook_surface.webhook_posts] == [TEXT_PAYLOAD["text"]]
+
+
+def test_webhook_route_webhook_with_an_unknown_state_answers_404(webhook_surface: WebhookSurface) -> None:
+    """An unknown ``state`` is never read as active: the route answers 404 and posts nothing."""
+    webhook_surface.records.seed(active=True, state="paused")
+
+    response = webhook_surface.post(TEXT_PAYLOAD)
+
+    assert response.status_code == 404
+    assert webhook_surface.all_posts == []
+
+
 @pytest.mark.parametrize(
     ("error_code", "configured_retry_after", "expected_retry_after"),
     [

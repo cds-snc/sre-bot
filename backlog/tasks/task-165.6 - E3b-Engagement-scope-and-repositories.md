@@ -4,7 +4,7 @@ title: E3b Engagement scope and repositories
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:59:00Z'
-updated_date: '2026-11-04T16:12:00Z'
+updated_date: '2026-12-08T21:54:00Z'
 labels:
   - incident
 milestone: m-7
@@ -37,3 +37,9 @@ Per-repository work is action items (D36, large-scale-incident-analysis.md §5.1
 - [ ] #5 If team membership depends on an unavailable external source, the epic closes whole with person-level targets and no group-expansion fallback; follow-on group resolution is a separate epic.
 - [ ] #6 A bulk action creates one action item per affected asset of an engagement, previewed and confirmed by a person, never automatic; replays create no duplicates.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-08 (Lane B, TASK-37.6.1.1 plan v1, human-approved, Q4): the webhook owner (a team identifier and a team conversation, never a person) is a consumer of the D33 team source; its team identifier is re-keyed onto it.
+<!-- SECTION:NOTES:END -->

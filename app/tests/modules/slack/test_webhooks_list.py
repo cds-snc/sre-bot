@@ -527,6 +527,7 @@ def test_toggle_webhook(
     }
     all_hooks = ["hook1", "hook2"]
     list_all_webhooks_mock.return_value = all_hooks
+    toggle_webhook_mock.return_value = False
     webhooks_list.toggle_webhook(ack, body, client)
     ack.assert_called()
     toggle_webhook_mock.assert_called_with("id")
@@ -579,6 +580,7 @@ def test_toggle_webhook_with_channel(
     }
     all_hooks = ["hook1", "hook2"]
     lookup_webhooks_mock.return_value = all_hooks
+    toggle_webhook_mock.return_value = False
     webhooks_list.toggle_webhook(ack, body, client)
     ack.assert_called()
     toggle_webhook_mock.assert_called_with("id")
@@ -717,3 +719,88 @@ def helper_generate_webhook(name="name", channel="channel", id="id", active=True
         "invocation_count": {"N": "0"},
         "acknowledged_count": {"N": "0"},
     }
+
+
+def test_get_webhooks_prefers_state_and_lists_an_unreadable_webhook_as_disabled():
+    """``state`` decides over a stale legacy flag; a webhook whose value is unknown is never listed as active."""
+    by_state = helper_generate_webhook("stated", "channel", "id1") | {"state": {"S": "disabled"}}
+    unknown = helper_generate_webhook("unknown", "channel", "id2") | {"state": {"S": "paused"}}
+    flagged = helper_generate_webhook("flagged", "channel", "id3")
+    all_hooks = [by_state, unknown, flagged]
+
+    active = webhooks_list.get_webhooks(all_hooks, "active")
+    disabled = webhooks_list.get_webhooks(all_hooks, "disabled")
+
+    assert [block[0]["text"]["text"] for block in active] == ["flagged"]
+    assert [block[0]["text"]["text"] for block in disabled] == ["stated", "unknown"]
+
+
+def test_webhook_list_item_reads_state_and_missing_counters_as_zero():
+    """The button offers Enable for a webhook disabled by ``state``; absent counters show 0, not an error."""
+    hook = helper_generate_webhook("name", "channel", "id") | {"state": {"S": "disabled"}}
+    del hook["invocation_count"], hook["acknowledged_count"]
+
+    blocks = webhooks_list.webhook_list_item(hook)
+
+    assert blocks[1]["accessory"]["text"]["text"] == "Enable"
+    assert blocks[2]["elements"][0]["text"] == "2020-01-01T00:00:00.000Z | Type: Alert\n 0 invocations | 0 acknowledged"
+
+
+@patch("modules.slack.webhooks_list.list_all_webhooks")
+@patch("modules.slack.webhooks_list.webhooks.list_all_webhooks")
+@patch("modules.slack.webhooks_list.webhooks.toggle_webhook")
+@patch("modules.slack.webhooks_list.webhooks.get_webhook")
+def test_toggle_webhook_announces_by_state_and_stays_silent_when_nothing_was_written(
+    get_webhook_mock, toggle_webhook_mock, list_all_webhooks_mock, list_all_webhooks_view_mock
+):
+    """The announcement follows ``state``; a toggle that wrote nothing announces nothing and refreshes the list.
+
+    The persistence helpers are stubbed: the read returns a webhook enabled by ``state`` over a stale flag.
+    """
+    get_webhook_mock.return_value = helper_generate_webhook("name", "channel", "id", active=False) | {"state": {"S": "active"}}
+    body = {
+        "actions": [{"value": "id"}],
+        "user": {"id": "user_id", "username": "username"},
+        "view": {"id": "id", "private_metadata": json.dumps({"channel": None})},
+    }
+    client = MagicMock()
+
+    toggle_webhook_mock.return_value = False
+    webhooks_list.toggle_webhook(MagicMock(), body, client)
+    client.chat_postMessage.assert_called_once_with(
+        channel="channel", user="user_id", text="Webhook name has been disabled by <@username>"
+    )
+
+    client.reset_mock()
+    toggle_webhook_mock.return_value = None
+    webhooks_list.toggle_webhook(MagicMock(), body, client)
+    client.chat_postMessage.assert_not_called()
+    assert list_all_webhooks_view_mock.call_count == 2
+
+
+@patch("modules.slack.webhooks_list.list_all_webhooks")
+@patch("modules.slack.webhooks_list.webhooks.list_all_webhooks")
+@patch("modules.slack.webhooks_list.webhooks.toggle_webhook")
+@patch("modules.slack.webhooks_list.webhooks.get_webhook")
+def test_toggle_webhook_announces_the_state_the_toggle_wrote(
+    get_webhook_mock, toggle_webhook_mock, list_all_webhooks_mock, list_all_webhooks_view_mock
+):
+    """The announcement names the state the toggle wrote, not the state the handler read before it.
+
+    The persistence helpers are stubbed: the handler's read sees an enabled webhook, and the toggle,
+    which reads again, reports it is now enabled (another actor disabled it in between).
+    """
+    get_webhook_mock.return_value = helper_generate_webhook("name", "channel", "id", active=True)
+    toggle_webhook_mock.return_value = True
+    body = {
+        "actions": [{"value": "id"}],
+        "user": {"id": "user_id", "username": "username"},
+        "view": {"id": "id", "private_metadata": json.dumps({"channel": None})},
+    }
+    client = MagicMock()
+
+    webhooks_list.toggle_webhook(MagicMock(), body, client)
+
+    client.chat_postMessage.assert_called_once_with(
+        channel="channel", user="user_id", text="Webhook name has been enabled by <@username>"
+    )
