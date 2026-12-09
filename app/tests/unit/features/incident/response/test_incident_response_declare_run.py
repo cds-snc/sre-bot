@@ -12,7 +12,10 @@ from those.
 
 Rules under test (decisions/incident-management.md, oncall.md; TASK-145.7.9 plan):
 the record is the commit point, written first under the id derived from the
-idempotency key, and never rolled back; a failed conversation leaves an open
+idempotency key, and never rolled back; right after the conversation and its binding
+come the announcement and one invite of the declarer and the configured groups, before
+the on-call lookup, the report and the video call (an ordering recorder wraps the fakes
+in one shared log); the on-call people not invited already are invited in a second call; a failed conversation leaves an open
 incident with no surface and still writes the list row; each later failure leaves
 its reference empty and the declare continues; a rerun with the same key is the
 retry: it fills only what is missing and posts nothing twice; one run per incident
@@ -28,6 +31,7 @@ its start the announcement was posted, so a slow step shows in production logs.
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
+from typing import Any
 
 import pytest
 from structlog.testing import capture_logs
@@ -346,7 +350,7 @@ async def test_a_security_incident_with_policy_help_invites_both_groups_without_
 
     declared = await _declare(world, _request(security_incident=True, policy_help=True))
 
-    assert world.conversations.invited_to(_channel(declared)) == (DECLARER, "U0ROT", "U0ONCALL", "U0SEC1", "U0POL1")
+    assert world.conversations.invited_to(_channel(declared)) == (DECLARER, "U0SEC1", "U0POL1", "U0ROT", "U0ONCALL")
 
 
 async def test_a_group_whose_id_is_not_configured_is_not_invited() -> None:
@@ -398,6 +402,144 @@ async def test_a_severity_and_a_source_alert_are_posted_and_the_alert_bookmarked
     assert f"alert {ALERT.message_id}" in world.conversations.posts_in(channel)
     assert ("Alert", ALERT.url) in world.conversations.bookmarks_of(channel)
     assert declared.incident.source_alert == ALERT
+
+
+class OrderedConversation(InMemoryIncidentConversation):
+    """Logs each post's conversation and each invite's accounts to the shared log, then behaves as the fake."""
+
+    def __init__(self, log: list[tuple[str, object]], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._log = log
+
+    async def post(self, conversation: ConversationReference, text: Any, *args: Any, **kwargs: Any) -> Any:
+        self._log.append(("post", conversation.vendor_id))
+        return await super().post(conversation, text, *args, **kwargs)
+
+    async def invite(self, conversation: ConversationReference, account_ids: Sequence[str]) -> OperationResult[None]:
+        self._log.append(("invite", tuple(account_ids)))
+        return await super().invite(conversation, account_ids)
+
+
+class OrderedSchedules(InMemoryPlacementScheduleLookup):
+    def __init__(self, log: list[tuple[str, object]], schedules: dict[str, ScheduleReference]) -> None:
+        super().__init__(schedules)
+        self._log = log
+
+    async def schedule_for(self, placement: ReportPlacement) -> OperationResult[ScheduleReference | None]:
+        self._log.append(("schedule", placement.vendor_id))
+        return await super().schedule_for(placement)
+
+
+class OrderedReports(InMemoryIncidentReport):
+    def __init__(self, log: list[tuple[str, object]], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._log = log
+
+    async def create_from_template(
+        self, title: str, placement: ReportPlacement | None = None
+    ) -> OperationResult[ReportReference]:
+        self._log.append(("report", title))
+        return await super().create_from_template(title, placement)
+
+
+class OrderedVideoCalls(InMemoryVideoCall):
+    def __init__(self, log: list[tuple[str, object]]) -> None:
+        super().__init__()
+        self._log = log
+
+    async def create(self) -> OperationResult[VideoCallReference]:
+        self._log.append(("video_call", None))
+        return await super().create()
+
+
+class LoggedProgress:
+    def __init__(self, log: list[tuple[str, object]]) -> None:
+        self._log = log
+
+    async def joined(self, incident: Incident) -> None:
+        self._log.append(("joined", incident.id))
+
+
+def _ordered_world(log: list[tuple[str, object]], groups: dict[str, list[str]] = GROUPS) -> World:
+    world = _world(
+        conversations=OrderedConversation(
+            log, tenant=SLACK_TENANT, open_ids=[ANNOUNCEMENTS, "C0ALERTS"], groups=groups, accounts=ACCOUNTS
+        )
+    )
+    world.schedules = OrderedSchedules(log, {"F0PAYMENTS": SCHEDULE, "F0NOTIFY": NOTIFY_SCHEDULE})
+    world.reports = OrderedReports(log, next_ids=["D0REPORT"])
+    world.video_calls = OrderedVideoCalls(log)
+    return world
+
+
+async def test_the_announcement_and_the_declarer_and_groups_invite_come_before_the_on_call_lookup_report_and_video_call() -> None:
+    log: list[tuple[str, object]] = []
+    world = _ordered_world(log)
+
+    declared = await _declare(world, _request(security_incident=True), progress=LoggedProgress(log))
+
+    assert log[:4] == [
+        ("post", ANNOUNCEMENTS),
+        ("invite", (DECLARER, "U0SEC1")),
+        ("joined", declared.incident.id),
+        ("schedule", "F0PAYMENTS"),
+    ]
+    assert log.index(("report", "Payments down")) < log.index(("video_call", None))
+    assert ("invite", ("U0ROT", "U0ONCALL")) in log[4:]
+    assert declared.invites.outcome is StageOutcome.DONE
+
+
+async def test_an_on_call_person_invited_early_through_a_group_is_not_invited_again() -> None:
+    log: list[tuple[str, object]] = []
+    world = _ordered_world(log, groups={**GROUPS, "S0SEC": ["U0SEC1", "U0ROT"]})
+
+    declared = await _declare(world, _request(security_incident=True))
+
+    assert [entry for entry in log if entry[0] == "invite"] == [
+        ("invite", (DECLARER, "U0SEC1", "U0ROT")),
+        ("invite", ("U0ONCALL",)),
+    ]
+    assert declared.invites.outcome is StageOutcome.DONE
+
+
+class FirstInviteFails(OrderedConversation):
+    """The first invite fails transiently; later invites behave as the fake."""
+
+    async def invite(self, conversation: ConversationReference, account_ids: Sequence[str]) -> OperationResult[None]:
+        if not any(entry[0] == "invite" for entry in self._log):
+            self._log.append(("invite", tuple(account_ids)))
+            return OperationResult.transient_error("Slack invite timed out")
+        return await super().invite(conversation, account_ids)
+
+
+async def test_an_early_invite_that_failed_leaves_the_on_call_people_to_the_second_invite() -> None:
+    log: list[tuple[str, object]] = []
+    world = _ordered_world(log)
+    world.conversations = FirstInviteFails(
+        log, tenant=SLACK_TENANT, open_ids=[ANNOUNCEMENTS], groups={**GROUPS, "S0SEC": ["U0ROT"]}, accounts=ACCOUNTS
+    )
+
+    declared = await _declare(world, _request(security_incident=True), progress=LoggedProgress(log))
+
+    assert [entry for entry in log if entry[0] == "invite"] == [
+        ("invite", (DECLARER, "U0ROT")),
+        ("invite", ("U0ROT", "U0ONCALL")),
+    ]
+    assert not any(entry[0] == "joined" for entry in log)
+    assert declared.invites.outcome is StageOutcome.FAILED
+
+
+async def test_a_failed_channel_create_writes_the_record_and_posts_nothing() -> None:
+    log: list[tuple[str, object]] = []
+    world = _ordered_world(log)
+    world.conversations = NoCreate(tenant=SLACK_TENANT, open_ids=[ANNOUNCEMENTS], groups=GROUPS)
+
+    declared = await _declare(world)
+
+    assert (await world.incidents.get(declared.incident.id)).data is not None
+    announcements = ConversationReference(system=WorkplaceSystem.SLACK, tenant=SLACK_TENANT, vendor_id=ANNOUNCEMENTS)
+    assert world.conversations.posts_in(announcements) == ()
+    assert declared.invites.reason == "no_conversation"
 
 
 class RecordingProgress:
@@ -563,6 +705,8 @@ async def test_a_rerun_with_the_same_key_fills_what_is_missing_and_posts_nothing
     announcements = ConversationReference(system=WorkplaceSystem.SLACK, tenant=SLACK_TENANT, vendor_id=ANNOUNCEMENTS)
     assert len(world.conversations.posts_in(announcements)) == 1
     assert len(world.projection.rows) == 1
+    assert second.invites.outcome is StageOutcome.DONE
+    assert world.conversations.invited_to(channel) == (DECLARER, "U0ROT", "U0ONCALL")
 
 
 async def test_a_declare_already_running_for_the_key_is_refused_writing_nothing() -> None:
