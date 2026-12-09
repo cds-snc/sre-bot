@@ -3,10 +3,10 @@ id: TASK-205
 title: >-
   Incident DynamoDB tables on-demand: incidents, timeline, status updates and
   bindings
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-01T21:14:00Z'
-updated_date: '2026-12-08T21:11:00Z'
+updated_date: '2026-12-09T01:03:00Z'
 labels:
   - incident
   - terraform
@@ -28,9 +28,9 @@ decisions/deployment.md Tables: a provisioned table moves to on-demand in the ne
 <!-- AC:BEGIN -->
 - [x] #1 The four tables and their indexes are PAY_PER_REQUEST with the two ceiling variables; no fixed read or write capacity remains on them
 - [x] #2 decisions/deployment.md Tolerated no longer lists these tables, with a dated Changes line
-- [ ] #3 make deploy-checks pre and post (or bin/deploy-checks.zsh) run and recorded; terraform plan shows in-place updates only, no replacement
-- [x] #4 The four tables have deletion_protection_enabled = true and point-in-time recovery enabled with recovery_period_in_days = 35 (test_incident_core_tables_capacity_declaration.py)
-- [x] #5 ruff, the new and the drift tests, terraform fmt and validate, the make checks (check-task-references, import contracts, settings key ownership, package shape, test seams), mypy (no new errors in touched files) and full pytest pass
+- [x] #3 The four tables have deletion_protection_enabled = true and point-in-time recovery enabled with recovery_period_in_days = 35 (test_incident_core_tables_capacity_declaration.py)
+- [x] #4 ruff, the new and the drift tests, terraform fmt and validate, the make checks (check-task-references, import contracts, settings key ownership, package shape, test seams), mypy (no new errors in touched files) and full pytest pass
+- [x] #5 deploy-checks post run and recorded after each apply; terraform plans show in-place updates only, no replacement
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -147,4 +147,12 @@ Review (Copilot, #1945, 2026-12-08): the capacity test docstring no longer cites
 2026-12-08 Terraform Apply after #1945 merged (628dbb37) failed: UpdateTable on sre_bot_incident_bindings refused with ValidationException 'DeletionProtection modification must be the only operation in the request'. The AWS provider (v6.75.0, unpinned; resourceTableUpdate in internal/service/dynamodb/table.go) sends deletion_protection_enabled in the same UpdateTable as the billing mode, on-demand ceilings and index ceilings, so the whole request is refused and the PITR call after it never runs. describe-table and describe-continuous-backups on production (account 283582579564, 2026-12-08): incidents, sre_bot_incident_timeline, sre_bot_incident_status_updates and sre_bot_incident_bindings all ACTIVE, provisioned 2/2, GSIs (by_channel, open, by_conversation) at 1 read, no OnDemandThroughput, DeletionProtectionEnabled false, PITR DISABLED: nothing applied. App deployed 628dbb37 (tests only). Proposed fix: 18.L11c.1 drops deletion_protection_enabled (on-demand, ceilings, PITR applied), then 18.L11c.2 adds it alone in its own apply. AC #3 stays open.
 
 2026-12-08: TASK-205.1 (#1947, 5c722368) applied: the four tables and three indexes on-demand at 1000/1000 with PITR 35 days, deletion protection false (describe-table 21:09 UTC; deploy-checks post PASS, one import-time WARN). AC #4's deletion protection is not on main until TASK-205.2 applies.
+
+2026-12-09 (human): the former AC #3 ("make deploy-checks pre and post run and recorded; terraform plan shows in-place updates only, no replacement") reworded to post only and moved last (the CLI renumbers: former #4 and #5 are now #3 and #4). deploy-checks pre was not run for #1945, #1947 or #1949 (no pre output in either checkout since 2026-10-28); pre records the rollback image before a merge, all three applies ended in a successful state and terraform did not change the app image, so no rollback evidence is missing. The pre rule stays for future terraform merges. Evidence: plans in place only (#1945's refused whole; #1947's four in-place updates, TASK-205.1; #1949's protection alone, TASK-205.2). deploy-checks post: 2026-12-08T21:09:05Z after #1947 (PASS, one import-time WARN), 2026-12-09T00:22:53Z and 00:56:30Z after #1949 and #1940 (PASS, non_json_lines WARN: 4 import-time lines). describe-table 2026-12-09T01:00:49Z: the four tables protected, PAY_PER_REQUEST 1000/1000, PITR ENABLED 35. TASK-205.1 and TASK-205.2 Done.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The four incident tables are on-demand under the 1000-unit ceilings, protected against deletion and recoverable for 35 days; delivered in three applies (#1945 refused whole, #1947 billing and PITR, #1949 protection alone) after DynamoDB refused protection in the same request as other changes.
+<!-- SECTION:FINAL_SUMMARY:END -->
