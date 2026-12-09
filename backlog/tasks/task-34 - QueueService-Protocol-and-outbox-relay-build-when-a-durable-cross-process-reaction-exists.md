@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-07 19:56
-updated_date: '2026-12-08T18:53:00Z'
+updated_date: '2026-12-09T15:30:00Z'
 labels:
   - infrastructure
   - phase-4
@@ -107,6 +107,14 @@ created: 2026-12-08T18:53:00Z
 ---
 
 2026-12-08 (TASK-191.1): an audit record follows its change's commit and a failed store write is only logged (observability.md Audit records). The outbox is the path to recording the change and its audit record as one write; include the audit record when the outbox lands.
+
+---
+
+created: 2026-12-09T15:30:00Z
+
+---
+
+TASK-207.3 (2026-12-09): the declare's later part (on-call lookup, report, video call, set-up, links, posts, on-call invite, list row) is a queue consumer waiting on this task; it stays in the Slack listener until then, and TASK-165.2 moves it onto the queue (decisions/incident-management.md Declare, 2026-12-09).
 
 ---
 <!-- COMMENTS:END -->
