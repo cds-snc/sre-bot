@@ -19,7 +19,7 @@ ordinal: 583000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Created 2026-12-09 from the people-and-accounts.md review (Retention rule). An inactive person keeps its id, identity and account keys, links and any tombstone, so stored references still resolve; its profile attributes (email, display name, manager) are scrubbed once it has been inactive for the retention period, and it then displays as a former member.
+Created 2026-12-09 from the people-and-accounts.md review (Retention rule). An inactive person keeps its id, identity and account keys, links and any tombstone, so stored references still resolve; its profile attributes (email, display name, manager) are scrubbed once the retention period has passed since the later of the day it became inactive and its last administrative use (recorded on the person; a later use restarts the count), and it then displays as a former member.
 
 The period is a people capability setting agreed with the privacy office, never below the Privacy Regulations' two years after last administrative use (SOR/83-508 s. 4). Human step before planning: the privacy office sets the period and names the personal information bank the people records fall under; until then the ADR tolerates attributes kept (Migration).
 
@@ -28,8 +28,8 @@ The scrub is a Tier-2 job of the people capability, behind a setting that defaul
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Human: the privacy office's agreed retention period (no less than two years after last administrative use) and the applicable personal information bank are recorded in the task notes before planning
-- [ ] #2 A person inactive longer than the period keeps its id, keys, links and tombstone and holds no profile attributes; a person inactive for less is unchanged; re-running changes nothing (tests)
+- [ ] #1 Human: the privacy office's agreed retention period (no less than two years after last administrative use), which uses of a person's attributes count as administrative use, and the applicable personal information bank are recorded in the task notes before planning
+- [ ] #2 The period runs from the later of the person's inactive_since and its recorded last administrative use: an inactive person past it keeps its id, keys, links and tombstone and holds no profile attributes; one inactive for less, or used administratively less than the period ago though inactive longer, is unchanged; an active person is never scrubbed; re-running changes nothing (tests)
 - [ ] #3 Records that refer to a scrubbed person display it as a former member (test)
 - [ ] #4 The job registers through register_background_jobs as a Tier-2 job with a lease, defaults off, and logs counts only (tests)
 - [ ] #5 Full test suite, ruff, mypy and lint-imports pass
