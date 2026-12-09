@@ -30,8 +30,10 @@ time: gated fakes (each waits on an ``asyncio.Event`` the other sets, bounded by
 timeout) only finish when both calls run at once, and a test-local store refuses a
 reference write that starts while another is running, as a versioned store refuses a
 stale one. The channel's posts keep one order whichever call finishes first; an
-exception in one call is raised only once every other call finished and each created
-reference is stored. The run logs its duration and each step's in seconds
+exception in one call is raised only once every other call finished, each created
+reference is stored, the stored report is filled and the channel's posts are made, so a
+retry, which skips what the record already names, leaves nothing undone. The run logs
+its duration and each step's duration in seconds
 (decisions/observability.md; the later phase's steps overlap), and how long after its
 start the announcement was posted, so a slow step shows in production logs.
 """
@@ -965,3 +967,59 @@ async def test_an_exception_in_one_call_is_raised_once_the_other_finished_and_it
     assert (stored.video_call is None) is video_call_raises
     held = await world.claims.claim(declare_claim_key(incident_id_for(KEY)))
     assert held.claim_token is not None
+
+
+class RaisingOnCall(InMemoryOnCallLookup):
+    """An on-call source whose client raises, as an unexpected bug would."""
+
+    async def on_call_now(
+        self, reference: ScheduleReference, *, rotation: str | None = None
+    ) -> OperationResult[tuple[OnCallPerson, ...]]:
+        raise RuntimeError("on-call client bug")
+
+
+async def test_a_raising_video_call_still_fills_the_stored_report_and_makes_the_posts_before_raising() -> None:
+    world = _gated_world(Gates(), video_call_raises=True)
+
+    with pytest.raises(RuntimeError, match="Meet client bug"):
+        await declare(_request(), world.ports(), POLICY, Texts())
+
+    stored = (await world.incidents.get(incident_id_for(KEY))).data
+    assert stored is not None and stored.report is not None and stored.conversation is not None
+    assert world.reports.placeholders_of(stored.report)["{{on-call}}"] == "2"
+    assert world.conversations.posts_in(stored.conversation) == ("report D0REPORT", "next steps")
+    assert world.conversations.bookmarks_of(stored.conversation) == (
+        ("Report", "https://docs.google.com/document/d/D0REPORT/edit"),
+    )
+
+
+async def test_a_raising_on_call_lookup_still_fills_the_report_and_posts_that_nobody_was_invited_before_raising() -> None:
+    world = _world(oncall=RaisingOnCall())
+
+    with pytest.raises(RuntimeError, match="on-call client bug"):
+        await declare(_request(), world.ports(), POLICY, Texts())
+
+    stored = (await world.incidents.get(incident_id_for(KEY))).data
+    assert stored is not None and stored.report is not None and stored.conversation is not None
+    assert world.reports.placeholders_of(stored.report)["{{on-call}}"] == "0"
+    assert world.conversations.posts_in(stored.conversation) == (
+        "report D0REPORT",
+        "meet https://meet.google.com/call-1",
+        "nobody on call invited",
+        "next steps",
+    )
+
+
+async def test_a_retry_after_a_raise_leaves_the_report_filled_and_posts_nothing_twice() -> None:
+    world = _gated_world(Gates(), video_call_raises=True)
+    with pytest.raises(RuntimeError):
+        await declare(_request(), world.ports(), POLICY, Texts())
+    world.video_calls = InMemoryVideoCall()
+
+    retried = await _declare(world)
+
+    stored = (await world.incidents.get(retried.incident.id)).data
+    assert stored is not None and stored.report is not None and stored.video_call is not None
+    assert world.reports.placeholders_of(stored.report)["{{on-call}}"] == "2"
+    assert world.conversations.posts_in(_channel(retried)).count("report D0REPORT") == 1
+    assert "meet https://meet.google.com/call-1" in world.conversations.posts_in(_channel(retried))

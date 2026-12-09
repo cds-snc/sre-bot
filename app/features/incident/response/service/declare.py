@@ -469,7 +469,13 @@ class _Steps:
         return people.data, _DONE
 
     async def later(self) -> _Later:
-        """Run the independent calls at once, write the references one at a time, then post in order."""
+        """Run the independent calls at once, write the references one at a time, then post in order.
+
+        A call that raised counts as failed and every follower step the other results allow
+        still runs (the report stored is filled, the channel's posts are made); the first
+        exception is raised after them. A retry skips what the record already names, so
+        work left undone here would never be done.
+        """
         clock = self._clock
         found, copied, created, set_up = await asyncio.gather(
             clock.timed("on_call", self.on_call()),
@@ -480,15 +486,14 @@ class _Steps:
         )
         report = await clock.timed("report", self._store_report(copied))
         video_call = await clock.timed("video_call", self._store_video_call(created))
-        _raise_first(found, copied, created, set_up)
-        people, on_call = _settled(found)
+        people, on_call = ((), _RAISED) if isinstance(found, BaseException) else found
         filled, invites = await asyncio.gather(
             clock.timed("report", self._fill_report(report, people)),
             clock.timed("invites", self._invite_on_call_people(people)),
             return_exceptions=True,
         )
-        _raise_first(filled, invites)
-        messages = await clock.timed("messages", self._posts(_settled(set_up), on_call))
+        messages = await clock.timed("messages", self._posts([_RAISED] if isinstance(set_up, BaseException) else set_up, on_call))
+        _raise_first(found, copied, created, set_up, filled, invites)
         return _Later(
             on_call=on_call,
             report=_settled(filled),

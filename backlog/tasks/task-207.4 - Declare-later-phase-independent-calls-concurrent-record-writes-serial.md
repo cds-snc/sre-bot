@@ -4,7 +4,7 @@ title: 'Declare later phase: independent calls concurrent, record writes serial'
 status: Done
 assignee: []
 created_date: '2026-12-09T14:26:00Z'
-updated_date: '2026-12-09T17:59:00Z'
+updated_date: '2026-12-09T19:56:00Z'
 labels:
   - incident
   - features
@@ -53,6 +53,10 @@ Blast radius: up to 6 calls at once per declare (Drive read, Drive copy, Meet cr
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-09 gates (clone on the shared venv, uv run --no-sync): ruff check . All checks passed; ruff format clean; lint-imports 19 kept, 0 broken; check_settings_key_ownership OK; check_package_shape OK (2 baselined); check_test_seams OK (38 + 4 baselined); check_task_references OK (89 baselined); check_fake_coverage OK (3 baselined); mypy . 28 errors in 8 files (main's baseline: infrastructure/i18n, modules/role, modules/webhooks), none in a touched file (the run test file's three _event errors from TASK-207.1 fixed); pytest tests --ignore=tests/smoke: 9724 passed, 11 warnings in 330.18s. incident_declared gains duration_s (the whole run), since the later phase's step durations overlap. decisions/incident-management.md Declare: the later part's order and concurrency; the on-call invite now precedes the links and messages.
+
+Review (#1960, Copilot declare.py:483, 2026-12-09): later() no longer re-raises before the followers: a raised call counts as failed (on-call: nobody, the on-call-unavailable notice; set-up: failed), the stored report is filled, the on-call invite and the channel's posts run, then the first exception is raised; a retry skips what the record names, so nothing is left undone. Tests: a raising Meet create and a raising on-call lookup still fill the report and post; a retry after a raise leaves the report filled and posts nothing twice. incident-management.md Declare sentence amended. Docstring wording fixed (each step's duration in seconds).
+
+Review commit gates (2026-12-09, clone over b5fc9c53): ruff check and format; lint-imports 19 kept; settings key ownership, package shape, test seams, task references OK; mypy 28 errors in 8 files (main baseline, none touched); full pytest 9727 passed (19:50 UTC).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
