@@ -24,12 +24,14 @@ a frozen clock.
 import asyncio
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from contracts.workplace import WorkplaceSystem
+from features.incident.common.settings import IncidentCoreSettings
 from features.incident.core.adapters.in_memory import InMemoryIncidentConversation, SeededAccount
 from features.incident.core.api import build_meeting_scheduler
 from features.incident.postmortem import plugin, providers
@@ -270,7 +272,8 @@ def test_clearing_the_attendees_redraws_the_view_without_a_warning(surface: Retr
 def test_submitting_books_one_retro_event_with_the_selected_attendees(surface: RetroSurface) -> None:
     """Submitting books the first free 30-minute weekday slot after the delay and announces it in the channel."""
     view = open_retro_view(surface)
-    earliest = datetime.now(UTC).date() + timedelta(days=3)
+    zone = ZoneInfo(IncidentCoreSettings().time_zone)
+    earliest = datetime.now(zone).date() + timedelta(days=3)
 
     response = submit(surface, view, "3", [ALICE], [BOB])
 
@@ -288,7 +291,9 @@ def test_submitting_books_one_retro_event_with_the_selected_attendees(surface: R
     end = datetime.fromisoformat(body["end"]["dateTime"])
     assert end - start == timedelta(minutes=30)
     assert start.weekday() < 5
-    assert start.astimezone(UTC).date() >= earliest
+    # NC7 (kind a): the delay counts days from today's date in the [incident_core] time zone (legacy
+    # counted from the UTC date, a day later each evening after 00:00 UTC).
+    assert start.astimezone(zone).date() >= earliest
     # NC4 (kind b): the channel notice is in the instance languages and carries the link.
     [announcement] = surface.channel_posts()
     assert announcement.startswith("The retro is scheduled for ")
