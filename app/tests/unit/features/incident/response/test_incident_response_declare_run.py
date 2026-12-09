@@ -18,9 +18,11 @@ its reference empty and the declare continues; a rerun with the same key is the
 retry: it fills only what is missing and posts nothing twice; one run per incident
 at a time; the declarer, on-call people and the configured groups are invited once
 each, a group only when its id is configured; a failing on-call source invites
-nobody and says so; the initial status comes from the policy. The run logs each
-step's duration in seconds (decisions/observability.md), and how long after its start
-the announcement was posted, so a slow step shows in production logs.
+nobody and says so; the initial status comes from the policy; the caller's progress
+is told once the declarer is invited, and never when there is no conversation (a
+recording progress reads the conversation's invites at the moment it is told). The run
+logs each step's duration in seconds (decisions/observability.md), and how long after
+its start the announcement was posted, so a slow step shows in production logs.
 """
 
 from dataclasses import dataclass, replace
@@ -60,6 +62,7 @@ from features.incident.response.service.declare import (
     Declared,
     DeclarePolicy,
     DeclarePorts,
+    DeclareProgress,
     DeclareRequest,
     declare,
     declare_claim_key,
@@ -239,9 +242,14 @@ def _request(**changes: object) -> DeclareRequest:
 
 
 async def _declare(
-    world: World, request: DeclareRequest | None = None, *, policy: DeclarePolicy = POLICY, chat: bool = True
+    world: World,
+    request: DeclareRequest | None = None,
+    *,
+    policy: DeclarePolicy = POLICY,
+    chat: bool = True,
+    progress: DeclareProgress | None = None,
 ) -> Declared:
-    result = await declare(request or _request(), world.ports(chat=chat), POLICY if policy is None else policy, Texts())
+    result = await declare(request or _request(), world.ports(chat=chat), policy, Texts(), progress)
     assert result.is_success, result.message
     assert result.data is not None
     return result.data
@@ -391,6 +399,30 @@ async def test_a_severity_and_a_source_alert_are_posted_and_the_alert_bookmarked
     assert declared.incident.source_alert == ALERT
 
 
+class RecordingProgress:
+    """Records each incident it is told about, with who its conversation had invited by then."""
+
+    def __init__(self, conversations: InMemoryIncidentConversation) -> None:
+        self._conversations = conversations
+        self.told: list[tuple[Incident, tuple[str, ...]]] = []
+
+    async def joined(self, incident: Incident) -> None:
+        invited = () if incident.conversation is None else tuple(self._conversations.invited_to(incident.conversation))
+        self.told.append((incident, invited))
+
+
+async def test_the_progress_is_told_once_with_the_conversation_after_the_declarer_is_invited() -> None:
+    world = _world()
+    progress = RecordingProgress(world.conversations)
+
+    declared = await _declare(world, progress=progress)
+
+    [(incident, invited)] = progress.told
+    assert incident.id == declared.incident.id
+    assert incident.conversation == _channel(declared)
+    assert DECLARER in invited
+
+
 class NoCreate(InMemoryIncidentConversation):
     """Every conversation create fails transiently with nothing created."""
 
@@ -434,6 +466,17 @@ async def test_a_failing_conversation_leaves_an_open_incident_with_no_surface_an
     assert declared.conversation.outcome is StageOutcome.FAILED
     assert declared.list_row.outcome is StageOutcome.DONE
     assert world.projection.rows[0][10] == declared.incident.id
+
+
+@pytest.mark.parametrize("chat", [True, False], ids=["channel_not_created", "no_chat_platform"])
+async def test_the_progress_is_never_told_without_a_conversation(chat: bool) -> None:
+    world = _world(conversations=NoCreate(tenant=SLACK_TENANT, open_ids=[ANNOUNCEMENTS], groups=GROUPS))
+    progress = RecordingProgress(world.conversations)
+
+    declared = await _declare(world, chat=chat, progress=progress)
+
+    assert declared.incident.conversation is None
+    assert progress.told == []
 
 
 async def test_without_a_chat_platform_the_incident_is_declared_through_the_api_alone() -> None:

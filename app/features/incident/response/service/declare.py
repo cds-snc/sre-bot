@@ -21,6 +21,10 @@ could be invited, and the next steps; last, the list row, written whatever faile
 before it. Each message posted to a conversation is rendered in that conversation's
 languages, read from the chat surface's language policy.
 
+A caller may pass a ``DeclareProgress``: it is told once the invites to the
+conversation were sent, so an entry point can show the declarer the channel before
+the declare returns; it is never told when there is no conversation.
+
 ``incident_declared`` logs each step's duration in seconds (``<step>_duration_s``,
 decisions/observability.md) and ``announced_after_s``, the time from the run's start
 to the announcement's post when this run posted it; a refused record write logs
@@ -31,6 +35,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Protocol
 from uuid import UUID, uuid5
 
 import structlog
@@ -154,6 +159,14 @@ class DeclarePolicy:
         )
 
 
+class DeclareProgress(Protocol):
+    """Told how a declare is going while it runs, by the entry point that started it."""
+
+    async def joined(self, incident: Incident) -> None:
+        """The invites to ``incident``'s conversation were sent; told once per run, only when it has one."""
+        ...
+
+
 @dataclass(frozen=True)
 class Declared:
     """A committed declare: the incident as stored and each step's outcome.
@@ -184,7 +197,11 @@ def declare_claim_key(incident_id: str) -> str:
 
 
 async def declare(
-    request: DeclareRequest, ports: DeclarePorts, policy: DeclarePolicy, texts: DeclareTexts
+    request: DeclareRequest,
+    ports: DeclarePorts,
+    policy: DeclarePolicy,
+    texts: DeclareTexts,
+    progress: DeclareProgress | None = None,
 ) -> OperationResult[Declared]:
     """Declare an incident, or retry a declare under the same key.
 
@@ -193,6 +210,7 @@ async def declare(
         ports: The stores and systems written through.
         policy: The organisation's declare choices.
         texts: The words of every message, rendered by the caller.
+        progress: Told once the conversation's invites were sent, when there is a conversation.
 
     Returns:
         The committed declare with each step's outcome; ``DECLARE_IN_PROGRESS`` while
@@ -207,13 +225,18 @@ async def declare(
             "This incident's declare is already running", error_code=ErrorCode.DECLARE_IN_PROGRESS
         )
     try:
-        return await _run(incident_id, request, ports, policy, texts)
+        return await _run(incident_id, request, ports, policy, texts, progress)
     finally:
         await ports.claims.release(run_key, run.claim_token)
 
 
 async def _run(
-    incident_id: str, request: DeclareRequest, ports: DeclarePorts, policy: DeclarePolicy, texts: DeclareTexts
+    incident_id: str,
+    request: DeclareRequest,
+    ports: DeclarePorts,
+    policy: DeclarePolicy,
+    texts: DeclareTexts,
+    progress: DeclareProgress | None,
 ) -> OperationResult[Declared]:
     new = Incident(
         id=incident_id,
@@ -254,7 +277,7 @@ async def _run(
     clock.lap("report")
     video_call = await step.video_call()
     clock.lap("video_call")
-    messages, invites = await step.in_conversation(people, on_call)
+    messages, invites = await step.in_conversation(people, on_call, progress)
     clock.lap("messages")
     list_row = stage_result(await ports.projection.append_row(step.incident))
     clock.lap("list_row")
@@ -427,8 +450,10 @@ class _Steps:
         self._new_video_call = stored.outcome is StageOutcome.DONE
         return stored
 
-    async def in_conversation(self, people: tuple[OnCallPerson, ...], on_call: StageResult) -> tuple[StageResult, StageResult]:
-        """Set up, link, announce and invite in the conversation; both skipped when there is none."""
+    async def in_conversation(
+        self, people: tuple[OnCallPerson, ...], on_call: StageResult, progress: DeclareProgress | None
+    ) -> tuple[StageResult, StageResult]:
+        """Set up, link, announce and invite in the conversation, telling ``progress`` after the invites; skipped without one."""
         chat = self._ports.chat
         conversation = self.incident.conversation
         if chat is None or conversation is None:
@@ -468,6 +493,8 @@ class _Steps:
         started = time.perf_counter()
         invites = await self._invite(talk, conversation, people)
         self._clock.took("invites", started)
+        if progress is not None:
+            await progress.joined(incident)
         if on_call.outcome is not StageOutcome.DONE:
             notice = texts.on_call_unavailable(incident, here)
             results.append(await self._once("on_call_unavailable", lambda: talk.post(conversation, notice)))

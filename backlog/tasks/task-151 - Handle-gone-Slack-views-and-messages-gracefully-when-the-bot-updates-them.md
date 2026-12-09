@@ -4,7 +4,7 @@ title: Handle gone Slack views and messages gracefully when the bot updates them
 status: To Do
 assignee: []
 created_date: 2026-10-14 19:31
-updated_date: '2026-11-17T20:56:00Z'
+updated_date: '2026-12-09T15:07:00Z'
 labels:
   - slack
   - reliability
@@ -68,6 +68,14 @@ created: 2026-11-17T20:56:00Z
 ---
 
 2026-11-17 (TASK-145.8.3 OQ9): AC #3's legacy flow (information_update.py's views_update after the user closed the modal) is deleted by TASK-145.8.3. The rebuilt submission reads reply.update_view's classified result: not_found logged at info, other codes at warning, never reported as a failed update; a failed views.push gets a private line. This task's classification later gives those logs a stable code without changing the listener.
+
+---
+
+created: 2026-12-09T15:07:00Z
+
+---
+
+TASK-207.2 (2026-12-09): the declare no longer opens its success view on the submission's trigger after the work (that call failed with expired_trigger_id). The submission acks with response_action update and updates the open view by its id; a failed update (not_found: the user closed the modal) logs incident_declare_view_update_failed at warning and sends the channel link by direct message. decisions/transport-slack.md Ack-then-work now states this for every view submission whose outcome comes after the work. TASK-151 keeps the other callers and the classification of the stale-surface codes.
 
 ---
 <!-- COMMENTS:END -->
