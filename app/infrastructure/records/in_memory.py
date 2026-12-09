@@ -56,7 +56,12 @@ def _guard_holds(item: dict[str, Any], expected: Mapping[str, ExpectedValue]) ->
 
 
 def _guarded(item: Mapping[str, Any], attribute: str) -> Any:
-    """The value a guard compares: the top-level attribute, or the one nested at an ``AttributePath``."""
+    """The value a guard compares: the top-level attribute, or the one nested at an ``AttributePath``.
+
+    ``None`` stands for an absent attribute, a stored null and a path through a value
+    that is not a map alike, because the records contract counts a stored null as
+    absent (DynamoDB's guard is ``attribute_not_exists OR = null``).
+    """
     if not isinstance(attribute, AttributePath):
         return item.get(attribute)
     current: Any = item

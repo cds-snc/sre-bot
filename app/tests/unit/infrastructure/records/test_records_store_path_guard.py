@@ -4,7 +4,7 @@ The DynamoDB store is driven through a ``MagicMock`` client that captures the on
 ``update_item`` call, so the test asserts the condition's document path and its
 name placeholders. The in-memory store runs the same guards for real: an equal
 nested value applies the update, another value leaves the item as it was, and
-``None`` holds when the map or the field is absent.
+``None`` holds when the map or the field is absent or null.
 """
 
 from typing import Any
@@ -78,10 +78,20 @@ def _seeded(item: dict[str, Any]) -> InMemoryRecordStore:
         ({}, "EV1", False),
         ({}, None, True),
         ({"meeting": {"url": "https://x"}}, None, True),
+        ({"meeting": {"vendor_id": None}}, None, True),
         ({"meeting": {"vendor_id": "EV1"}}, None, False),
         ({"meeting": "not a map"}, "EV1", False),
     ],
-    ids=["equal", "other value", "absent map", "absent map is None", "absent field is None", "present is not None", "not a map"],
+    ids=[
+        "equal",
+        "other value",
+        "absent map",
+        "absent map is None",
+        "absent field is None",
+        "null field is None",
+        "present is not None",
+        "not a map",
+    ],
 )
 def test_in_memory_store_applies_the_update_only_when_the_nested_guard_holds(
     item: dict[str, Any], expected: ExpectedValue, applies: bool

@@ -163,6 +163,7 @@ def _update_request(
         name = _guard_name(names, f"#e{index}", attribute)
         if value is None:
             values[":null"] = _serializer.serialize(None)
+            # The records contract counts a stored null as absent, on a top-level attribute and at a path.
             conditions.append(f"(attribute_not_exists({name}) OR {name} = :null)")
         else:
             values[f":e{index}"] = _serializer.serialize(value)

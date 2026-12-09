@@ -61,6 +61,8 @@ Pending human checks:
 
 M4b (TASK-145.10.6) plan v2, 2026-12-09, **approved** (human, as recommended, after a program-scope assessment against the ADRs, the open backlog docs, the prior rulings and cited sources; full text on TASK-145.10.6's comment and the subtasks): OQ1 optimistic concurrency on the reference (records `AttributePath` guard, `replace_reference`), no lease; OQ2 cancel removes the reference, booking walks the key chain (M2a OQ3 generation, derived; `max_meetings`); OQ3 `meeting_change_roles` (IC, OL, PO) for reschedule, cancel and follow-up, any member books when no upcoming meeting exists; OQ4 reschedule keeps invitees unless replaced; OQ5 settled (TASK-34); OQ6 no timeline kinds, `incident_retro_rescheduled`/`_cancelled` log events, TASK-191 maps them; OQ7 split M4b.1-M4b.3; OQ8 the ADR's DRAFT-8 expansions line fixed and DRAFT-8 archived in M4b.3.
 
+M4b.1 review fixes (#1962 Copilot threads, 2026-12-09): the records contract states that a guard expecting `None` holds on an absent attribute and on a stored null, at the top level and at an `AttributePath` (both stores already behaved so; DynamoDB's guard is `attribute_not_exists OR = null`, PostgreSQL's `#>>` reads both as NULL); `replace_reference` writes remove the map, never store a null, so M4b.2 and M4b.3 see no difference. An `AttributePath` equals and hashes only as a path, so one `expected` mapping holds a dotted top-level name and the nested guard as two guards. The calendar adapters' docstrings say a deleted key is a permanent NOT_FOUND.
+
 ## Planning queue
 
 - 145.10.6.2 (M4b.2) and 145.10.6.3 (M4b.3): outlines approved 2026-12-09; steps refined at pickup.

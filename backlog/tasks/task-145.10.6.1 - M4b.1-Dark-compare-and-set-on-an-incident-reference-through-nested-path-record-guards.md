@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-09T19:03:00Z'
-updated_date: '2026-12-09T19:15:00Z'
+updated_date: '2026-12-09T23:26:00Z'
 labels:
   - incident
   - features
@@ -53,6 +53,8 @@ Blast radius: none (no production caller); one revert.
 
 <!-- SECTION:NOTES:BEGIN -->
 Implemented 2026-12-09 TDD above #1951 (68d821df), in clone /home/vscode/clones/m4b-plan-184117 on the /workspace venv. AttributePath is a str subclass (value = the dotted name) so update's expected keeps Mapping[str, ExpectedValue] and no fake or caller changes type (Mapping is invariant in its key); a plain dotted string stays one top-level name. DynamoDB renders #eI_0.#eI_1; the in-memory store walks maps (a non-map on the way holds no field). replace_reference re-reads after a lost guard: an item already holding the wanted reference (the caller's own write, SDK retry) is a success, otherwise INCIDENT_RECORD_CONFLICT. Deleted-key booking: ErrorCode.NOT_FOUND on the adapter and the fake; schedule.py maps it as before (error.failed). Gates: ruff check and format; lint-imports 19 kept; settings key ownership, package shape, test seams, task references, fake coverage OK; mypy 28 errors in 8 files (main baseline, no touched file); full pytest 9767 passed (19:09 UTC start).
+
+Review fixes 2026-12-09 (#1962 Copilot threads, TDD): (1)(2) a guard expecting None holds on an absent attribute and on a stored null, at the top level and at an AttributePath, on both stores; this was already the behaviour (top-level DynamoDB guard attribute_not_exists OR = :null since before this task), now stated in the RecordStore.update contract, reliability.md's guarded-updates paragraph and doc-17, and pinned by the moto-backed conformance suite (TestPathGuard: null field, null map, a non-map on the way) and the unit path-guard cases. Kept rather than made strict because PostgreSQL's #>> cannot tell a missing path from a JSON null, and replace_reference removes the map, never stores a null. (3) AttributePath equals and hashes only as a path with the same segments, so one expected mapping holds a dotted top-level guard and the nested one as two guards (unit test and a conformance case on both stores). (4)(5) the Google Calendar adapter's module and create docstrings and the in-memory fake's say a deleted key is a permanent NOT_FOUND. Gates: ruff; targeted records and incident core tests 2144 passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

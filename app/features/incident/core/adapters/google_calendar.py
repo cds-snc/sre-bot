@@ -6,7 +6,8 @@ Both are async and run each blocking request through ``asyncio.to_thread``
 (decisions/outbound-clients.md), and return classified results. A meeting's
 event id is derived from the caller's idempotency key (``meeting_event_id``) and
 reused as the conference request id, so a replayed insert is Calendar's 409 and
-reads the booked event back; insert, get, delete and free/busy keep the
+reads the booked event back, or is a permanent NOT_FOUND when that event was
+deleted, so the booking moves on to its next key; insert, get, delete and free/busy keep the
 factory's SDK retries, and patch makes one attempt because a resent patch can
 repeat its notification emails. No call takes a delegation subject.
 """
@@ -226,7 +227,7 @@ class GoogleCalendarMeetingScheduler:
         return get_calendar_service(scopes=CALENDAR_SCOPES).events()
 
     async def create(self, request: MeetingRequest) -> OperationResult[MeetingBooking]:
-        """Book the meeting; a replay of the key returns the booked meeting marked replayed, a deleted one's key is a 409."""
+        """Book the meeting; a replay of the key returns the booked meeting marked replayed, a deleted one's key is a permanent NOT_FOUND."""
         event_id = meeting_event_id(request.idempotency_key)
         body = _event_body(request, event_id)
 

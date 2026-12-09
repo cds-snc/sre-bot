@@ -17,7 +17,7 @@ invites succeeding). ``InMemoryVideoCall``: the ``GoogleMeetVideoCall`` rules
 (Google references under the tenant, a link only for Google references).
 ``InMemoryMeetingScheduler``: the ``GoogleCalendarMeetingScheduler`` rules (the id
 derived from the key, a replayed key returning the booked meeting and a deleted
-one's key a permanent 409, deleted or unknown meetings not found, a repeated
+one's key a permanent NOT_FOUND, deleted or unknown meetings not found, a repeated
 delete succeeding, patches applying only the fields set). ``InMemoryCalendarAvailability``:
 the ``GoogleCalendarAvailability`` rules (one answer per case-folded address,
 unknown is ``None`` and never free, intervals clipped to the window).
@@ -992,7 +992,7 @@ class InMemoryMeetingScheduler(MeetingScheduler):
         self.meetings[meeting_id] = replace(self.meetings[meeting_id], **fields)
 
     async def create(self, request: MeetingRequest) -> OperationResult[MeetingBooking]:
-        """Book the meeting under the id its key derives; a replay returns it marked replayed, a deleted one's key is a 409."""
+        """Book the meeting under the id its key derives; a replay returns it marked replayed, a deleted one's key is a permanent NOT_FOUND."""
         if (failure := self._failure("create")) is not None:
             return failure
         meeting_id = meeting_event_id(request.idempotency_key)

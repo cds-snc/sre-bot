@@ -169,8 +169,11 @@ class AttributePath(str):
 
     Its value is the segments joined by dots, so it is a key of an update's
     ``expected`` mapping like a top-level attribute name; a plain string, dotted or
-    not, always names one top-level attribute. A store compares the nested value
-    (DynamoDB document path, PostgreSQL jsonb path, Cosmos DB conditional patch).
+    not, always names one top-level attribute. A path equals and hashes only as a
+    path with the same segments, never as the plain string with its text, so one
+    mapping holds a dotted top-level guard and the nested one as two guards. A
+    store compares the nested value (DynamoDB document path, PostgreSQL jsonb
+    path, Cosmos DB conditional patch).
 
     Raises:
         ValueError: fewer than two segments, an empty or dotted segment, or a first
@@ -186,6 +189,15 @@ class AttributePath(str):
             raise ValueError(f"every attribute path segment is a non-empty name without a dot: {segments!r}")
         _check_attribute_name(segments[0])
         return super().__new__(cls, ".".join(segments))
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, AttributePath) and str.__eq__(self, other)
+
+    def __ne__(self, other: object) -> bool:
+        return not self == other
+
+    def __hash__(self) -> int:
+        return hash((AttributePath, str(self)))
 
     @property
     def segments(self) -> tuple[str, ...]:
@@ -276,10 +288,10 @@ class RecordStore(Protocol):
 
     - every change in the call applies together, or none does;
     - ``expected`` is an equality guard on non-key attributes, checked in the
-      same atomic step; a ``None`` value means the attribute is absent; a key
-      that is an ``AttributePath`` guards the attribute nested at that path
-      (``None``: the map or the field is absent, and a value that is not a map
-      on the way holds no field);
+      same atomic step; a ``None`` value means the attribute is absent, and a
+      stored null counts as absent; a key that is an ``AttributePath`` guards the
+      attribute nested at that path (``None``: the map or the field is absent or
+      null, and a value that is not a map on the way holds no field);
     - an applied update returns ``success`` with the full updated item, a
       missing item returns ``NOT_FOUND``, and an unmet guard returns
       ``success`` with ``data=None`` and nothing written;

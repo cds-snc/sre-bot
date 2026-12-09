@@ -3,7 +3,8 @@
 Every case but one runs against both implementations through the
 parametrized ``any_record_store`` fixture: set, remove and increment
 changes, mixed change sets applied in one call, the existence requirement,
-the optional equality guard, validation errors, sparse-index exclusion
+the optional equality guard on a top-level or nested attribute (a stored
+null counts as absent on both), validation errors, sparse-index exclusion
 after a remove, and sequential increment totals. Threaded increments run
 on the fake only (see ``TestIncrementTotals``). Results are read back
 through ``get`` or ``query`` so the assertions check stored state, not
@@ -17,6 +18,8 @@ import pytest
 
 from contracts.operations.status import OperationStatus
 from contracts.records import (
+    AttributePath,
+    ExpectedValue,
     IncrementAttribute,
     RecordQuery,
     RecordStore,
@@ -167,6 +170,75 @@ class TestGuard:
         assert reassigned.is_success
         assert reassigned.data is None
         assert _stored(any_record_store)["owner"] == "x"
+
+    def test_guard_none_holds_on_a_stored_null(self, any_record_store: RecordStore) -> None:
+        _seed(any_record_store, status="open", owner=None)
+
+        result = any_record_store.update(TABLE, KEY, [SetAttribute("owner", "x")], expected={"owner": None})
+
+        assert result.data is not None
+        assert _stored(any_record_store)["owner"] == "x"
+
+
+VENDOR_ID = AttributePath("meeting", "vendor_id")
+
+
+class TestPathGuard:
+    """A guard on a value nested in a map attribute holds on both stores alike."""
+
+    @pytest.mark.parametrize(
+        ("attributes", "expected", "applies"),
+        [
+            ({"meeting": {"vendor_id": "EV1"}}, "EV1", True),
+            ({"meeting": {"vendor_id": "EV2"}}, "EV1", False),
+            ({}, "EV1", False),
+            ({}, None, True),
+            ({"meeting": {"url": "https://x"}}, None, True),
+            ({"meeting": {"vendor_id": None}}, None, True),
+            ({"meeting": None}, None, True),
+            ({"meeting": "not a map"}, None, True),
+            ({"meeting": "not a map"}, "EV1", False),
+            ({"meeting": {"vendor_id": "EV1"}}, None, False),
+        ],
+        ids=[
+            "equal",
+            "other value",
+            "absent map",
+            "absent map is None",
+            "absent field is None",
+            "null field is None",
+            "null map is None",
+            "not a map holds no field",
+            "not a map is not a value",
+            "present is not None",
+        ],
+    )
+    def test_update_applies_only_when_the_nested_guard_holds(
+        self, any_record_store: RecordStore, attributes: dict[str, Any], expected: ExpectedValue, applies: bool
+    ) -> None:
+        _seed(any_record_store, status="open", **attributes)
+
+        result = any_record_store.update(TABLE, KEY, [SetAttribute("status", "done")], expected={VENDOR_ID: expected})
+
+        assert result.is_success
+        assert (result.data is not None) is applies
+        assert (_stored(any_record_store)["status"] == "done") is applies
+
+    @pytest.mark.parametrize(
+        ("literal", "nested", "applies"),
+        [("L1", "EV1", True), ("EV1", "EV1", False), ("L1", "L1", False)],
+        ids=["both hold", "literal differs", "nested differs"],
+    )
+    def test_a_dotted_top_level_guard_and_a_path_guard_are_checked_apart(
+        self, any_record_store: RecordStore, literal: str, nested: str, applies: bool
+    ) -> None:
+        _seed(any_record_store, status="open", **{"meeting.vendor_id": "L1", "meeting": {"vendor_id": "EV1"}})
+
+        result = any_record_store.update(
+            TABLE, KEY, [SetAttribute("status", "done")], expected={"meeting.vendor_id": literal, VENDOR_ID: nested}
+        )
+
+        assert (result.data is not None) is applies
 
 
 class TestValidation:
