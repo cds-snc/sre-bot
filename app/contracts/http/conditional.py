@@ -12,12 +12,37 @@ import re
 from dataclasses import dataclass, field
 from typing import Self
 
-# One list element: an optional weak prefix and a quoted tag of etagc (RFC 9110 8.8.3: "!", "#" to "~"
-# and obs-text, 0x80 to 0xFF as a Latin-1 decoded header carries it), then a separator or the end.
-_ELEMENT = re.compile(r'[ \t]*(W/)?"([\x21\x23-\x7e\x80-\xff]*)"[ \t]*(?:,|$)')
-_EMPTY_ELEMENT = re.compile(r"[ \t]*,")
-# etagc (RFC 9110 8.8.3) in ASCII: "!" and "#" to "~"; obs-text is never written.
+# etagc (RFC 9110 8.8.3): "!", "#" to "~", and obs-text (0x80 to 0xFF, as a Latin-1 decoded header carries it).
+_TAG = re.compile(r"[\x21\x23-\x7e\x80-\xff]*")
+# etagc in ASCII: obs-text is never written.
 _ETAGC = re.compile(r"[\x21\x23-\x7e]*")
+_OWS = " \t"
+
+
+def _skip_ows(header: str, position: int) -> int:
+    while position < len(header) and header[position] in _OWS:
+        position += 1
+    return position
+
+
+def _element(header: str, position: int) -> tuple[str | None, int] | None:
+    """The tag of the list element at ``position`` (None when weak) and where the next one starts, or None.
+
+    An element is an optional ``W/``, a quoted tag of etagc, optional whitespace, then a comma or the
+    end. It is read by hand and its tag checked by one character class, so no pattern backtracks over
+    the header.
+    """
+    weak = header.startswith("W/", position)
+    start = position + 2 if weak else position
+    if start >= len(header) or header[start] != '"':
+        return None
+    end = header.find('"', start + 1)
+    if end < 0 or _TAG.fullmatch(header, start + 1, end) is None:
+        return None
+    after = _skip_ows(header, end + 1)
+    if after < len(header) and header[after] != ",":
+        return None
+    return (None if weak else header[start + 1 : end]), after + 1
 
 
 @dataclass(frozen=True)
@@ -35,19 +60,18 @@ class IfMatch:
         if header.strip() == "*":
             return cls(any=True)
         tags: set[str] = set()
-        position = 0
+        position = _skip_ows(header, 0)
         while position < len(header):
-            if header[position:].strip() == "":
-                break
-            if empty := _EMPTY_ELEMENT.match(header, position):
-                position = empty.end()
+            if header[position] == ",":
+                position = _skip_ows(header, position + 1)
                 continue
-            element = _ELEMENT.match(header, position)
+            element = _element(header, position)
             if element is None:
                 break
-            if element.group(1) is None:
-                tags.add(element.group(2))
-            position = element.end()
+            tag, position = element
+            if tag is not None:
+                tags.add(tag)
+            position = _skip_ows(header, position)
         return cls(tags=frozenset(tags))
 
     def matches(self, tag: str) -> bool:

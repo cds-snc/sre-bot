@@ -88,3 +88,20 @@ def test_strong_etag_quotes_an_opaque_value_that_parses_back() -> None:
 def test_strong_etag_refuses_a_value_that_cannot_be_an_entity_tag(value: str) -> None:
     with pytest.raises(ValueError, match="entity tag"):
         strong_etag(value)
+
+
+@pytest.mark.parametrize(
+    ("header", "tags"),
+    [
+        ("\t" * 20_000 + '"7"', {"7"}),
+        ('"7"' + "\t" * 20_000, {"7"}),
+        ('"7"' + "\t" * 20_000 + "x", set()),
+        ("\t" * 20_000 + "x", set()),
+        (", \t" * 10_000 + '"7"', {"7"}),
+        ('W/"7"' + " " * 20_000 + ', "8"', {"8"}),
+    ],
+    ids=["leading", "trailing", "trailing-junk", "only-junk", "empty-elements", "weak-then-strong"],
+)
+def test_long_whitespace_runs_read_as_short_ones(header: str, tags: set[str]) -> None:
+    """Whitespace runs of any length are read once: the parser scans by hand, with no backtracking pattern."""
+    assert IfMatch.parse(header) == IfMatch(tags=frozenset(tags))

@@ -4,7 +4,7 @@ title: /api/v1/webhooks routes over WebhookAdmin (developer notice)
 status: In Progress
 assignee: []
 created_date: '2026-12-09T17:17:00Z'
-updated_date: '2026-12-09T19:01:00Z'
+updated_date: '2026-12-09T20:32:00Z'
 labels:
   - migration
   - webhooks
@@ -84,4 +84,6 @@ Production: new authenticated routes, 401 without a token, 403 with one for ever
 - Gates: ruff clean; five make checks and check-task-references OK; mypy 28 baseline errors in 8 untouched legacy modules files, none in changed files; pytest: first run 1 failed (the new ignore lacked unmatched_ignore_imports_alerting = error), fixed, rerun below.
 
 Gates, final: pytest tests --ignore=tests/smoke: 9832 passed (rerun after the alerting fix).
+
+2026-12-09 review fixes (after #1959 merged and the branch was rebased onto main): CodeQL py/polynomial-redos (2 high, contracts/http/conditional.py, reached from the If-Match header these routes read): IfMatch.parse now reads each list element by hand (whitespace skipped in a loop, the closing quote found with str.find, the tag checked by one character class), same results; tests pin long whitespace runs. Copilot (http_admin.py _fail): a registered NOT_FOUND refusal now keeps its caller-safe message as the 404 detail (no such instance, no such delivery); route tests assert it. AC #7 still waits on the deploy.
 <!-- SECTION:NOTES:END -->

@@ -114,11 +114,12 @@ def test_patch_refuses_a_body_that_names_no_valid_change(body: dict[str, Any], s
     assert made.stored()["revision"] == 3
 
 
-def test_patch_of_an_unknown_instance_answers_404() -> None:
+def test_patch_of_an_unknown_instance_answers_404_saying_so() -> None:
     with routes(admin()) as api:
         response = _patch(api, {"name": "renamed"})
 
     assert response.status_code == 404
+    assert response.json()["detail"] == "no such instance"
 
 
 def test_patch_of_an_unreadable_record_answers_409() -> None:
@@ -161,11 +162,12 @@ def test_disable_checks_an_if_match_when_given(if_match: str, status: int) -> No
 
 def test_disable_and_enable_of_an_unknown_instance_answer_404() -> None:
     with routes(admin()) as api:
-        statuses = [
-            api.client.post(f"{PREFIX}/missing/{action}", headers=api.auth).status_code for action in ("disable", "enable")
-        ]
+        responses = [api.client.post(f"{PREFIX}/missing/{action}", headers=api.auth) for action in ("disable", "enable")]
 
-    assert statuses == [404, 404]
+    assert [(response.status_code, response.json()["detail"]) for response in responses] == [
+        (404, "no such instance"),
+        (404, "no such instance"),
+    ]
 
 
 def test_replay_makes_a_dead_delivery_due_and_answers_its_view() -> None:
@@ -179,17 +181,19 @@ def test_replay_makes_a_dead_delivery_due_and_answers_its_view() -> None:
 
 
 @pytest.mark.parametrize(
-    ("ref", "delivery", "state", "status"),
+    ("ref", "delivery", "state", "status", "detail"),
     [
-        ("missing", DELIVERY_ID, ItemState.DEAD, 404),
-        ("ref-1", "bm9uZQ", ItemState.DEAD, 404),
-        ("ref-1", DELIVERY_ID, ItemState.DONE, 409),
+        ("missing", DELIVERY_ID, ItemState.DEAD, 404, "no such instance"),
+        ("ref-1", "bm9uZQ", ItemState.DEAD, 404, "no such delivery"),
+        ("ref-1", DELIVERY_ID, ItemState.DONE, 409, None),
     ],
     ids=["instance", "delivery", "done"],
 )
-def test_replay_refuses_what_it_cannot_replay(ref: str, delivery: str, state: ItemState, status: int) -> None:
+def test_replay_refuses_what_it_cannot_replay(ref: str, delivery: str, state: ItemState, status: int, detail: str | None) -> None:
     made = admin(stored_instance("ref-1"), inbox=[stored_item("delivery-1", state=state)])
     with routes(made) as api:
         response = api.client.post(f"{PREFIX}/{ref}/deliveries/{delivery}/replay", headers=api.auth)
 
     assert response.status_code == status
+    if detail is not None:
+        assert response.json()["detail"] == detail

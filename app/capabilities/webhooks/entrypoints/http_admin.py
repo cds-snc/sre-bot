@@ -187,11 +187,16 @@ class InstanceUpdateRequest(BaseModel):
     reason: str | None = Field(default=None, description="Why the change is made, recorded in the audit trail.")
 
 
+# The statuses whose registered refusals carry a caller-safe message (400, 404, 409, 412, 422); a
+# transient or server failure never shows its message.
+_DETAILED_STATUSES = frozenset({OperationStatus.PERMANENT_ERROR, OperationStatus.NOT_FOUND})
+
+
 def _fail(result: OperationResult[Any]) -> NoReturn:
     """Raise ``result`` as the route's problem; a registered code's message is a 4xx detail."""
     code = result.error_code
     registered = code is not None and code in ErrorCode.__members__
-    detail = result.message if registered and result.status is OperationStatus.PERMANENT_ERROR else None
+    detail = result.message if registered and result.status in _DETAILED_STATUSES else None
     raise OperationFailed(result, detail)
 
 
