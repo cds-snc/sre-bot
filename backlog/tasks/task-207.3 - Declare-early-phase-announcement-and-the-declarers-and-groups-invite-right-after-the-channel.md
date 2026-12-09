@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-09T14:26:00Z'
-updated_date: '2026-12-09T15:49:00Z'
+updated_date: '2026-12-09T19:49:00Z'
 labels:
   - incident
   - features
@@ -71,5 +71,5 @@ Gates on the replayed tree (layer 3 over 207.2's review commit cc7f29a8): ruff c
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-The declare announces the incident and invites the declarer and the configured groups right after the channel and its binding, then tells the caller (the modal switches to the channel link); the on-call lookup, report, video call, set-up, posts and the on-call people's invite follow. incident-management.md Declare amended (two invite calls; the later part waits for the queue, TASK-34/TASK-165.2). Gates green (pytest 9637, mypy 28/8 baseline).
+The declare announces the incident and invites the declarer and the configured groups right after the channel and its binding, then tells the caller (the modal switches to the channel link); the on-call lookup, report, video call, set-up, posts and the on-call people's invite follow. incident-management.md Declare amended (two invite calls; the later part waits for the queue, TASK-34/TASK-165.2). Gates green (pytest 9641 on the replayed tree, mypy 28/8 baseline).
 <!-- SECTION:FINAL_SUMMARY:END -->
