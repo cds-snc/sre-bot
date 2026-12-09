@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T22:05:00Z'
-updated_date: '2026-12-01T19:29:00Z'
+updated_date: '2026-12-09T00:34:00Z'
 labels:
   - incident
   - features
@@ -64,6 +64,14 @@ created: 2026-12-01T19:29:00Z
 ---
 
 2026-12-01 (#1888 review): a booking whose channel notice was not posted (failed post, or the process stopped after the reference write) is not repaired by the next schedule, which shows the existing meeting and posts nothing (TASK-145.10.3 D6). The person who booked is told when the post failed. This task's plan decides whether its claim completes only after the notice, or leaves it to the outbox (TASK-34).
+
+---
+
+created: 2026-12-09T00:34:00Z
+
+---
+
+2026-12-09 (from TASK-145.10.5, M4a): before each change to a booked meeting (reschedule, cancel, follow-up), call core/api.py check_incident_role(incident, user_id, roles) with the roles from a typed [incident_postmortem] meeting-change roles setting (default incident_commander, operations_lead, postmortem_owner), added here with its first consumer; answer a refusal (INCIDENT_ROLE_REQUIRED) privately with EN/FR catalogue keys added here. A success names the role held, or None for the declarer fallback (nobody holds an allowed role).
 
 ---
 <!-- COMMENTS:END -->

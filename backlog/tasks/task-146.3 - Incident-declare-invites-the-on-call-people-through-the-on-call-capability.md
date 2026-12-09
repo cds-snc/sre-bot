@@ -4,7 +4,7 @@ title: Incident declare invites the on-call people through the on-call capabilit
 status: To Do
 assignee: []
 created_date: 2026-10-09 16:44
-updated_date: '2026-11-18T16:57:00Z'
+updated_date: '2026-12-09T00:34:00Z'
 labels:
   - oncall
   - capabilities
@@ -62,6 +62,14 @@ created: 2026-11-09T18:37:00Z
 ---
 
 Stack L OQ assessment 2026-11-09 (OQ1), proposed re-scope: delivered inside TASK-145.7's L9a (inert declare service). Without the catalogue (165.1), the ScheduleReference comes from an incident-owned schedule-source port whose interim adapter reads the chosen placement folder's genie_schedule through the Drive gateway, read only, tolerated with owner TASK-165.1. AC #1 (no Opsgenie in the umbrella) and AC #2 hold.
+
+---
+
+created: 2026-12-09T00:34:00Z
+
+---
+
+2026-12-09 (human, TASK-145.10.5 OQ1): the person who declares an incident is its commander by default for now; on-call people are invited only. A later enhancement: when the incident's product has an on-call that names who leads its incidents (a minority of product teams today), declare could assign that person as commander. Decide it with this task's on-call invitations and the product catalogue (TASK-165.1); incident-management.md (Who may change what) records the current rule.
 
 ---
 <!-- COMMENTS:END -->

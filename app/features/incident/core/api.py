@@ -4,7 +4,8 @@ Subdomains of the incident feature import this module and nothing else from
 ``core``: the interfaces every subdomain works on, their domain types, the
 functions that build or provide their implementations, and
 ``find_incident_for_conversation``, the command check every incident command
-applies first. ``check_security_confirmation`` is the check every subdomain applies before
+applies first, and ``check_incident_role``, the check before a change the record limits
+to some incident roles. ``check_security_confirmation`` is the check every subdomain applies before
 incident content reaches a model, and ``render_transcript`` the one rendering of a
 transcript for it. ``IncidentStore`` reads the incident record and
 ``StatusUpdateStore`` and ``TimelineStore`` keep each public status update and each
@@ -52,6 +53,7 @@ import structlog
 from capabilities.oncall.api import ScheduleReference
 from contracts.configuration import SettingError
 from contracts.languages import MultilingualText
+from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.records import RecordStore
 from contracts.workplace import ConfiguredSystems, TenantVerifier, WorkplaceSystem
@@ -190,6 +192,7 @@ __all__ = [
     "build_status_update_store",
     "build_timeline_store",
     "captured_entry_id",
+    "check_incident_role",
     "check_security_confirmation",
     "conversation_is_writable",
     "find_incident_for_conversation",
@@ -895,6 +898,42 @@ async def find_incident_for_conversation(store: IncidentStore, conversation: Con
     store failure is a classified error result, never an exception.
     """
     return await store.find_by_conversation(conversation)
+
+
+def check_incident_role(
+    incident: Incident, user_id: str, roles: Collection[IncidentRole]
+) -> OperationResult[IncidentRole | None]:
+    """Say whether a person may make a change the record limits to some incident roles.
+
+    The record alone decides (decisions/incident-management.md, who may change what). A
+    holder of one of ``roles`` is allowed, and the result names the role, the first in
+    ``IncidentRole`` order when they hold several. When nobody holds any of ``roles``, the
+    person who declared the incident is allowed and the result carries no role. Anyone
+    else is refused as PERMANENT_ERROR with ``INCIDENT_ROLE_REQUIRED``, logged once as
+    ``incident_role_refused``; the caller answers the person privately.
+
+    Args:
+        incident: The incident record, whose roles and declarer are read.
+        user_id: Platform user id of the person asking.
+        roles: The roles that may make the change; at least one.
+
+    Raises:
+        ValueError: ``roles`` is empty.
+    """
+    if not roles:
+        raise ValueError("check_incident_role needs at least one allowed role in roles")
+    allowed = [role for role in IncidentRole if role in roles]
+    holders = {role: getattr(incident, role.value) for role in allowed}
+    for role in allowed:
+        if holders[role] == user_id:
+            return OperationResult.success(role)
+    if user_id == incident.declared_by and not any(holders.values()):
+        return OperationResult.success(None)
+    logger.info("incident_role_refused", incident_id=incident.id, user_id=user_id, roles=[role.value for role in allowed])
+    return OperationResult.permanent_error(
+        "only an allowed incident role, or the declarer when none is held, may make this change",
+        ErrorCode.INCIDENT_ROLE_REQUIRED,
+    )
 
 
 @dataclass(frozen=True)

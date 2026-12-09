@@ -103,6 +103,7 @@ def test_api_exports_exactly_the_public_names() -> None:
         "build_status_update_store",
         "build_timeline_store",
         "captured_entry_id",
+        "check_incident_role",
         "check_security_confirmation",
         "conversation_is_writable",
         "find_incident_for_conversation",
