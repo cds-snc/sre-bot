@@ -4,12 +4,16 @@ title: E4 Coordination foundations
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-12-09T15:30:00Z'
+updated_date: '2026-12-09T22:00:00Z'
 labels:
   - incident
 milestone: m-7
 dependencies:
   - TASK-131
+  - TASK-83.4
+  - TASK-83.5
+  - TASK-83.6
+  - TASK-83.16
 references:
   - .claude/skills/domain-model-evolution/SKILL.md
 parent_task_id: TASK-165
@@ -75,6 +79,14 @@ created: 2026-12-09T15:30:00Z
 ---
 
 TASK-207.3 (2026-12-09): the declare now has an early part (record, conversation and binding, announcement, the declarer's and groups' invite) and a later part (on-call lookup, report, video call, set-up, links, posts, the on-call people's invite, list row). The later part runs in the Slack listener after the ack until the queue exists (TASK-34); POST /api/v1/incidents should put it on the queue as a consumer. It needs only the record, the placement and the declarer: request-only inputs (policy help) are used in the early part (decisions/incident-management.md Declare, 2026-12-09).
+
+---
+
+created: 2026-12-09T22:00:00Z
+
+---
+
+2026-12-09 (program-scope people review, human-requested): the roster needs populated people, not only the capability, so E4 now also waits on TASK-83.5 (Google identities), TASK-83.6 (Slack accounts linked through sso_email) and TASK-83.16 (Backstage callers linked at the HTTP entry point). E4 is a new consumer, so it reads people directly: the shadow comparison in TASK-83 AC #2 governs existing consumers switching over, not new records. E4 does not need TASK-83.8 (Slack entry-point resolution, which waits on TASK-26.2): it resolves Slack accounts through the people capability's api.py. Open for row 1 (the coordination ADR): how a new record refers to a participant who can never be a person (vendor, external reporter, Slack guest or Slack Connect user); people-and-accounts.md states records store a person id and that accounts may be unlinked, but not what a record stores for an unlinked account; decide it against the vendor and VDP scenarios, amending people-and-accounts.md if needed. Open: E4 waits on all of TASK-131, whose AC #3 needs callers resolved to people (see the TASK-131 comment of the same date).
 
 ---
 <!-- COMMENTS:END -->

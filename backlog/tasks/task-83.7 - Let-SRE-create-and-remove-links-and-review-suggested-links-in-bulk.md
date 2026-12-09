@@ -5,8 +5,8 @@ title: >-
   links
 status: To Do
 assignee: []
-created_date: '2026-09-10 16:18'
-updated_date: '2026-10-15 17:47'
+created_date: 2026-09-10 16:18
+updated_date: '2026-12-09T21:11:00Z'
 labels:
   - identity
 dependencies:
@@ -16,7 +16,7 @@ dependencies:
 references:
   - decisions/people-and-accounts.md
   - decisions/security.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1631'
+  - https://github.com/cds-snc/sre-bot/issues/1631
 parent_task_id: TASK-83
 priority: medium
 ordinal: 174000
@@ -41,6 +41,7 @@ Who counts as SRE is an IdP-group access policy (TASK-129). The interface (a Sla
 - [ ] #4 A link to an identity or account already claimed by another person is rejected and shown to the reviewer
 - [ ] #5 Resolving a flagged sso_email link either keeps it (audited) or removes it, leaving the account unlinked
 - [ ] #6 Full test suite, ruff and mypy pass
+- [ ] #7 Removing a link or undoing a join discards the person's cached authorization verdict, and the removed identity or account no longer resolves to the person (people-and-accounts.md, 2026-12-09 review)
 <!-- AC:END -->
 
 ## Implementation Notes

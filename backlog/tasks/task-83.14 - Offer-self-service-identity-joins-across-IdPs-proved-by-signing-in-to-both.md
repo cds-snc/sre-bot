@@ -1,10 +1,10 @@
 ---
 id: TASK-83.14
-title: 'Offer self-service identity joins across IdPs, proved by signing in to both'
+title: Offer self-service identity joins across IdPs, proved by signing in to both
 status: To Do
 assignee: []
-created_date: '2026-09-25 19:43'
-updated_date: '2026-10-15 17:46'
+created_date: 2026-09-25 19:43
+updated_date: '2026-12-09T21:11:00Z'
 labels:
   - identity
   - security
@@ -14,7 +14,7 @@ dependencies:
   - TASK-83.13
 references:
   - decisions/people-and-accounts.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1624'
+  - https://github.com/cds-snc/sre-bot/issues/1624
 parent_task_id: TASK-83
 priority: low
 ordinal: 281000
@@ -37,4 +37,7 @@ Build only once a second IdP is trusted (TASK-83.13). decisions/people-and-accou
 - [ ] #3 The join is recorded with verified provenance and an audit event, is announced on the person's chat homes, and discards the cached authorization verdict
 - [ ] #4 The offer appears in each of the three trigger cases, and declining it changes nothing
 - [ ] #5 Full test suite, ruff, mypy and lint-imports pass
+- [ ] #6 The flow starts from a single-use, short-lived link issued to the resolved person; state, nonce and the S256 PKCE verifier are bound to the browser session its first step sets, so a step opened in another browser fails and writes nothing (forced linking) (people-and-accounts.md, 2026-12-09 review)
+- [ ] #7 Each step stores its expected issuer and rejects a response from another (RFC 9207 iss or a redirect URI per IdP), redirect URIs match exactly, and each sign-in is fresh (prompt=login or max_age=0, auth_time checked) (people-and-accounts.md, 2026-12-09 review)
+- [ ] #8 The person confirms both identities on one screen before commit; the join is announced on every chat home of both people and to the absorbed identity's email; a join that would add a privileged role commits only after SRE approves it (people-and-accounts.md, 2026-12-09 review)
 <!-- AC:END -->
