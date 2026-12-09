@@ -9,7 +9,10 @@ from datetime import timedelta
 from pathlib import Path
 
 import structlog
+from fastapi import FastAPI
 
+from capabilities.webhooks.entrypoints.http_admin import ADMIN_PERMISSION
+from capabilities.webhooks.entrypoints.http_admin import router as admin_router
 from capabilities.webhooks.entrypoints.instance_upgrade_job import run_instance_upgrade
 from capabilities.webhooks.hookspecs import WebhooksSpecs
 from capabilities.webhooks.schemas import sender_kinds_content_kind
@@ -21,6 +24,7 @@ from contracts.plugins.extension_points import ExtensionPoint, ExtensionPointReg
 from contracts.plugins.namespace import hookimpl
 from contracts.plugins.requirements import Requirement
 from contracts.scheduler.registry import BackgroundJobRegistry
+from contracts.security import Permission, PermissionAction, PermissionLevel
 
 logger = structlog.get_logger()
 
@@ -31,6 +35,18 @@ UPGRADE_JOB_NAME = "webhooks_instance_upgrade"
 def register_requirements() -> list[Requirement]:
     """Declare each vendor or capability capabilities.webhooks cannot run without; none yet."""
     return []
+
+
+@hookimpl
+def register_permissions() -> list[Permission]:
+    """Declare webhooks.admin, the control plane's one permission: granted by a role, a write, not privileged."""
+    return [Permission(ADMIN_PERMISSION, PermissionLevel.ROLE, PermissionAction.WRITE, privileged=False)]
+
+
+@hookimpl
+def register_routes(app: FastAPI) -> None:
+    """Mount the control plane's /api/v1/webhooks routes; the /hook ingress stays unmounted."""
+    app.include_router(admin_router)
 
 
 @hookimpl

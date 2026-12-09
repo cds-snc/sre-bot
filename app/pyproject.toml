@@ -508,8 +508,12 @@ name = "(p) the webhooks capability core imports no Slack SDK; Slack shapes live
 # decisions/webhooks.md Checks: no slack_sdk or WebClient import and no Block Kit construction in the
 # capability core. List each core module here as it lands; adapters/ and the composition root
 # providers.py (imported only by entrypoints and jobs) are the only exceptions. Indirect imports
-# count, so no core module reaches the SDK through an adapter either.
+# count, so no core module reaches the SDK through an adapter either. The plugin module mounts an
+# entry point's router (decisions/plugins.md register_routes); each such edge is ignored by review,
+# and the plugin's own imports stay checked.
 type = "forbidden"
+ignore_imports = ["capabilities.webhooks.plugin -> capabilities.webhooks.entrypoints.http_admin"]
+unmatched_ignore_imports_alerting = "error"
 source_modules = [
     "capabilities.webhooks.api",
     "capabilities.webhooks.domain",

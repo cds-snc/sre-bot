@@ -2,7 +2,8 @@
 
 ``_isolation`` (autouse) removes every WEBHOOKS_* variable, disables the .env file, installs
 a base file with an empty [webhooks] table (so every limit is its default) and clears the
-cached slice, so a test observes only the values it writes. ``kind_document`` returns a valid
+cached slice, so a test observes only the values it writes. ``route_configuration`` adds the
+[security] table a route test's token settings need. ``kind_document`` returns a valid
 sender-kind file as a mapping, which a test changes before ``build_kind`` validates and
 compiles it.
 """
@@ -69,6 +70,12 @@ def _isolation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None
     get_webhooks_settings.cache_clear()
     yield
     get_webhooks_settings.cache_clear()
+
+
+@pytest.fixture
+def route_configuration(tmp_path: Path) -> None:
+    """Add an empty [security] table to the base file, which the route tests' token settings read."""
+    install_webhooks_files(tmp_path, base="[webhooks]\n[security]\n")
 
 
 def install_webhooks_files(tmp_path: Path, base: str = "[webhooks]\n", environment: str = "") -> None:
