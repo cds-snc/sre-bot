@@ -7,7 +7,8 @@ protocol or revision it cannot read is named in ``unreadable`` and never default
 such a record is refused. A record never holds the URL token or the last write id.
 
 An update is a field mask (AIP-134): only the masked fields change, and the result must still be a
-valid instance. A page token is opaque: URL-safe base64 of a versioned document naming the last
+valid instance. A write's If-Match becomes a ``RevisionMatch``: an instance's ETag value is its revision
+in canonical decimal, so a tag the API never issued names no revision and matches none. A page token is opaque: URL-safe base64 of a versioned document naming the last
 instance listed. A delivery's id is the URL-safe base64 of its delivery id, so the inbox key is always
 rebuilt from the instance in the path and an item of another instance cannot be addressed.
 """
@@ -15,10 +16,12 @@ rebuilt from the instance in the path and an item of another instance cannot be 
 import base64
 import binascii
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
+from typing import Self
 
 from capabilities.webhooks.domain.inbox import DeliveryOutcome, InboxItem, ItemKind, ItemState
 from capabilities.webhooks.domain.kinds import (
@@ -146,6 +149,44 @@ def patch_problem(record: InstanceRecord, patch: InstancePatch, rules: PatchRule
     if masked & {InstanceField.TOPIC_ARNS, InstanceField.PROTOCOL} and result.topic_arns and result.protocol != AWS_SNS_PROTOCOL:
         return "topic_arns apply to aws_sns instances only"
     return None
+
+
+_CANONICAL_DECIMAL = re.compile(r"0|[1-9][0-9]*")
+
+
+@dataclass(frozen=True)
+class RevisionMatch:
+    """The revisions a write's If-Match names, or any revision for ``*``.
+
+    A write that names revisions is conditional: one that differs from the stored revision is refused,
+    and a lost guard is never re-planned. An empty set names revisions too, none that exist, so it
+    matches nothing.
+    """
+
+    revisions: frozenset[int] = field(default=frozenset())
+    any_revision: bool = False
+
+    @classmethod
+    def from_tags(cls, tags: frozenset[str], *, any_revision: bool = False) -> Self:
+        """The match for the strong tag values of an If-Match; a tag the API never issued names no revision."""
+        return cls(
+            revisions=frozenset(int(tag) for tag in tags if _CANONICAL_DECIMAL.fullmatch(tag)),
+            any_revision=any_revision,
+        )
+
+    @property
+    def names_revision(self) -> bool:
+        """Whether the write is conditional on a revision the caller read."""
+        return not self.any_revision
+
+    def matches(self, revision: int) -> bool:
+        """Whether ``revision``, the stored one, satisfies the match."""
+        return self.any_revision or revision in self.revisions
+
+
+def revision_tag(revision: int) -> str:
+    """The opaque value of an instance's ETag: its revision in canonical decimal."""
+    return str(revision)
 
 
 def _encode(text: str) -> str:

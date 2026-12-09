@@ -1,26 +1,37 @@
 """Unit tests for WebhookAdmin writes: PATCH with a field mask, disable and enable, the revision guard and the audit trail.
 
 Instances are seeded into ``InMemoryRecordStore``; a store subclass interleaves another writer's change, or
-answers as an SDK retry that found its own write, between the service's read and its guarded update.
-Assertions read the stored item, the returned result and the events ``InMemoryAuditTrail`` kept.
+answers as an SDK retry that found its own write, between the service's read and its guarded update. A
+write naming a revision gets one attempt; one naming none (no If-Match, or ``*``) reads and plans again up
+to its bound. Assertions read the stored item, the returned result, the guarded updates the store saw and
+the events ``InMemoryAuditTrail`` kept.
 """
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from capabilities.audit.api import AuditOutcome, AuditSurface
-from capabilities.webhooks.domain.admin import InstanceField, InstancePatch
+from capabilities.webhooks.domain.admin import InstanceField, InstancePatch, RevisionMatch
 from capabilities.webhooks.domain.kinds import InstanceState, Owner, TeamConversation
-from contracts.operations import OperationResult, OperationStatus
+from capabilities.webhooks.settings import get_webhooks_settings
+from contracts.operations import OperationStatus
 from contracts.operations.codes import ErrorCode
-from contracts.records import ExpectedValue, RecordChange, RecordTable, SetAttribute
+from contracts.records import SetAttribute
 from contracts.workplace import WorkplaceSystem
-from infrastructure.records.in_memory import InMemoryRecordStore
-from tests.unit.capabilities.webhooks.admin_fakes import CALLER, NOW, OWNER, admin, stored_instance
+from tests.unit.capabilities.webhooks.admin_fakes import (
+    ANY_REVISION,
+    CALLER,
+    NOW,
+    OWNER,
+    Interleaved,
+    admin,
+    named,
+    stored_instance,
+)
 from tests.unit.capabilities.webhooks.conftest import kind_document
 
 pytestmark = pytest.mark.unit
@@ -46,7 +57,7 @@ async def test_a_patch_writes_only_its_masked_fields_and_the_next_revision() -> 
     """The name changes; kinds, owner and state stay as stored; revision 3 becomes 4 with this call's write id."""
     made = admin(stored_instance())
 
-    result = await made.service.update(CALLER, "ref-1", _named("budget alerts"), if_match=3)
+    result = await made.service.update(CALLER, "ref-1", _named("budget alerts"), if_match=named(3))
 
     stored = made.stored()
     assert result.is_success and result.data is not None
@@ -68,7 +79,7 @@ async def test_an_update_without_if_match_is_refused_as_precondition_required() 
 async def test_an_if_match_other_than_the_stored_revision_is_refused() -> None:
     made = admin(stored_instance())
 
-    result = await made.service.update(CALLER, "ref-1", _named("other"), if_match=2)
+    result = await made.service.update(CALLER, "ref-1", _named("other"), if_match=named(2))
 
     assert result.error_code == ErrorCode.PRECONDITION_FAILED
     assert made.stored()["revision"] == 3
@@ -127,7 +138,7 @@ async def test_a_patch_the_rules_refuse_writes_nothing(
     made = admin(item, kinds=kinds)
     before = made.stored()
 
-    result = await made.service.update(CALLER, "ref-1", patch, if_match=3)
+    result = await made.service.update(CALLER, "ref-1", patch, if_match=named(3))
 
     assert (result.status, result.error_code) == (OperationStatus.PERMANENT_ERROR, ErrorCode.INVALID_REQUEST)
     assert made.stored() == before
@@ -140,7 +151,7 @@ async def test_setting_an_owner_claims_an_unclaimed_instance() -> None:
     made = admin(stored_instance(owner=None))
 
     result = await made.service.update(
-        CALLER, "ref-1", InstancePatch(fields=frozenset({InstanceField.OWNER}), owner=OWNER), if_match=3
+        CALLER, "ref-1", InstancePatch(fields=frozenset({InstanceField.OWNER}), owner=OWNER), if_match=named(3)
     )
 
     assert result.is_success
@@ -158,38 +169,12 @@ def test_an_owner_team_may_be_a_group_entity_reference() -> None:
     assert Owner(team="group:default/sre", contact=OWNER.contact).team == "group:default/sre"
 
 
-class _Interleaved(InMemoryRecordStore):
-    """Runs ``before`` once ahead of the first guarded update; with ``answer_lost`` it reports that update's guard unmet."""
-
-    def __init__(self, before: Sequence[RecordChange] = (), *, answer_lost: bool = False) -> None:
-        super().__init__()
-        self._before = list(before)
-        self._answer_lost = answer_lost
-        self._done = False
-
-    def update(
-        self,
-        table: RecordTable,
-        key: dict[str, Any],
-        changes: Sequence[RecordChange],
-        *,
-        expected: Mapping[str, ExpectedValue] | None = None,
-    ) -> OperationResult:
-        if self._done or expected is None:
-            return super().update(table, key, changes, expected=expected)
-        self._done = True
-        if self._before:
-            super().update(table, key, self._before)
-        written = super().update(table, key, changes, expected=expected)
-        return OperationResult.success(data=None, message="Guard not satisfied") if self._answer_lost else written
-
-
 async def test_a_lost_guard_is_a_refusal_when_another_writer_changed_the_record() -> None:
     """Another write between the read and the update bumps the revision: nothing of this call is written."""
-    records = _Interleaved([SetAttribute("revision", 4), SetAttribute("last_write_id", "someone-else")])
+    records = Interleaved([SetAttribute("revision", 4), SetAttribute("last_write_id", "someone-else")])
     made = admin(stored_instance(), records=records)
 
-    result = await made.service.update(CALLER, "ref-1", _named("mine"), if_match=3)
+    result = await made.service.update(CALLER, "ref-1", _named("mine"), if_match=named(3))
 
     assert result.error_code == ErrorCode.PRECONDITION_FAILED
     assert (made.stored()["name"], made.stored()["revision"]) == ("budgets", 4)
@@ -198,9 +183,9 @@ async def test_a_lost_guard_is_a_refusal_when_another_writer_changed_the_record(
 
 async def test_a_lost_guard_is_applied_when_the_record_carries_this_calls_write_id() -> None:
     """An SDK retry that found its own write reports the guard unmet; the re-read shows this call's write id."""
-    made = admin(stored_instance(), records=_Interleaved(answer_lost=True))
+    made = admin(stored_instance(), records=Interleaved(answer_lost=True))
 
-    result = await made.service.update(CALLER, "ref-1", _named("mine"), if_match=3)
+    result = await made.service.update(CALLER, "ref-1", _named("mine"), if_match=named(3))
 
     assert result.is_success and result.data is not None
     assert (result.data.name, result.data.revision) == ("mine", 4)
@@ -210,7 +195,7 @@ async def test_a_lost_guard_is_applied_when_the_record_carries_this_calls_write_
 async def test_an_applied_write_records_one_audit_event_with_the_audit_record_fields() -> None:
     made = admin(stored_instance())
 
-    await made.service.update(CALLER, "ref-1", _named("renamed"), if_match=3, reason="rename\nforged line")
+    await made.service.update(CALLER, "ref-1", _named("renamed"), if_match=named(3), reason="rename\nforged line")
 
     [event] = made.audit.events
     assert (event.actor, event.action, event.outcome, event.surface) == (
@@ -227,7 +212,7 @@ async def test_an_applied_write_records_one_audit_event_with_the_audit_record_fi
 async def test_a_refusal_records_the_revision_it_read_and_its_error_code() -> None:
     made = admin(stored_instance())
 
-    await made.service.update(CALLER, "ref-1", _named("x"), if_match=1)
+    await made.service.update(CALLER, "ref-1", _named("x"), if_match=named(1))
 
     [event] = made.audit.events
     assert (event.outcome, event.error_code, event.target.revision) == (
@@ -240,7 +225,7 @@ async def test_a_refusal_records_the_revision_it_read_and_its_error_code() -> No
 async def test_a_failed_audit_write_never_undoes_the_change() -> None:
     made = admin(stored_instance(), audit_fails=True)
 
-    result = await made.service.update(CALLER, "ref-1", _named("kept"), if_match=3)
+    result = await made.service.update(CALLER, "ref-1", _named("kept"), if_match=named(3))
 
     assert result.is_success
     assert made.stored()["name"] == "kept"
@@ -259,7 +244,7 @@ async def test_disable_writes_state_and_enable_writes_it_back() -> None:
     """Both write ``state``, never the legacy ``active`` flag, each under the next revision."""
     made = admin(stored_instance())
 
-    disabled = await made.service.disable(CALLER, "ref-1", if_match=3)
+    disabled = await made.service.disable(CALLER, "ref-1", if_match=named(3))
     after_disable = made.stored()
     enabled = await made.service.enable(CALLER, "ref-1")
 
@@ -283,7 +268,7 @@ async def test_disabling_a_disabled_instance_is_a_success_without_a_write_or_an_
 async def test_disable_with_a_stale_if_match_is_refused() -> None:
     made = admin(stored_instance())
 
-    result = await made.service.disable(CALLER, "ref-1", if_match=2)
+    result = await made.service.disable(CALLER, "ref-1", if_match=named(2))
 
     assert result.error_code == ErrorCode.PRECONDITION_FAILED
     assert made.stored().get("state") is None
@@ -298,6 +283,89 @@ _TOLERATED_WRITERS = {
     # TODO(TASK-37.6.2): the instance upgrade job and the legacy admin, deleted with the legacy admin.
     "capabilities/webhooks/entrypoints/instance_upgrade_job.py",
 }
+
+
+async def test_a_star_matches_whatever_revision_is_stored() -> None:
+    made = admin(stored_instance())
+
+    result = await made.service.update(CALLER, "ref-1", _named("mine"), if_match=ANY_REVISION)
+
+    assert result.is_success and result.data is not None
+    assert (result.data.name, result.data.revision) == ("mine", 4)
+
+
+async def test_tags_the_api_never_issued_match_no_revision() -> None:
+    made = admin(stored_instance())
+
+    result = await made.service.update(CALLER, "ref-1", _named("mine"), if_match=RevisionMatch())
+
+    assert result.error_code == ErrorCode.PRECONDITION_FAILED
+    assert made.stored()["name"] == "budgets"
+
+
+async def test_a_lost_guard_on_a_disable_naming_a_revision_is_never_planned_again() -> None:
+    records = Interleaved([SetAttribute("revision", 4), SetAttribute("last_write_id", "someone-else")])
+    made = admin(stored_instance(), records=records)
+
+    result = await made.service.disable(CALLER, "ref-1", if_match=named(3))
+
+    assert result.error_code == ErrorCode.PRECONDITION_FAILED
+    assert records.guarded_updates == 1
+    assert "state" not in made.stored()
+
+
+async def test_a_disable_naming_no_revision_reads_and_plans_again_after_another_writer() -> None:
+    """Another writer renames the instance between the read and the write; the second attempt disables it."""
+    records = Interleaved([SetAttribute("name", "theirs"), SetAttribute("revision", 4), SetAttribute("last_write_id", "w")])
+    made = admin(stored_instance(), records=records)
+
+    result = await made.service.disable(CALLER, "ref-1")
+
+    assert result.is_success and result.data is not None
+    assert (result.data.state, result.data.revision, result.data.name) == (InstanceState.DISABLED, 5, "theirs")
+    assert records.guarded_updates == 2
+    assert [event.outcome for event in made.audit.events] == [AuditOutcome.APPLIED]
+
+
+async def test_a_star_update_plans_its_mask_again_over_the_other_writers_change() -> None:
+    records = Interleaved([SetAttribute("sender_kinds", []), SetAttribute("revision", 4), SetAttribute("last_write_id", "w")])
+    made = admin(stored_instance(), records=records)
+
+    result = await made.service.update(CALLER, "ref-1", _named("mine"), if_match=ANY_REVISION)
+
+    assert result.is_success and result.data is not None
+    assert (result.data.name, result.data.sender_kinds, result.data.revision) == ("mine", (), 5)
+
+
+async def test_a_disable_that_finds_the_instance_disabled_on_the_second_read_writes_nothing() -> None:
+    """Another writer disables the instance first: the second read plans no write, and no event is recorded."""
+    records = Interleaved([SetAttribute("state", "disabled"), SetAttribute("revision", 4), SetAttribute("last_write_id", "w")])
+    made = admin(stored_instance(), records=records)
+
+    result = await made.service.disable(CALLER, "ref-1")
+
+    assert result.is_success and result.data is not None
+    assert (result.data.state, result.data.revision) == (InstanceState.DISABLED, 4)
+    assert (made.stored()["last_write_id"], records.guarded_updates) == ("w", 1)
+    assert made.audit.events == []
+
+
+async def test_a_write_naming_no_revision_is_a_write_conflict_past_its_attempts() -> None:
+    """Another writer moves the revision ahead of every attempt: after the bound, nothing of this call is written."""
+    attempts = get_webhooks_settings().admin_write_attempts
+    records = Interleaved(
+        lambda n: [SetAttribute("revision", 10 + n), SetAttribute("last_write_id", "someone-else")], times=attempts
+    )
+    made = admin(stored_instance(), records=records)
+
+    result = await made.service.disable(CALLER, "ref-1")
+
+    assert (result.status, result.error_code) == (OperationStatus.PERMANENT_ERROR, ErrorCode.WRITE_CONFLICT)
+    assert records.guarded_updates == attempts
+    assert "state" not in made.stored()
+    assert [(event.outcome, event.error_code) for event in made.audit.events] == [
+        (AuditOutcome.REFUSED, ErrorCode.WRITE_CONFLICT)
+    ]
 
 
 def test_only_the_tolerated_modules_open_the_instances_table() -> None:

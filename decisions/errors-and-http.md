@@ -22,7 +22,7 @@ Routes currently raise bare `HTTPException` with ad-hoc detail strings, includin
 | `SUCCESS` | 200/201/204 per route; never a problem |
 | `NOT_FOUND` | 404 |
 | `TRANSIENT_ERROR` | 503 + `Retry-After` (seconds, rounded up) when `retry_after` present |
-| `PERMANENT_ERROR` | 400, or the status of its `error_code`'s row: `PRECONDITION_FAILED` 412, `PRECONDITION_REQUIRED` 428; a 409 or 422 row is added, reviewed, by its first consumer |
+| `PERMANENT_ERROR` | 400, or the status of its `error_code`'s row: `PRECONDITION_FAILED` 412, `PRECONDITION_REQUIRED` 428, `INVALID_STATE` and `WRITE_CONFLICT` 409; a code for a state that forbids the action, or for a write that lost its guard after its bounded re-read, is 409, its row added, reviewed, when the code is first served over HTTP; a 422 row likewise |
 | `UNAUTHORIZED` | 401 for `CREDENTIALS_MISSING` (bare `Bearer` challenge) and `TOKEN_REFUSED` (`Bearer error="invalid_token"`); 403 for `PERMISSION_DENIED`; **502 for any other code** |
 
 **Only the caller's own credentials and permissions answer 401 or 403.** The caller codes are produced only by an HTTP entry point's authentication dependency, the host `Authenticator` and the `Authorizer` ([security.md](security.md), [authorization.md](authorization.md)). Any other `UNAUTHORIZED` result is the bot's own credential or configuration refused by a service it calls (a vendor client's `UNAUTHENTICATED` or `FORBIDDEN`, a raw AWS, Google or Slack code, `TENANT_MISMATCH`): the caller cannot fix it, so it is a generic 502 and its code goes only to the server log ([RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html) 15.5.2 and 15.6.3; gateways translate an upstream credential refusal the same way). A forwarded vendor 401 would otherwise tell a client to drop a valid token.
@@ -30,6 +30,8 @@ Routes currently raise bare `HTTPException` with ad-hoc detail strings, includin
 **Problem members.** `type` is `urn:problem:<slug>`: a 4xx's slug is its registered `error_code` in kebab case (the status phrase when the code is absent or unregistered, so an upstream's raw code never reaches the caller); a 5xx's is its status phrase. `title` is the status phrase. `detail` is only the caller-facing text the route passes for a 4xx, never `result.message`, which is for operators ([operation-result.md](operation-result.md)); a 5xx's `detail` is a fixed generic sentence. `title` and `detail` are English protocol text, sent with `Content-Language: en`: a client words the answer for its users from `type` ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) 3.1.3 makes `title` advisory), and the bot's chat wording stays its only translated surface ([languages.md](languages.md)). The handler logs a 5xx once with its code and operator message; a 4xx is not logged there (a denial is logged where it is decided).
 
 **A guarded write that finds its own change already applied answers 2xx**, as if it had just written it: a retried request whose first attempt succeeded is not a conflict.
+
+**Conditional requests.** A resource written under a version guard sends its version as a strong, quoted, opaque `ETag` on each single-resource 2xx, and the same value in an `etag` body field so a listed item can be written back ([AIP-154](https://google.aip.dev/154)). `If-Match` is read once, by `contracts.http.IfMatch`, as [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html) 13.1.1 evaluates it: `*` matches any current representation, a list matches through any of its tags, and the comparison is strong, so a weak tag, or a malformed or never-issued one, matches nothing (412, never 400); only the resource that issued a tag reads meaning into it. A write that must be conditional answers 428 when `If-Match` is absent ([RFC 6585](https://www.rfc-editor.org/rfc/rfc6585.html) 3), and 412 when it is false, including when its guard is lost after the condition held. A write that named no version (none required, or `*`) recomputes on a lost guard as [outbound-clients.md](outbound-clients.md) rules, bounded, then answers 409: the caller sent no condition, so 412 would be untrue ([RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html) 15.5.10, 15.5.13; Google moved etag conflicts to `ABORTED` 409, [AIP-154](https://google.aip.dev/154)).
 
 **Exception handlers registered once** on the app: validation errors → 422 problem details; uncaught exceptions → 500 with a generic body (`detail` says nothing about the exception) and a full server-side log with traceback. 4xx `detail` is actionable for the caller; 5xx `detail` is generic, always.
 
@@ -42,6 +44,7 @@ Rate-limit rejections follow the same format: 429 problem details with `Retry-Af
 
 ## Checks
 
+- Tests: `If-Match` parses `*`, a list and a quoted comma, and a weak or malformed tag matches nothing (`app/tests/unit/contracts/http/test_contracts_http_if_match_parse.py`).
 - Tests: each status maps as tabled; an `UNAUTHORIZED` result without a caller code answers 502 with no challenge and no code; an injected exception yields a 500 whose body contains no exception text; 429 carries `Retry-After`.
 - grep: no `HTTPException(status_code=5` with interpolated exception text.
 
@@ -51,3 +54,4 @@ Ticket: TASK-28 (middleware/edge trio). Tolerated until closed: bare `HTTPExcept
 
 **Changes:**
 - 2026-12-08: the map moves to `contracts/http/` (`problem_for`, `OperationFailed`, one host handler), since capabilities cannot import `server/`; only the caller codes answer 401/403 and any other `UNAUTHORIZED` is a generic 502; 412 and 428 rows; problem members and their English text; a guarded write found already applied answers 2xx (TASK-28.5, human).
+- 2026-12-09: 409 rows for `INVALID_STATE` and `WRITE_CONFLICT`, and the rule that a state or write conflict is 409 once a code is served over HTTP; a Conditional requests paragraph (strong opaque ETag and an `etag` field, `If-Match` per RFC 9110 13.1.1 through one parser in `contracts/http`, 428 absent, 412 false, a write that named no version recomputes and then answers 409) (TASK-37.6.1.2 plan v2, human).

@@ -17,6 +17,7 @@ from capabilities.webhooks.domain.admin import (
     InstancePage,
     InstancePatch,
     InstanceRecord,
+    RevisionMatch,
 )
 from capabilities.webhooks.domain.inbox import InboxItem
 from capabilities.webhooks.domain.kinds import Destination, WebhookInstance
@@ -136,8 +137,11 @@ class WebhookAdmin(Protocol):
 
     Writes take the ``AuditCaller`` first and record one audit event per applied write and per
     refusal; a disable or enable that finds the instance already in that state writes nothing.
-    An update requires ``if_match``, the revision the caller read; disable and enable check it when
-    given. A store failure is returned as it is and changes nothing.
+    An update requires ``if_match``, the revisions the caller's If-Match names; disable and enable check
+    it when given. A write that names a revision is refused when the revision moved, a lost guard
+    included; one that names none (no ``if_match``, ``*``, a replay) reads and plans again on a lost
+    guard, up to ``[webhooks] admin_write_attempts``, then answers WRITE_CONFLICT. A store failure is
+    returned as it is and changes nothing.
     """
 
     async def get(self, instance_ref: str) -> OperationResult[InstanceRecord]:
@@ -157,19 +161,25 @@ class WebhookAdmin(Protocol):
         ...
 
     async def update(
-        self, caller: AuditCaller, instance_ref: str, patch: InstancePatch, *, if_match: int | None, reason: str | None = None
+        self,
+        caller: AuditCaller,
+        instance_ref: str,
+        patch: InstancePatch,
+        *,
+        if_match: RevisionMatch | None,
+        reason: str | None = None,
     ) -> OperationResult[InstanceRecord]:
         """Write the masked fields of ``patch``; the result must still be a valid, owned instance."""
         ...
 
     async def disable(
-        self, caller: AuditCaller, instance_ref: str, *, if_match: int | None = None, reason: str | None = None
+        self, caller: AuditCaller, instance_ref: str, *, if_match: RevisionMatch | None = None, reason: str | None = None
     ) -> OperationResult[InstanceRecord]:
         """Write ``state`` disabled: the instance answers 404 and its items dead-letter."""
         ...
 
     async def enable(
-        self, caller: AuditCaller, instance_ref: str, *, if_match: int | None = None, reason: str | None = None
+        self, caller: AuditCaller, instance_ref: str, *, if_match: RevisionMatch | None = None, reason: str | None = None
     ) -> OperationResult[InstanceRecord]:
         """Write ``state`` active."""
         ...

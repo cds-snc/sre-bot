@@ -31,10 +31,13 @@ CALLER_CHALLENGES: Final[Mapping[str, str]] = MappingProxyType(
 CALLER_FORBIDDEN_CODES: Final = frozenset({ErrorCode.PERMISSION_DENIED})
 
 # A permanent error is 400 unless its code has a row here; a row is a reviewed one-line change.
+# A state that forbids the action, or a write that lost its guard after its bounded re-read, is 409.
 PERMANENT_ERROR_STATUS: Final[Mapping[str, HTTPStatus]] = MappingProxyType(
     {
         ErrorCode.PRECONDITION_FAILED: HTTPStatus.PRECONDITION_FAILED,
         ErrorCode.PRECONDITION_REQUIRED: HTTPStatus.PRECONDITION_REQUIRED,
+        ErrorCode.INVALID_STATE: HTTPStatus.CONFLICT,
+        ErrorCode.WRITE_CONFLICT: HTTPStatus.CONFLICT,
     }
 )
 

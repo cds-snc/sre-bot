@@ -45,6 +45,7 @@ from capabilities.webhooks.domain.admin import (
     InstancePatch,
     InstanceRecord,
     PatchRules,
+    RevisionMatch,
     decode_page_token,
     delivery_id_of,
     delivery_view,
@@ -650,6 +651,8 @@ DISABLE_ACTION = "webhooks.instance.disable"
 ENABLE_ACTION = "webhooks.instance.enable"
 REPLAY_ACTION = "webhooks.delivery.replay"
 _CHANGED = "the instance changed since it was read"
+_CONFLICT = "the target kept changing while it was written; read it and try again"
+_ITEM_CHANGED = "the delivery kept changing while it was replayed; read it and try again"
 
 
 @dataclass(frozen=True)
@@ -675,9 +678,12 @@ class WebhookAdminService(WebhookAdmin):
     """The control plane over the instances table and the inbox (decisions/webhooks.md 5b).
 
     Every write reads the record, checks it, then writes the changed fields with the next revision and
-    a write id of its own, guarded on the revision read. A refusal after the caller was authorized is
-    audited with the revision read; an applied write with the revision written. A failed audit record
-    is logged by the trail and never undoes the change.
+    a write id of its own, guarded on the revision read. A write that names a revision gets one attempt,
+    so a lost guard is PRECONDITION_FAILED; one that names none reads and plans again on a lost guard, up
+    to ``admin_write_attempts``, then answers WRITE_CONFLICT (decisions/outbound-clients.md, optimistic-
+    concurrency recompute). A refusal after the caller was authorized is audited with the revision read;
+    an applied write with the revision written. A failed audit record is logged by the trail and never
+    undoes the change.
     """
 
     def __init__(
@@ -741,7 +747,13 @@ class WebhookAdminService(WebhookAdmin):
         return OperationResult.success(data=tuple(delivery_view(item) for item in items.data))
 
     async def update(
-        self, caller: AuditCaller, instance_ref: str, patch: InstancePatch, *, if_match: int | None, reason: str | None = None
+        self,
+        caller: AuditCaller,
+        instance_ref: str,
+        patch: InstancePatch,
+        *,
+        if_match: RevisionMatch | None,
+        reason: str | None = None,
     ) -> OperationResult[InstanceRecord]:
         """Write the masked fields; refused without ``if_match``."""
         if if_match is None:
@@ -761,13 +773,13 @@ class WebhookAdminService(WebhookAdmin):
         return await self._write(caller, UPDATE_ACTION, instance_ref, if_match, reason, plan)
 
     async def disable(
-        self, caller: AuditCaller, instance_ref: str, *, if_match: int | None = None, reason: str | None = None
+        self, caller: AuditCaller, instance_ref: str, *, if_match: RevisionMatch | None = None, reason: str | None = None
     ) -> OperationResult[InstanceRecord]:
         """Write ``state`` disabled."""
         return await self._set_state(caller, DISABLE_ACTION, instance_ref, InstanceState.DISABLED, if_match, reason)
 
     async def enable(
-        self, caller: AuditCaller, instance_ref: str, *, if_match: int | None = None, reason: str | None = None
+        self, caller: AuditCaller, instance_ref: str, *, if_match: RevisionMatch | None = None, reason: str | None = None
     ) -> OperationResult[InstanceRecord]:
         """Write ``state`` active."""
         return await self._set_state(caller, ENABLE_ACTION, instance_ref, InstanceState.ACTIVE, if_match, reason)
@@ -780,30 +792,36 @@ class WebhookAdminService(WebhookAdmin):
         if found.data is None:
             return await self._missing(caller, REPLAY_ACTION, instance_ref, found)
         delivery_id = delivery_id_of(item_id)
-        current = await self._inbox.get(item_key(instance_ref, delivery_id)) if delivery_id else None
-        if current is None or current.status is OperationStatus.NOT_FOUND:
-            return await self._refuse(
-                caller, REPLAY_ACTION, instance_ref, None, ErrorCode.NOT_FOUND, "no such delivery", OperationStatus.NOT_FOUND
-            )
-        if current.data is None:
-            return _relay(current)
-        item = current.data
-        if item.state not in REPLAYABLE_STATES:
-            message = "only a dead or render_failed delivery is replayed"
-            return await self._refuse(caller, REPLAY_ACTION, instance_ref, None, ErrorCode.INVALID_STATE, message)
-        new = replayed(item, now=self._clock(), ttl_seconds=self._settings.inbox_ttl_seconds)
-        written = await self._inbox.replace(item, new)
-        if not written.is_success:
-            return _relay(written)
-        if written.data is None:
-            message = "the delivery changed since it was read"
-            return await self._refuse(caller, REPLAY_ACTION, instance_ref, None, ErrorCode.PRECONDITION_FAILED, message)
-        await self._record(caller, REPLAY_ACTION, instance_ref, None, None, reason)
-        logger.info("webhook_delivery_replayed", instance_ref=instance_ref)
-        return OperationResult.success(data=delivery_view(new))
+        for _ in range(self._settings.admin_write_attempts):
+            current = await self._inbox.get(item_key(instance_ref, delivery_id)) if delivery_id else None
+            if current is None or current.status is OperationStatus.NOT_FOUND:
+                return await self._refuse(
+                    caller, REPLAY_ACTION, instance_ref, None, ErrorCode.NOT_FOUND, "no such delivery", OperationStatus.NOT_FOUND
+                )
+            if current.data is None:
+                return _relay(current)
+            item = current.data
+            if item.state not in REPLAYABLE_STATES:
+                message = "only a dead or render_failed delivery is replayed"
+                return await self._refuse(caller, REPLAY_ACTION, instance_ref, None, ErrorCode.INVALID_STATE, message)
+            new = replayed(item, now=self._clock(), ttl_seconds=self._settings.inbox_ttl_seconds)
+            written = await self._inbox.replace(item, new)
+            if not written.is_success:
+                return _relay(written)
+            if written.data is not None:
+                await self._record(caller, REPLAY_ACTION, instance_ref, None, None, reason)
+                logger.info("webhook_delivery_replayed", instance_ref=instance_ref)
+                return OperationResult.success(data=delivery_view(new))
+        return await self._refuse(caller, REPLAY_ACTION, instance_ref, None, ErrorCode.WRITE_CONFLICT, _ITEM_CHANGED)
 
     async def _set_state(
-        self, caller: AuditCaller, action: str, instance_ref: str, state: InstanceState, if_match: int | None, reason: str | None
+        self,
+        caller: AuditCaller,
+        action: str,
+        instance_ref: str,
+        state: InstanceState,
+        if_match: RevisionMatch | None,
+        reason: str | None,
     ) -> OperationResult[InstanceRecord]:
         def plan(record: InstanceRecord) -> _Plan:
             return None if record.state is state else (replace(record, state=state), frozenset({InstanceField.STATE}))
@@ -815,33 +833,40 @@ class WebhookAdminService(WebhookAdmin):
         caller: AuditCaller,
         action: str,
         instance_ref: str,
-        if_match: int | None,
+        if_match: RevisionMatch | None,
         reason: str | None,
         plan: Callable[[InstanceRecord], _Plan],
     ) -> OperationResult[InstanceRecord]:
-        read = await self._instances.record_by_ref(instance_ref)
-        if read.data is None:
-            return await self._missing(caller, action, instance_ref, read)
-        record = read.data
-        if record.unreadable:
-            message = f"the record holds values this release cannot read: {', '.join(sorted(record.unreadable))}"
-            return await self._refuse(caller, action, instance_ref, record.revision, ErrorCode.INVALID_STATE, message)
-        if if_match is not None and if_match != record.revision:
-            return await self._refuse(caller, action, instance_ref, record.revision, ErrorCode.PRECONDITION_FAILED, _CHANGED)
-        planned = plan(record)
-        if isinstance(planned, _Refusal):
-            return await self._refuse(caller, action, instance_ref, record.revision, planned.code, planned.message)
-        if planned is None:
-            return OperationResult.success(data=record)
-        new, fields = planned
-        written = await self._instances.update_guarded(new, fields, revision=record.revision, write_id=self._new_write_id())
-        if not written.is_success:
-            return written
-        if written.data is None:
-            return await self._refuse(caller, action, instance_ref, record.revision, ErrorCode.PRECONDITION_FAILED, _CHANGED)
-        await self._record(caller, action, instance_ref, written.data.revision, None, reason)
-        logger.info("webhook_instance_written", action=action, instance_ref=instance_ref, revision=written.data.revision)
-        return OperationResult.success(data=written.data)
+        conditional = if_match is not None and if_match.names_revision
+        attempts = 1 if conditional else self._settings.admin_write_attempts
+        revision_read: int | None = None
+        for _ in range(attempts):
+            read = await self._instances.record_by_ref(instance_ref)
+            if read.data is None:
+                return await self._missing(caller, action, instance_ref, read)
+            record = read.data
+            revision_read = record.revision
+            if record.unreadable:
+                message = f"the record holds values this release cannot read: {', '.join(sorted(record.unreadable))}"
+                return await self._refuse(caller, action, instance_ref, record.revision, ErrorCode.INVALID_STATE, message)
+            if if_match is not None and not if_match.matches(record.revision):
+                return await self._refuse(caller, action, instance_ref, record.revision, ErrorCode.PRECONDITION_FAILED, _CHANGED)
+            planned = plan(record)
+            if isinstance(planned, _Refusal):
+                return await self._refuse(caller, action, instance_ref, record.revision, planned.code, planned.message)
+            if planned is None:
+                return OperationResult.success(data=record)
+            new, fields = planned
+            written = await self._instances.update_guarded(new, fields, revision=record.revision, write_id=self._new_write_id())
+            if not written.is_success:
+                return written
+            if written.data is not None:
+                await self._record(caller, action, instance_ref, written.data.revision, None, reason)
+                logger.info("webhook_instance_written", action=action, instance_ref=instance_ref, revision=written.data.revision)
+                return OperationResult.success(data=written.data)
+        if conditional:
+            return await self._refuse(caller, action, instance_ref, revision_read, ErrorCode.PRECONDITION_FAILED, _CHANGED)
+        return await self._refuse(caller, action, instance_ref, revision_read, ErrorCode.WRITE_CONFLICT, _CONFLICT)
 
     async def _missing[T](
         self, caller: AuditCaller, action: str, instance_ref: str, result: OperationResult[Any]

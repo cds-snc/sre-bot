@@ -5,19 +5,22 @@ events land in ``InMemoryAuditTrail``, and the clock and per-call write ids are 
 asserts on the stored items, the returned results and the recorded events.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
 from capabilities.audit.api import AuditCaller, AuditSurface
+from capabilities.webhooks.domain.admin import RevisionMatch
 from capabilities.webhooks.domain.inbox import InboxItem, ItemKind, ItemState, item_key
 from capabilities.webhooks.domain.kinds import Owner, TeamConversation
 from capabilities.webhooks.schemas import sender_kinds_content_kind
 from capabilities.webhooks.service import WebhookAdminService
 from capabilities.webhooks.settings import get_webhooks_settings
 from capabilities.webhooks.store import RecordInboxStore, RecordWebhookStore, inbox_record, inbox_table, instances_table
+from contracts.operations import OperationResult
+from contracts.records import ExpectedValue, RecordChange, RecordTable
 from contracts.security import ActorKind, ActorReference
 from contracts.workplace import WorkplaceSystem
 from infrastructure.content.in_memory import InMemoryContentCatalogue
@@ -89,6 +92,55 @@ def stored_item(
     if last_error is not None:
         record["last_error"] = last_error
     return record
+
+
+def named(*revisions: int) -> RevisionMatch:
+    """The match of an If-Match naming ``revisions``."""
+    return RevisionMatch(revisions=frozenset(revisions))
+
+
+ANY_REVISION = RevisionMatch(any_revision=True)
+
+
+class Interleaved(InMemoryRecordStore):
+    """Runs ``before`` ahead of each of the first ``times`` guarded updates; a callable gets the attempt's index.
+
+    With ``answer_lost`` it reports those updates' guards unmet even when they were written, as an SDK
+    retry that found its own write does.
+    """
+
+    def __init__(
+        self,
+        before: Sequence[RecordChange] | Callable[[int], Sequence[RecordChange]] = (),
+        *,
+        answer_lost: bool = False,
+        times: int = 1,
+    ) -> None:
+        super().__init__()
+        self._before = before
+        self._answer_lost = answer_lost
+        self._left = times
+        self.guarded_updates = 0
+
+    def update(
+        self,
+        table: RecordTable,
+        key: dict[str, Any],
+        changes: Sequence[RecordChange],
+        *,
+        expected: Mapping[str, ExpectedValue] | None = None,
+    ) -> OperationResult:
+        if expected is None:
+            return super().update(table, key, changes, expected=expected)
+        self.guarded_updates += 1
+        if self._left == 0:
+            return super().update(table, key, changes, expected=expected)
+        self._left -= 1
+        before = self._before(self.guarded_updates - 1) if callable(self._before) else self._before
+        if before:
+            super().update(table, key, before)
+        written = super().update(table, key, changes, expected=expected)
+        return OperationResult.success(data=None, message="Guard not satisfied") if self._answer_lost else written
 
 
 class Systems:

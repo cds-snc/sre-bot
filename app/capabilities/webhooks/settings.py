@@ -120,6 +120,12 @@ class WebhooksSettings(ConfigurationSlice):
     admin_text_max_chars: int = Field(
         default=100, ge=1, description="Longest instance name and owner team identifier an update may write."
     )
+    admin_write_attempts: int = Field(
+        default=2,
+        ge=1,
+        le=5,
+        description="Reads and plans an admin write that names no revision makes before answering a write conflict.",
+    )
     # TODO(TASK-37.6.2): the upgrade_* keys are deleted with the instance upgrade job.
     upgrade_mode: UpgradeMode = Field(
         default=UpgradeMode.OFF, description="Webhook instance upgrade job mode: off (not registered), dry_run or apply."
