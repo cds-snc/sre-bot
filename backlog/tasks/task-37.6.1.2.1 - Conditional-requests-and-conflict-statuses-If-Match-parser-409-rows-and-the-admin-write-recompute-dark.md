@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-09T17:17:00Z'
-updated_date: '2026-12-09T17:33:00Z'
+updated_date: '2026-12-09T17:40:00Z'
 labels:
   - migration
   - webhooks
@@ -93,6 +93,8 @@ Verification:
 - uv run pytest tests --ignore=tests/smoke -> 9746 passed, 11 warnings in 338.38s
 
 Shared with Lane A's open #1951: contracts/operations/codes.py, a different line (its INCIDENT_ROLE_REQUIRED; this WRITE_CONFLICT at the end).
+
+Review follow-up (#1959, two review threads): RevisionMatch.from_tags discards a canonical decimal longer than 19 digits before conversion, so an oversized If-Match tag is a non-matching revision (412) instead of a conversion error (500); IfMatch reads a tag only from etagc (visible ASCII other than a double quote, and obs-text), so a control, space, DEL or non-Latin-1 character makes the header malformed and the condition false. Both as decisions/errors-and-http.md Conditional requests already states; tests added in the two parser test files.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

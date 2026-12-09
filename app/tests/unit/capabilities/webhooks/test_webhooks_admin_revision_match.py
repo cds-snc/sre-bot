@@ -34,6 +34,21 @@ def test_a_tag_the_api_never_issued_names_no_revision(tag: str) -> None:
     assert match.names_revision
 
 
+def test_an_oversized_decimal_tag_names_no_revision_instead_of_raising() -> None:
+    """A canonical decimal longer than any issued revision is untrusted input: discarded, never converted."""
+    oversized = "9" * 5000
+
+    match = RevisionMatch.from_tags(frozenset({oversized, "7"}))
+
+    assert match == RevisionMatch(revisions=frozenset({7}))
+
+
+def test_the_longest_issued_revision_still_names_itself() -> None:
+    largest = 2**63 - 1
+
+    assert RevisionMatch.from_tags(frozenset({revision_tag(largest)})).matches(largest)
+
+
 def test_any_matches_every_revision_and_names_none() -> None:
     match = RevisionMatch.from_tags(frozenset(), any_revision=True)
 

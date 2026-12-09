@@ -151,7 +151,9 @@ def patch_problem(record: InstanceRecord, patch: InstancePatch, rules: PatchRule
     return None
 
 
-_CANONICAL_DECIMAL = re.compile(r"0|[1-9][0-9]*")
+# A revision the API issues fits a signed 64-bit integer, so at most 19 digits; a longer tag is never
+# issued and is discarded before conversion.
+_CANONICAL_DECIMAL = re.compile(r"0|[1-9][0-9]{0,18}")
 
 
 @dataclass(frozen=True)

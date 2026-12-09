@@ -2,7 +2,7 @@
 
 If-Match compares strongly, so a weak tag never matches and is dropped. ``*`` matches any current
 representation. A list matches through any of its tags; a comma inside quotes belongs to its tag
-(RFC 9110 8.8.3). A header that cannot be read keeps the strong tags read before the first element
+(RFC 9110 8.8.3). A header that cannot be read, a character outside etagc included, keeps the strong tags read before the first element
 that could not be, possibly none: it is a condition that is false (412), never a request without
 one. An entity tag's value is opaque: only the resource that issued it reads meaning into it
 (decisions/errors-and-http.md, Conditional requests).
@@ -12,8 +12,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Self
 
-# One list element: an optional weak prefix and a quoted opaque tag, then a separator or the end.
-_ELEMENT = re.compile(r'[ \t]*(W/)?"([^"]*)"[ \t]*(?:,|$)')
+# One list element: an optional weak prefix and a quoted tag of etagc (RFC 9110 8.8.3: "!", "#" to "~"
+# and obs-text, 0x80 to 0xFF as a Latin-1 decoded header carries it), then a separator or the end.
+_ELEMENT = re.compile(r'[ \t]*(W/)?"([\x21\x23-\x7e\x80-\xff]*)"[ \t]*(?:,|$)')
 _EMPTY_ELEMENT = re.compile(r"[ \t]*,")
 # etagc (RFC 9110 8.8.3) in ASCII: "!" and "#" to "~"; obs-text is never written.
 _ETAGC = re.compile(r"[\x21\x23-\x7e]*")

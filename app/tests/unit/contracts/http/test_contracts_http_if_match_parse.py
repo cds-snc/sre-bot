@@ -59,6 +59,19 @@ def test_a_malformed_header_matches_nothing(header: str) -> None:
     assert not condition.matches("7")
 
 
+@pytest.mark.parametrize("header", ['"\x01"', '"a b"', '"\t7"', '"7\x7f"', '"caf\u00e9\u2603"'])
+def test_a_tag_outside_the_etagc_characters_matches_nothing(header: str) -> None:
+    """RFC 9110 etagc is "!", "#" to "~" and obs-text: a control, space, DEL or non-Latin-1 character is malformed."""
+    condition = IfMatch.parse(header)
+
+    assert condition == IfMatch(tags=frozenset())
+
+
+def test_obs_text_is_read_as_part_of_a_tag() -> None:
+    """obs-text (0x80 to 0xFF, as a Latin-1 decoded header carries it) is allowed in an entity tag."""
+    assert IfMatch.parse('"caf\u00e9"') == IfMatch(tags=frozenset({"caf\u00e9"}))
+
+
 def test_a_malformed_element_keeps_no_tag_after_it_but_the_ones_before() -> None:
     """Parsing stops at the first element it cannot read; the strong tags read before it still match."""
     assert IfMatch.parse('"3", bare, "7"') == IfMatch(tags=frozenset({"3"}))
