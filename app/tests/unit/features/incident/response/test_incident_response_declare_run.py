@@ -18,13 +18,16 @@ its reference empty and the declare continues; a rerun with the same key is the
 retry: it fills only what is missing and posts nothing twice; one run per incident
 at a time; the declarer, on-call people and the configured groups are invited once
 each, a group only when its id is configured; a failing on-call source invites
-nobody and says so; the initial status comes from the policy.
+nobody and says so; the initial status comes from the policy. The run logs each
+step's duration in seconds (decisions/observability.md), and how long after its start
+the announcement was posted, so a slow step shows in production logs.
 """
 
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 
 import pytest
+from structlog.testing import capture_logs
 
 from capabilities.oncall.adapters.in_memory import InMemoryOnCallLookup
 from capabilities.oncall.api import OPSGENIE, Account, OnCallPerson, ScheduleReference
@@ -519,3 +522,55 @@ async def test_the_conversation_is_named_for_the_declares_opening_day_in_product
 
     found = await world.conversations.find_own(ConversationName("Payments down", date(2026, 1, 2), production=True))
     assert found.data == _channel(declared)
+
+
+_STEPS = ("record", "conversation", "on_call", "report", "video_call", "messages", "invites", "list_row")
+
+
+class NoRecord(InMemoryIncidentStore):
+    """Refuses every record write, as a store that is unavailable."""
+
+    async def create(self, incident: Incident) -> OperationResult[Incident]:
+        return OperationResult.transient_error("store unavailable")
+
+
+def _event(events: list[dict[str, object]], name: str) -> dict[str, object]:
+    [event] = [event for event in events if event["event"] == name]
+    return event
+
+
+async def test_the_declared_event_carries_each_steps_duration_in_seconds_and_when_it_was_announced() -> None:
+    world = _world()
+
+    with capture_logs() as events:
+        await _declare(world)
+
+    declared = _event(events, "incident_declared")
+    for step in _STEPS:
+        duration = declared[f"{step}_duration_s"]
+        assert isinstance(duration, float) and duration >= 0, step
+    announced = declared["announced_after_s"]
+    assert isinstance(announced, float)
+    assert announced >= declared["record_duration_s"]  # type: ignore[operator]
+
+
+async def test_without_an_announcement_channel_the_event_has_no_announcement_time() -> None:
+    world = _world()
+
+    with capture_logs() as events:
+        await _declare(world, policy=replace(POLICY, announcement_channel_id=""))
+
+    declared = _event(events, "incident_declared")
+    assert "announced_after_s" not in declared
+    assert isinstance(declared["messages_duration_s"], float)
+
+
+async def test_a_refused_record_write_logs_how_long_the_write_took() -> None:
+    world = replace(_world(), incidents=NoRecord())
+
+    with capture_logs() as events:
+        result = await declare(_request(), world.ports(), POLICY, Texts())
+
+    assert result.status is OperationStatus.TRANSIENT_ERROR
+    failed = _event(events, "incident_declare_record_failed")
+    assert isinstance(failed["record_duration_s"], float) and failed["record_duration_s"] >= 0

@@ -3,10 +3,10 @@ id: TASK-145.10.4
 title: >-
   M3 Cut over the schedule flow to incident.postmortem and delete the legacy
   retro scheduling
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-20T22:04:00Z'
-updated_date: '2026-12-07T16:36:00Z'
+updated_date: '2026-12-09T14:50:00Z'
 labels:
   - incident
   - features
@@ -26,8 +26,8 @@ Stack M layer M3, the production-changing cutover. plugin.py, entrypoints/slack.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 TASK-145.10.4.1 (M3a, dark) is merged
-- [ ] #2 TASK-145.10.4.2 (M3b, the cutover) is merged
+- [x] #1 TASK-145.10.4.1 (M3a, dark) is merged
+- [x] #2 TASK-145.10.4.2 (M3b, the cutover) is merged
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -142,6 +142,12 @@ F1 (finding, was OQ3) archive_channel_action and its archive_channel registratio
 F2 (finding) declare's next-steps text (response locales :153) names `/sre incident schedule retro` and `draft` whether or not their plugins are enabled. It is text, not a control, so AC #8's rule does not reach it; it stays as is and is left to the task that next rewrites that text.
 <!-- SECTION:PLAN:END -->
 
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Closed 2026-12-09 at the session start rule: M3a TASK-145.10.4.1 merged in #1936 (a1052946, 2026-12-07) and M3b TASK-145.10.4.2 merged in #1938 (0522bbf4, 2026-12-09 14:28 UTC; production /version 0522bbf4). Both carried their Done.
+<!-- SECTION:NOTES:END -->
+
 ## Comments
 
 <!-- COMMENTS:BEGIN -->
@@ -185,3 +191,9 @@ created: 2026-12-07T16:36:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+M3 coordinator: both layers merged and deployed (#1936, #1938).
+<!-- SECTION:FINAL_SUMMARY:END -->
