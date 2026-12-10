@@ -98,7 +98,8 @@ refuse every subscription.
   delivered and reported under `sns_sender_account_mode = "report_only"` and answers 403 under
   `"enforce"`. The Notify leaked-key handler revokes only for a listed account, in either mode. The
   legacy route and the pipeline's SNS entry point apply the same floor; on the pipeline an instance
-  whose `topic_arns` is set accepts its own topics only, whatever their account.
+  whose `topic_arns` is set accepts its own topics only, whatever their account, and while it is empty
+  a kind's handler runs only for a listed account (`webhook_handler_skipped`, reason `sender_unlisted`).
 - **Signals.** Each unlisted message logs `webhook_sns_sender_unlisted` (WARNING, logger
   `security_audit`: `verdict`, `message_class`, `account`, `instance_ref`, `mode`) from either entry
   point; on the legacy route the ops channel also hears of each (instance, account) pair once while the process remembers it (`sns_unlisted_sender_memory`

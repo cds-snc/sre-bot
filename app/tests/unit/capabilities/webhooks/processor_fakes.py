@@ -29,6 +29,7 @@ from contracts.workplace import WorkplaceSystem
 from infrastructure.content.in_memory import InMemoryContentCatalogue
 from infrastructure.records.in_memory import InMemoryRecordStore
 from tests.unit.capabilities.webhooks.conftest import build_kind, kind_document, payload
+from tests.unit.capabilities.webhooks.sns_signing import TOPIC
 
 START = datetime(2026, 11, 27, 12, 0, tzinfo=UTC)
 C1 = Destination(WorkplaceSystem.SLACK, "T1", "C1", triage=True)
@@ -134,6 +135,7 @@ def instance(**changes: Any) -> WebhookInstance:
         "protocol": "aws_sns",
         "sender_kinds": ("budget-alert",),
         "destinations": (C1, C2),
+        "topic_arns": (TOPIC,),  # the signed test topic; account-list tests pass ()
     }
     values.update(changes)
     return WebhookInstance(**values)

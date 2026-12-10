@@ -3,8 +3,8 @@
 Messages are signed with a test key whose self-signed certificate the static certificate port
 serves, so verification runs the real RSA check. Each refusal asserts the rejection reason the
 route maps to its status (403 for unauthentic, 400 for undecodable, 503 for unavailable).
-Confirmations name their topic on the instance's allowlist, so the sender-account floor (its own
-test file) passes them and these tests see the decode alone.
+Every message names the topic on the instance's allowlist, so the sender-account floor (its own test
+file) never applies and these tests see the decode alone, whatever the mode.
 """
 
 from datetime import timedelta
@@ -30,7 +30,7 @@ from tests.unit.capabilities.webhooks.sns_signing import (
 pytestmark = pytest.mark.unit
 
 
-def _instance(topic_arns: tuple[str, ...] = ()) -> WebhookInstance:
+def _instance(topic_arns: tuple[str, ...] = (TOPIC,)) -> WebhookInstance:
     return WebhookInstance(
         instance_ref="ref-1",
         name="budgets",
@@ -112,7 +112,7 @@ async def test_an_unauthentic_message_is_refused_and_never_fetches_off_host(body
 async def test_a_topic_outside_the_allowlist_is_refused() -> None:
     body = signed_message(topic="arn:aws:sns:ca-central-1:999999999999:other")
 
-    decoded = await _protocol().decode(encoded(body), {}, _instance(topic_arns=(TOPIC,)))
+    decoded = await _protocol().decode(encoded(body), {}, _instance())
 
     assert decoded == Rejection(RejectReason.UNAUTHENTIC)
 
@@ -146,7 +146,7 @@ async def test_a_certificate_that_could_not_be_fetched_is_unavailable_so_sns_ret
 
 
 async def test_a_subscription_confirmation_carries_its_sns_subscribe_url() -> None:
-    decoded = await _protocol().decode(encoded(signed_message("SubscriptionConfirmation")), {}, _instance(topic_arns=(TOPIC,)))
+    decoded = await _protocol().decode(encoded(signed_message("SubscriptionConfirmation")), {}, _instance())
 
     assert isinstance(decoded, ProtocolDelivery)
     assert (decoded.kind, decoded.subscribe_url) == (ItemKind.SUBSCRIPTION_CONFIRMATION, SUBSCRIBE_URL)
@@ -156,10 +156,10 @@ async def test_a_subscription_confirmation_carries_its_sns_subscribe_url() -> No
 async def test_a_signed_subscribe_url_off_an_sns_host_is_refused() -> None:
     body = signed_message("SubscriptionConfirmation", SubscribeURL="https://evil.example.com/confirm")
 
-    assert await _protocol().decode(encoded(body), {}, _instance(topic_arns=(TOPIC,))) == Rejection(RejectReason.UNDECODABLE)
+    assert await _protocol().decode(encoded(body), {}, _instance()) == Rejection(RejectReason.UNDECODABLE)
 
 
 async def test_an_unsubscribe_confirmation_decodes_to_its_kind() -> None:
-    decoded = await _protocol().decode(encoded(signed_message("UnsubscribeConfirmation")), {}, _instance(topic_arns=(TOPIC,)))
+    decoded = await _protocol().decode(encoded(signed_message("UnsubscribeConfirmation")), {}, _instance())
 
     assert isinstance(decoded, ProtocolDelivery) and decoded.kind is ItemKind.UNSUBSCRIBE_CONFIRMATION

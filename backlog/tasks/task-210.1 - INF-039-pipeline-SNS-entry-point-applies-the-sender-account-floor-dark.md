@@ -4,7 +4,7 @@ title: INF-039 pipeline SNS entry point applies the sender-account floor (dark)
 status: Done
 assignee: []
 created_date: '2026-12-10T19:05:00Z'
-updated_date: '2026-12-10T19:30:00Z'
+updated_date: '2026-12-10T20:01:00Z'
 labels:
   - webhooks
   - security
@@ -61,6 +61,10 @@ Decisions (approved 2026-12-10): D1 the pipeline posts no ops-channel message, i
 Targeted folders green in suite order: unit/capabilities/webhooks 855, integration/legacy_surface 329, modules/webhooks 169, features/notify_key_leak 102. Five make checks green.
 
 Full gates (sequential, under flock): mypy 28 errors in 8 untouched files (baseline); pytest tests --ignore=tests/smoke: 10074 passed. ruff clean.
+
+Review on #1976 (Copilot, 2 threads), fixed on the branch: (1) report_only delivered an unlisted notification to the pipeline's handlers, so the shipped notify_key_leak.revoke could act on it, against security.md (a content-acting handler requires a listed account in either mode). The processor now runs a kind's handler on an aws_sns instance with no topic_arns only when the envelope's TopicArn account is listed; otherwise it logs webhook_handler_skipped (handler, reason sender_unlisted, instance_ref; no topic) and the item finishes without the body posted. Tests: test_webhooks_processor_sns_handler_sender.py and test_an_unlisted_sender_revokes_nothing_in_report_only. The processor fakes and the shipped-kind test give their aws_sns instance the signed test topic as topic_arns, as every pipeline instance will have (TASK-37.4.3). (2) The protocol tests' _instance() defaults to the signed topic as allowlist, so they no longer depend on the default mode (they passed before: the default is report_only).
+
+Gates after the review fixes (sequential, under flock): ruff clean; five make checks green; mypy 28 errors in 8 untouched files (baseline); pytest 10080 passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

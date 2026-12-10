@@ -89,6 +89,7 @@ from capabilities.webhooks.domain.inbox import (
 )
 from capabilities.webhooks.domain.interpret import Delivery, Matched, RenderFailed, Suppressed, Unmatched, interpret
 from capabilities.webhooks.domain.kinds import (
+    AWS_SNS_PROTOCOL,
     PASSTHROUGH_PROTOCOL,
     UNSIGNED_PROTOCOLS,
     Destination,
@@ -362,6 +363,7 @@ class WebhookProcessor:
         self._posters = posters
         self._confirmer = confirmer
         self._settings = settings
+        self._senders = settings.sns_sender_policy()
         self._clock = clock
         self._new_token = new_token
         self._jitter = jitter
@@ -589,7 +591,8 @@ class WebhookProcessor:
     async def _features(self, run: _Run, instance: WebhookInstance, kinds: Sequence[SenderKind]) -> None:
         """Hand the event to the consumers of its type and to the kind's handler, each once.
 
-        A sensitive kind's event reaches its handler only.
+        A sensitive kind's event reaches its handler only, and a handler runs only for a sender
+        the instance vouches for (``_handler_sender_vouched``).
         """
         languages = self._languages.reply_languages(None)
         interpretation = interpret(
@@ -606,7 +609,15 @@ class WebhookProcessor:
             ]
         handler = self._extensions.handler(kind.handler) if kind.handler else None
         if handler is not None and kind.handler is not None:
-            calls.append((handler_target(kind.handler), partial(handler.handle, event)))
+            if self._handler_sender_vouched(run.item.envelope, instance):
+                calls.append((handler_target(kind.handler), partial(handler.handle, event)))
+            else:
+                logger.warning(
+                    "webhook_handler_skipped",
+                    instance_ref=instance.instance_ref,
+                    handler=kind.handler,
+                    reason="sender_unlisted",
+                )
         for target, call in calls:
             if target in run.item.done_targets:
                 continue
@@ -623,6 +634,18 @@ class WebhookProcessor:
                 continue
             if run.lost or not await self._record(run, target, result):
                 return
+
+    def _handler_sender_vouched(self, envelope: object, instance: WebhookInstance) -> bool:
+        """False for an SNS event from an unlisted account while the instance has no topic_arns.
+
+        A handler acts on a message's content, so it requires a listed account in either mode
+        (decisions/security.md Webhooks); report_only delivers such a notification, so the topic is
+        checked again here. A set topic_arns already vouched for the topic when it was decoded.
+        """
+        if instance.protocol != AWS_SNS_PROTOCOL or instance.topic_arns:
+            return True
+        topic_arn = envelope.get("TopicArn") if isinstance(envelope, Mapping) else None
+        return self._senders.subscription(topic_arn) is SenderVerdict.LISTED
 
     async def _settle(self, run: _Run) -> None:
         if run.lost:
