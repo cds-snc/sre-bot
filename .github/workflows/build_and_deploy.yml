@@ -27,21 +27,22 @@ env:
   GITHUB_SHA: ${{ github.sha }}
   REGISTRY: 283582579564.dkr.ecr.ca-central-1.amazonaws.com
 
-permissions:
-  id-token: write
-  contents: write
+permissions: {}
 
 jobs:
   build:
     if: github.event_name == 'push' || (inputs.image_tag == '' && !inputs.rehearse_rollback)
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
     outputs:
       image_tag: ${{ steps.tag.outputs.image_tag }}
       image_digest: ${{ steps.digest.outputs.image_digest }}
       built: ${{ steps.existing.outputs.exists == 'false' }}
     steps:
       - name: Audit DNS requests
-        uses: cds-snc/dns-proxy-action@7b6ba63b4f045de61c98a3c1b99fdd08f32b0784 # main
+        uses: cds-snc/dns-proxy-action@db1dcfd7d049041985df926671cae9d356738008 # v1.2.2
         env:
           DNS_PROXY_FORWARDTOSENTINEL: "true"
           DNS_PROXY_LOGANALYTICSWORKSPACEID: ${{ secrets.LOG_ANALYTICS_WORKSPACE_ID }}
@@ -49,6 +50,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3.7.0
+        with:
+          persist-credentials: false
 
       # Manual runs and re-runs choose what production runs; a re-run of a job repeats this step
       - name: Require a repository admin for manual runs and re-runs
@@ -60,7 +63,7 @@ jobs:
         run: .github/workflows/scripts/require-admin.sh "$REPOSITORY" "$ACTOR"
 
       - name: Configure aws credentials using OIDC
-        uses: aws-actions/configure-aws-credentials@ffc08eae7350b1061d7de219e2135c75561fb680 # master
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: arn:aws:iam::283582579564:role/sre-bot-apply
           role-session-name: SREBotGitHubActions
@@ -134,13 +137,16 @@ jobs:
     needs: build
     if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
     # Deploys and rollbacks run one at a time in arrival order; none is dropped
     concurrency:
       group: ecs-deploy
       queue: max
     steps:
       - name: Audit DNS requests
-        uses: cds-snc/dns-proxy-action@7b6ba63b4f045de61c98a3c1b99fdd08f32b0784 # main
+        uses: cds-snc/dns-proxy-action@db1dcfd7d049041985df926671cae9d356738008 # v1.2.2
         env:
           DNS_PROXY_FORWARDTOSENTINEL: "true"
           DNS_PROXY_LOGANALYTICSWORKSPACEID: ${{ secrets.LOG_ANALYTICS_WORKSPACE_ID }}
@@ -148,6 +154,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3.7.0
+        with:
+          persist-credentials: false
 
       # Manual runs and re-runs choose what production runs; a re-run of a job repeats this step
       - name: Require a repository admin for manual runs and re-runs
@@ -159,7 +167,7 @@ jobs:
         run: .github/workflows/scripts/require-admin.sh "$REPOSITORY" "$ACTOR"
 
       - name: Configure aws credentials using OIDC
-        uses: aws-actions/configure-aws-credentials@ffc08eae7350b1061d7de219e2135c75561fb680 # master
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: arn:aws:iam::283582579564:role/sre-bot-apply
           role-session-name: SREBotGitHubActions
@@ -280,7 +288,7 @@ jobs:
 
       - name: Report deployment to Sentinel
         if: success()
-        uses: cds-snc/sentinel-forward-data-action@765ac36a34b70d87ae77f228c48025a4331b6275 # main
+        uses: cds-snc/sentinel-forward-data-action@765ac36a34b70d87ae77f228c48025a4331b6275 # main  # zizmor: ignore[ref-version-mismatch] no release tags to name
         with:
           input_data: '{"product": "sre-bot", "version": "${{ steps.image.outputs.git_sha }}", "repository": "${{ github.repository }}", "environment": "production"}'
           log_type: CDS_Product_Deployment_Data
@@ -292,9 +300,13 @@ jobs:
     needs: build
     if: needs.build.outputs.built == 'true'
     runs-on: ubuntu-latest
+    # contents: write submits the SBOM to the dependency graph
+    permissions:
+      id-token: write
+      contents: write
     steps:
       - name: Audit DNS requests
-        uses: cds-snc/dns-proxy-action@7b6ba63b4f045de61c98a3c1b99fdd08f32b0784 # main
+        uses: cds-snc/dns-proxy-action@db1dcfd7d049041985df926671cae9d356738008 # v1.2.2
         env:
           DNS_PROXY_FORWARDTOSENTINEL: "true"
           DNS_PROXY_LOGANALYTICSWORKSPACEID: ${{ secrets.LOG_ANALYTICS_WORKSPACE_ID }}
@@ -302,9 +314,11 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3.7.0
+        with:
+          persist-credentials: false
 
       - name: Configure aws credentials using OIDC
-        uses: aws-actions/configure-aws-credentials@ffc08eae7350b1061d7de219e2135c75561fb680 # master
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: arn:aws:iam::283582579564:role/sre-bot-apply
           role-session-name: SREBotGitHubActions
