@@ -79,7 +79,7 @@ def test_an_unlisted_confirmation_is_refused_and_never_fetched(
     assert result.refused
     assert result.sns_subscription is None
     fetch.assert_not_called()
-    [message] = [call.args[0] for call in ops.call_args_list]
+    [message] = [sent.args[0] for sent in ops.call_args_list]
     assert UNLISTED in message
     assert "ref-1" in message
     assert "Token" not in message
@@ -101,7 +101,7 @@ def test_a_listed_confirmation_is_fetched_without_redirects_within_the_timeout(f
     assert (result.status, result.action, result.refused) == ("success", "log", False)
     assert result.sns_subscription == "confirmed"
     fetch.assert_called_once_with(SNS_URL, timeout=2.5, allow_redirects=False)
-    [message] = [call.args[0] for call in ops.call_args_list]
+    [message] = [sent.args[0] for sent in ops.call_args_list]
     assert "ref-1" in message
     assert "Token" not in message
 
@@ -150,7 +150,7 @@ def test_a_listed_unsubscribe_is_recorded(fetch: MagicMock, ops: MagicMock) -> N
 
     assert (result.status, result.sns_subscription) == ("success", "unsubscribed")
     fetch.assert_not_called()
-    [message] = [call.args[0] for call in ops.call_args_list]
+    [message] = [sent.args[0] for sent in ops.call_args_list]
     assert "ref-1" in message
 
 
@@ -169,7 +169,7 @@ def test_an_unlisted_notification_is_delivered_and_reported_once_in_report_only(
 
     assert (first.action, second.action) == ("post", "post")
     assert not first.refused
-    [message] = [call.args[0] for call in ops.call_args_list]
+    [message] = [sent.args[0] for sent in ops.call_args_list]
     assert UNLISTED in message
 
 

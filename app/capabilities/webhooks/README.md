@@ -96,7 +96,8 @@ refuse every subscription.
   `"enforce"`. The Notify leaked-key handler revokes only for a listed account, in either mode.
 - **Signals.** Each unlisted message logs `webhook_sns_sender_unlisted` (WARNING, logger
   `security_audit`: `verdict`, `message_class`, `account`, `instance_ref`, `mode`); the ops channel hears
-  of each (instance, account) pair once per process. A confirmed or ended subscription is an audit
+  of each (instance, account) pair once while the process remembers it (`sns_unlisted_sender_memory`
+  pairs, least recently seen forgotten first, then reported again). A confirmed or ended subscription is an audit
   record (`webhooks.subscription.confirm` or `.delete`, surface `webhook`) in the audit table.
 - **Listing an account.** An owner asks in the SRE channel, naming the account and the topic. Check the
   account belongs to the organisation (AWS Organizations, or the account's owner team), then open a pull

@@ -124,7 +124,7 @@ class WebhooksSettings(ConfigurationSlice):
         default=1000,
         ge=1,
         le=100000,
-        description="Instance and account pairs from unlisted senders remembered per process, so each is reported to operators once.",
+        description="Unlisted (instance, account) pairs remembered per process; each is reported to operators once while remembered, and again after it is forgotten past this bound.",
     )
     max_instances: int = Field(
         default=500, ge=1, description="Most instances the admin listing reads; past it the listing fails whole."

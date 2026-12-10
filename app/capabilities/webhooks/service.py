@@ -1028,8 +1028,10 @@ _security_audit = structlog.get_logger("security_audit")
 class SnsSenderCheck:
     """What the sender-account floor says of one verified SNS message.
 
-    ``first_report`` is true the first time this process sees the unlisted (instance, account) pair,
-    so operators are told once, not on every message.
+    ``first_report`` is true when the unlisted (instance, account) pair is not among the pairs this
+    process remembers, so operators are told once per remembered pair, not on every message. The memory
+    holds ``[webhooks] sns_unlisted_sender_memory`` pairs; past it the least recently seen pair is
+    forgotten and reported again when it next sends, which bounds memory and only repeats a report.
     """
 
     verdict: SenderVerdict
