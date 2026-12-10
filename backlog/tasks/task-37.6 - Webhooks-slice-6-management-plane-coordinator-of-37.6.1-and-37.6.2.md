@@ -4,6 +4,7 @@ title: 'Webhooks slice 6: management plane (coordinator of 37.6.1 and 37.6.2)'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:48:00Z'
+updated_date: '2026-12-10T15:00:00Z'
 labels:
   - migration
   - webhooks
@@ -42,3 +43,9 @@ Dependencies: the coordinator carries its first child's dependencies (TASK-145.5
 - [ ] #1 TASK-37.6.1 and TASK-37.6.2 are Done
 - [ ] #2 Webhook instances are written only through the WebhookAdmin service; no other writer remains (grep)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-10 (human-approved): also coordinates TASK-37.6.3 (row 22.6h, per-team scope), which TASK-37.6.2 waits.
+<!-- SECTION:NOTES:END -->
