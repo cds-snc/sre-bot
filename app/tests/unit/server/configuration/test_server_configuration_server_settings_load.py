@@ -36,6 +36,7 @@ def test_base_defaults_under_the_ci_files() -> None:
     assert settings.public_base_url == "http://127.0.0.1:8000"
     assert settings.sre_test_channel_id == ""
     assert settings.max_body_bytes == 524_288
+    assert settings.max_validation_errors == 20
 
 
 def test_production_file_values() -> None:
@@ -94,6 +95,7 @@ def test_fields_have_no_alias() -> None:
         "sre_test_channel_id",
         "max_body_bytes",
         "request_id_max_chars",
+        "max_validation_errors",
     }
 
 
@@ -102,6 +104,12 @@ def test_request_id_max_chars_outside_its_bounds_is_refused(value: int) -> None:
     """The inbound request id cap is bounded to 16 to 255 characters."""
     with pytest.raises(Exception, match="request_id_max_chars"):
         ServerSettings(request_id_max_chars=value)
+
+
+def test_a_validation_error_cap_below_one_is_refused() -> None:
+    """A 422 that may list no failure is a configuration defect, reported by key."""
+    with pytest.raises(Exception, match="max_validation_errors"):
+        ServerSettings(max_validation_errors=0)
 
 
 def test_build_host_info_maps_identity_and_server() -> None:

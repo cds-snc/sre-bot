@@ -40,7 +40,7 @@ def _build_app() -> FastAPI:
 
     app = FastAPI(lifespan=build_lifespan(configuration))
     setup_rate_limiter(app)
-    install_problem_handler(app)
+    install_problem_handler(app, max_validation_errors=configuration.server.max_validation_errors)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=security_settings.cors_allowed_origins,
