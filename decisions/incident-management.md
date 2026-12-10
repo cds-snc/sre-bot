@@ -88,7 +88,7 @@ The **report document** has one job: real-time co-writing of the narrative (what
 
 ### The incident's primary message and central modal (direction)
 
-The bot's first post in an incident conversation becomes the incident's primary message, kept current by editing it, and its main control opens the central incident modal (today's `/sre incident show`), which gathers the incident's controls, status updates among them, and is meant to match a later Backstage view. Specific commands stay as direct ways in. An expansion after the rebuild (DRAFT-11).
+The bot's first post in an incident conversation becomes the incident's primary message, kept current by editing it, and its main control opens the central incident modal (today's `/sre incident show`), which gathers the incident's controls, status updates among them, and is meant to match a later Backstage view. Specific commands stay as direct ways in. An expansion after the rebuild (TASK-208).
 
 ### System selection and the optional external platform
 
