@@ -47,7 +47,15 @@ def test_provision_entities_success(mock_logger, mock_log_to_sentinel):
 
     bound_logger.info.assert_has_calls(info_calls)
     bound_logger.error.assert_not_called()
-    mock_log_to_sentinel.assert_called()
+    classic_event = {"name": "provision_entities", "integration": "aws", "entity": "Entity", "operation": "creation"}
+    assert mock_log_to_sentinel.call_args_list == [
+        call(
+            "provision_entities",
+            {"integration": "aws", "entity": "Entity", "operation": "creation", "status": "successful"},
+            classic_payload={"event": classic_event | {"status": "successful"}, "message": {"entity": user}},
+        )
+        for user in users_list
+    ]
 
 
 @patch("modules.provisioning.entities.log_to_sentinel")
@@ -174,3 +182,36 @@ def test_provision_entities_execute_false(mock_logger, mock_log_to_sentinel):
 
     bound_logger.info.assert_has_calls(info_calls)
     mock_log_to_sentinel.assert_called()
+
+
+@patch("modules.provisioning.entities.log_to_sentinel")
+@patch("modules.provisioning.entities.logger")
+def test_provision_entities_line_names_the_account_and_never_the_record(mock_logger, mock_log_to_sentinel):
+    """The line carries flat names plus the account and group addresses the alert rules show.
+
+    The classic event keeps the whole record, which existing alert rules on the classic table read.
+    """
+    mock_logger.bind.return_value = MagicMock()
+    member = {
+        "log_user_name": "user1@example.invalid",
+        "log_group_name": "group-1",
+        "GroupId": "g-1",
+        "MemberId": {"UserId": "u-1"},
+    }
+
+    entities.provision_entities(MagicMock(return_value=False), [member], integration_name="aws", entity_name="Group_Membership")
+
+    [sent] = mock_log_to_sentinel.call_args_list
+    assert sent.args == (
+        "provision_entities",
+        {
+            "integration": "aws",
+            "entity": "Group_Membership",
+            "operation": "Processing",
+            "status": "failed",
+            "user": "user1@example.invalid",
+            "group": "group-1",
+        },
+    )
+    assert sent.kwargs["classic_payload"]["message"] == {"entity": member}
+    assert sent.kwargs["classic_payload"]["event"]["name"] == "provision_entities"

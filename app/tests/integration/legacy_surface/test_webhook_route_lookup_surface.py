@@ -14,6 +14,7 @@ from structlog.testing import capture_logs
 from integrations.aws.settings import get_aws_settings
 from server.configuration import get_server_settings
 from tests.integration.legacy_surface.conftest import (
+    WEBHOOK_CHANNEL,
     WEBHOOK_ID,
     WEBHOOK_SENDER_IP,
     WebhookSurface,
@@ -280,6 +281,32 @@ def test_webhook_route_successful_post_is_recorded_in_sentinel(webhook_surface: 
     webhook_surface.post(TEXT_PAYLOAD)
 
     assert webhook_surface.sentinel_event_names() == ["webhook_sent"]
+
+
+@pytest.mark.parametrize(
+    ("upgraded", "line_message"),
+    [(True, {"instance_ref": "ref-of-pinned webhook", "channel": WEBHOOK_CHANNEL}), (False, {"channel": WEBHOOK_CHANNEL})],
+)
+def test_webhook_route_sentinel_line_carries_the_instance_ref_and_channel_only(
+    webhook_surface: WebhookSurface, upgraded: bool, line_message: dict[str, str]
+) -> None:
+    """The ``sentinel_legacy`` line names the instance and the channel, never the URL ``webhook_id`` or the payload.
+
+    The classic Data Collector event keeps its content (the stored record and the posted
+    payload), because existing alert rules on the classic table read it.
+    """
+    webhook_surface.records.seed(upgraded=upgraded)
+
+    with capture_logs() as logs:
+        webhook_surface.post(TEXT_PAYLOAD)
+
+    [line] = [entry for entry in logs if "sentinel_message" in entry]
+    assert (line["event"], line["sentinel_message"]) == ("webhook_sent", line_message)
+    assert WEBHOOK_ID not in repr(line)
+    [classic] = webhook_surface.sentinel_events
+    assert classic["event"] == "webhook_sent"
+    assert set(classic["message"]) == {"webhook", "payload"}
+    assert classic["message"]["payload"]["channel"] == WEBHOOK_CHANNEL
 
 
 def test_webhook_route_answers_429_on_the_301st_request_in_a_window(webhook_surface: WebhookSurface) -> None:

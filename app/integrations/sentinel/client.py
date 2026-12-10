@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import json
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, time
 from typing import Any
 
@@ -11,6 +12,9 @@ import structlog
 from integrations.sentinel.settings import get_sentinel_settings
 
 logger = structlog.get_logger()
+
+# The logger the platform's subscription filter selects for SREBot_LegacyEvents_CL (decisions/observability.md).
+SENTINEL_LEGACY_LOGGER = "sentinel_legacy"
 
 
 def _json_default(value: Any) -> Any:
@@ -112,10 +116,20 @@ def post_data(customer_id: str, shared_key: str, body: str, log_type: str) -> bo
     return False
 
 
-def log_to_sentinel(event: Any, message: Any) -> None:
+def log_to_sentinel(event: str, message: Mapping[str, str], *, classic_payload: Mapping[str, Any] | None = None) -> None:
+    """Write the legacy envelope as a ``sentinel_legacy`` line, then post to the Data Collector API.
+
+    ``message`` is the caller's allowlist: flat named ids, names and times, never a record, a
+    request body, a token or a callback URL (decisions/observability.md); the flat string type
+    keeps a nested record out. ``classic_payload``, when given, is what the classic table has
+    always received, which its alert rules read; otherwise the post is ``{event, message}``.
+    TODO(TASK-171.3): the post and ``classic_payload`` go; the line, which the platform's
+    subscription filter forwards to the legacy-events table, stays as the only path.
+    """
+    structlog.get_logger(SENTINEL_LEGACY_LOGGER).info(event, sentinel_message=dict(message))
     log = logger.bind(event=event)
     is_event_sent = False
-    payload = {"event": event, "message": message}
+    payload = dict(classic_payload) if classic_payload is not None else {"event": event, "message": message}
 
     try:
         is_event_sent = send_event(payload)
@@ -128,5 +142,5 @@ def log_to_sentinel(event: Any, message: Any) -> None:
         log.error(
             "sentinel_event_error",
             payload_size_bytes=_payload_size_bytes(payload),
-            payload_message_type=type(message).__name__,
+            payload_message_type=type(payload.get("message")).__name__,
         )

@@ -612,7 +612,7 @@ class WebhookProcessor:
             if self._handler_sender_vouched(run.item.envelope, instance):
                 calls.append((handler_target(kind.handler), partial(handler.handle, event)))
             else:
-                logger.warning(
+                _security_audit.warning(
                     "webhook_handler_skipped",
                     instance_ref=instance.instance_ref,
                     handler=kind.handler,

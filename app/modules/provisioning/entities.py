@@ -1,3 +1,5 @@
+from typing import Any
+
 from structlog import get_logger
 
 from integrations.sentinel import log_to_sentinel
@@ -65,10 +67,7 @@ def provision_entities(
                     entity_value=entity_string,
                 )
                 event["status"] = "successful"
-                log_to_sentinel(
-                    event,
-                    {"entity": entity},
-                )
+                _log_provision_event(event, entity)
                 provisioned_entities.append({"entity": entity, "response": response})
             else:
                 event["status"] = "failed"
@@ -76,19 +75,13 @@ def provision_entities(
                     "provision_entity_failed",
                     entity_value=entity_string,
                 )
-                log_to_sentinel(
-                    event,
-                    {"entity": entity},
-                )
+                _log_provision_event(event, entity)
         else:
             log.info(
                 "provision_entity_dry_run",
                 entity_value=entity_string,
             )
-            log_to_sentinel(
-                event,
-                {"entity": entity},
-            )
+            _log_provision_event(event, entity)
             provisioned_entities.append({"entity": entity, "response": None})
 
     log.info(
@@ -97,3 +90,16 @@ def provision_entities(
     )
 
     return provisioned_entities
+
+
+def _log_provision_event(event: dict[str, str], entity: dict[str, Any]) -> None:
+    """Send one ``provision_entities`` event: flat names on the line, the whole record to the classic table.
+
+    The line names the affected account and group by the addresses the alert rules show
+    (decisions/observability.md, the provisioning exception); the classic payload is unchanged.
+    """
+    line = {key: value for key, value in event.items() if key != "name"}
+    for field, source in (("user", "log_user_name"), ("group", "log_group_name")):
+        if isinstance(entity.get(source), str):
+            line[field] = entity[source]
+    log_to_sentinel("provision_entities", line, classic_payload={"event": dict(event), "message": {"entity": entity}})
