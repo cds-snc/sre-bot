@@ -5,7 +5,8 @@ infrastructure services, and the vendor-neutral value types it speaks:
 a table declares its key layout once (``RecordTable``) and reads describe
 what they want (``RecordQuery``), never how a backend expresses it.
 Writes to an existing item describe their changes (``RecordChange``) and
-an optional equality guard, never a backend update expression. A whole-table
+an optional equality guard, on a top-level attribute or on one nested in a map
+(``AttributePath``), never a backend update expression. A whole-table
 read (``read_all``) returns every item or an error past the caller's cap.
 Concrete implementations can vary by backing store.
 """
@@ -14,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol, Self, runtime_checkable
 
 from contracts.operations.result import OperationResult
 
@@ -163,6 +164,52 @@ def _check_attribute_name(attribute: str) -> None:
         raise ValueError(f"attribute {attribute!r} uses the reserved prefix {RESERVED_ATTRIBUTE_PREFIX!r}")
 
 
+class AttributePath(str):
+    """An update guard on an attribute nested in a map attribute, named from the top-level attribute down.
+
+    Its value is the segments joined by dots, so it is a key of an update's
+    ``expected`` mapping like a top-level attribute name; a plain string, dotted or
+    not, always names one top-level attribute. A path equals and hashes only as a
+    path with the same segments, never as the plain string with its text, so one
+    mapping holds a dotted top-level guard and the nested one as two guards. A
+    store compares the nested value (DynamoDB document path, PostgreSQL jsonb
+    path, Cosmos DB conditional patch).
+
+    Raises:
+        ValueError: fewer than two segments, an empty or dotted segment, or a first
+            segment under ``RESERVED_ATTRIBUTE_PREFIX``.
+    """
+
+    __slots__ = ()
+
+    def __new__(cls, *segments: str) -> Self:
+        if len(segments) < 2:
+            raise ValueError("an attribute path needs at least two segments")
+        if any(not segment or "." in segment for segment in segments):
+            raise ValueError(f"every attribute path segment is a non-empty name without a dot: {segments!r}")
+        _check_attribute_name(segments[0])
+        return super().__new__(cls, ".".join(segments))
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, AttributePath) and str.__eq__(self, other)
+
+    def __ne__(self, other: object) -> bool:
+        return not self == other
+
+    def __hash__(self) -> int:
+        return hash((AttributePath, str(self)))
+
+    @property
+    def segments(self) -> tuple[str, ...]:
+        """The attribute names from the top-level attribute down."""
+        return tuple(self.split("."))
+
+    @property
+    def top(self) -> str:
+        """The top-level attribute the path is in."""
+        return self.segments[0]
+
+
 # Error code of a whole-table read whose table holds more items than the caller's cap.
 READ_LIMIT_EXCEEDED = "RECORD_READ_LIMIT_EXCEEDED"
 
@@ -220,9 +267,10 @@ def validate_record_update(
         if isinstance(change, IncrementAttribute) and type(change.delta) is not int:
             raise ValueError(f"increment delta for {change.attribute!r} must be an integer")
     for attribute in expected or {}:
-        _check_attribute_name(attribute)
-        if attribute in key_attributes:
-            raise ValueError(f"guard on key attribute {attribute!r}")
+        top = attribute.top if isinstance(attribute, AttributePath) else attribute
+        _check_attribute_name(top)
+        if top in key_attributes:
+            raise ValueError(f"guard on key attribute {top!r}")
 
 
 @runtime_checkable
@@ -240,7 +288,10 @@ class RecordStore(Protocol):
 
     - every change in the call applies together, or none does;
     - ``expected`` is an equality guard on non-key attributes, checked in the
-      same atomic step; a ``None`` value means the attribute is absent;
+      same atomic step; a ``None`` value means the attribute is absent, and a
+      stored null counts as absent; a key that is an ``AttributePath`` guards the
+      attribute nested at that path (``None``: the map or the field is absent or
+      null, and a value that is not a map on the way holds no field);
     - an applied update returns ``success`` with the full updated item, a
       missing item returns ``NOT_FOUND``, and an unmet guard returns
       ``success`` with ``data=None`` and nothing written;

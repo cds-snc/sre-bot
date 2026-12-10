@@ -6,7 +6,8 @@ Both are async and run each blocking request through ``asyncio.to_thread``
 (decisions/outbound-clients.md), and return classified results. A meeting's
 event id is derived from the caller's idempotency key (``meeting_event_id``) and
 reused as the conference request id, so a replayed insert is Calendar's 409 and
-reads the booked event back; insert, get, delete and free/busy keep the
+reads the booked event back, or is a permanent NOT_FOUND when that event was
+deleted, so the booking moves on to its next key; insert, get, delete and free/busy keep the
 factory's SDK retries, and patch makes one attempt because a resent patch can
 repeat its notification emails. No call takes a delegation subject.
 """
@@ -226,7 +227,7 @@ class GoogleCalendarMeetingScheduler:
         return get_calendar_service(scopes=CALENDAR_SCOPES).events()
 
     async def create(self, request: MeetingRequest) -> OperationResult[MeetingBooking]:
-        """Book the meeting; a replay of the key returns the booked meeting marked replayed, a deleted one's key is a 409."""
+        """Book the meeting; a replay of the key returns the booked meeting marked replayed, a deleted one's key is a permanent NOT_FOUND."""
         event_id = meeting_event_id(request.idempotency_key)
         body = _event_body(request, event_id)
 
@@ -255,11 +256,13 @@ class GoogleCalendarMeetingScheduler:
         return _booking(_meeting("incident_meeting_create_failed", payload), replayed=False)
 
     async def _replayed(self, event_id: str) -> OperationResult[MeetingBooking]:
-        """The key booked an event before: return it marked replayed, or a permanent 409 when it was deleted since."""
+        """The key booked an event before: return it marked replayed, or a permanent NOT_FOUND when it was deleted since."""
         existing = await self.get(event_id)
         if existing.status is OperationStatus.NOT_FOUND:
             logger.warning("incident_meeting_create_failed", meeting_id=event_id, reason="key_of_a_deleted_meeting")
-            return OperationResult.permanent_error(f"meeting {event_id} was deleted; a new booking needs a new key", "409")
+            return OperationResult.permanent_error(
+                f"meeting {event_id} was deleted; a new booking needs a new key", ErrorCode.NOT_FOUND
+            )
         return _booking(existing, replayed=True)
 
     async def get(self, meeting_id: str) -> OperationResult[ScheduledMeeting]:

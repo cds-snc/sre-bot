@@ -306,7 +306,7 @@ def test_status_update_store_signatures_carry_only_domain_types_and_operation_re
 
 
 def test_incident_store_signatures_carry_only_domain_types_and_operation_results() -> None:
-    """No table, item or SDK shape crosses the store interface; its reads include the capped full read for batch jobs; its writes are create, attach_conversation, set_reference and the field writes."""
+    """No table, item or SDK shape crosses the store interface; its reads include the capped full read for batch jobs; its writes are create, attach_conversation, set_reference, the compare-and-set replace_reference and the field writes."""
     store = api.IncidentStore
 
     def params(method: object) -> dict[str, object]:
@@ -332,6 +332,13 @@ def test_incident_store_signatures_carry_only_domain_types_and_operation_results
     assert inspect.signature(store.create).return_annotation == OperationResult[api.Incident]
     assert inspect.signature(store.attach_conversation).return_annotation == OperationResult[api.Incident]
     assert inspect.signature(store.set_reference).return_annotation == OperationResult[api.Incident]
+    assert params(store.replace_reference) == {
+        "incident_id": str,
+        "kind": api.ReferenceKind,
+        "reference": ResourceReference | None,
+        "expected_vendor_id": str | None,
+    }
+    assert inspect.signature(store.replace_reference).return_annotation == OperationResult[api.Incident]
     assert params(store.update_fields) == {"incident_id": str, "changes": api.IncidentChanges, "by": str, "at": datetime}
     assert params(store.set_roles) == {"incident_id": str, "roles": Mapping[IncidentRole, str | None]}
     assert params(store.set_status) == {"incident_id": str, "status": IncidentStatus, "at": datetime}
@@ -345,6 +352,7 @@ def test_incident_store_signatures_carry_only_domain_types_and_operation_results
         "list_open",
         "read_all",
         "read_security_flag",
+        "replace_reference",
         "set_reference",
         "set_roles",
         "set_status",

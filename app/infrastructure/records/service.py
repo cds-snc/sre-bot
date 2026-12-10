@@ -23,6 +23,7 @@ from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
 from contracts.records import (
     READ_LIMIT_EXCEEDED,
+    AttributePath,
     ExpectedValue,
     IncrementAttribute,
     KeySchema,
@@ -114,6 +115,22 @@ def _sort_expression(condition: SortCondition) -> str:
             return "begins_with(#sk, :sk)"
 
 
+def _guard_name(names: dict[str, str], placeholder: str, attribute: str) -> str:
+    """Register the guarded attribute's name placeholders and return its operand.
+
+    A top-level attribute is one placeholder; an ``AttributePath`` is a document path
+    of one placeholder per segment (``#e0_0.#e0_1``), so no segment reaches the expression.
+    """
+    if not isinstance(attribute, AttributePath):
+        names[placeholder] = attribute
+        return placeholder
+    operands = []
+    for position, segment in enumerate(attribute.segments):
+        names[f"{placeholder}_{position}"] = segment
+        operands.append(f"{placeholder}_{position}")
+    return ".".join(operands)
+
+
 def _update_request(
     table: RecordTable,
     changes: Sequence[RecordChange],
@@ -143,10 +160,10 @@ def _update_request(
                 remove_clauses.append(name)
     conditions = ["attribute_exists(#pk)"]
     for index, (attribute, value) in enumerate((expected or {}).items()):
-        name = f"#e{index}"
-        names[name] = attribute
+        name = _guard_name(names, f"#e{index}", attribute)
         if value is None:
             values[":null"] = _serializer.serialize(None)
+            # The records contract counts a stored null as absent, on a top-level attribute and at a path.
             conditions.append(f"(attribute_not_exists({name}) OR {name} = :null)")
         else:
             values[f":e{index}"] = _serializer.serialize(value)

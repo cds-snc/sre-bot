@@ -17,7 +17,7 @@ invites succeeding). ``InMemoryVideoCall``: the ``GoogleMeetVideoCall`` rules
 (Google references under the tenant, a link only for Google references).
 ``InMemoryMeetingScheduler``: the ``GoogleCalendarMeetingScheduler`` rules (the id
 derived from the key, a replayed key returning the booked meeting and a deleted
-one's key a permanent 409, deleted or unknown meetings not found, a repeated
+one's key a permanent NOT_FOUND, deleted or unknown meetings not found, a repeated
 delete succeeding, patches applying only the fields set). ``InMemoryCalendarAvailability``:
 the ``GoogleCalendarAvailability`` rules (one answer per case-folded address,
 unknown is ``None`` and never free, intervals clipped to the window).
@@ -312,6 +312,28 @@ class InMemoryIncidentStore(IncidentStore):
         stored = self._incidents.get(incident_id)
         if stored is None:
             return no_such_incident()
+        # The field is chosen at runtime; validate_reference has checked its type.
+        changes: dict[str, Any] = {kind.value: reference}
+        updated = replace(stored, **changes)
+        self._incidents[incident_id] = updated
+        return OperationResult.success(data=updated)
+
+    async def replace_reference(
+        self, incident_id: str, kind: ReferenceKind, reference: ResourceReference | None, *, expected_vendor_id: str | None
+    ) -> OperationResult[Incident]:
+        """Replace or remove the reference of ``kind`` while the stored one names ``expected_vendor_id``.
+
+        Raises:
+            ValueError: see ``IncidentStore.replace_reference``.
+        """
+        if reference is not None:
+            validate_reference(kind, reference)
+        stored = self._incidents.get(incident_id)
+        if stored is None:
+            return no_such_incident()
+        current: ResourceReference | None = getattr(stored, kind.value)
+        if (current.vendor_id if current is not None else None) != expected_vendor_id:
+            return OperationResult.success(data=stored) if current == reference else record_conflict()
         # The field is chosen at runtime; validate_reference has checked its type.
         changes: dict[str, Any] = {kind.value: reference}
         updated = replace(stored, **changes)
@@ -970,12 +992,14 @@ class InMemoryMeetingScheduler(MeetingScheduler):
         self.meetings[meeting_id] = replace(self.meetings[meeting_id], **fields)
 
     async def create(self, request: MeetingRequest) -> OperationResult[MeetingBooking]:
-        """Book the meeting under the id its key derives; a replay returns it marked replayed, a deleted one's key is a 409."""
+        """Book the meeting under the id its key derives; a replay returns it marked replayed, a deleted one's key is a permanent NOT_FOUND."""
         if (failure := self._failure("create")) is not None:
             return failure
         meeting_id = meeting_event_id(request.idempotency_key)
         if meeting_id in self.deleted:
-            return OperationResult.permanent_error(f"meeting {meeting_id} was deleted; a new booking needs a new key", "409")
+            return OperationResult.permanent_error(
+                f"meeting {meeting_id} was deleted; a new booking needs a new key", ErrorCode.NOT_FOUND
+            )
         if meeting_id in self.meetings:
             return OperationResult.success(MeetingBooking(meeting=self.meetings[meeting_id], replayed=True))
         meeting = ScheduledMeeting(

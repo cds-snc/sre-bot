@@ -3,10 +3,10 @@ id: TASK-145.10.6
 title: >-
   M4b Postmortem meeting lifecycle: one upcoming meeting, reschedule, cancel,
   follow-up
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-11-20T22:05:00Z'
-updated_date: '2026-12-09T00:34:00Z'
+updated_date: '2026-12-09T19:03:00Z'
 labels:
   - incident
   - features
@@ -26,18 +26,15 @@ Stack M layer M4b. One upcoming meeting per incident, claimed before booking (pe
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 At most one upcoming meeting per incident, enforced by a claim before booking; state none/upcoming/ended/missing derived from the event; a missing meeting is recreated by the next schedule (M2b rule) and the scheduled view offers Recreate
-- [ ] #2 Reschedule patches the same event; cancel deletes and clears the reference; ended meetings are never patched or deleted; a follow-up replaces the reference
-- [ ] #3 Scheduled view with Reschedule, Cancel and Close; timeline kinds and bilingual posts; role check from M4a applied
-- [ ] #4 incident-management.md Postmortem paragraph and :44 line amended; ruff, mypy, the four make checks and pytest tests --ignore=tests/smoke pass
+- [ ] #1 TASK-145.10.6.1 (M4b.1) is merged
+- [ ] #2 TASK-145.10.6.2 (M4b.2) is merged
+- [ ] #3 TASK-145.10.6.3 (M4b.3) is merged
 <!-- AC:END -->
 
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-Grounded outline (plan in full at pickup; merge soon after M3). Depends on M4a.
-Grounding: MeetingScheduler get/patch/delete from M2a; IncidentStore.set_reference and the new clear path (check store.py:275 for removal support; add if absent); idempotency claim pattern from TASK-145.7.5 I1-I5 (contracts/coordination ConditionalWriteStore facades); timeline store (core TimelineStore, entries kinds) for system kinds postmortem_meeting_scheduled/_rescheduled/_cancelled; M3 entrypoints and views; M4a role check.
-Steps: derived state (none/upcoming/ended/missing; missing clears the reference, logs, offers schedule); claim before booking; scheduled view (viewer-locale time, link, attendees; Reschedule, Cancel, Close) for command and nudge button; reschedule = patch same event with sendUpdates=all (next free slot or picked date/time; attendees editable); cancel = confirm, delete with notifications, clear reference; ended is never patched or deleted, follow-up replaces the reference; timeline entries, bilingual channel posts, audit events; ADR Postmortem paragraph and :44 line. Tests: claim race, each state, patch/delete failures classified, role refusals. Size likely over the gate: split at pickup (service+state vs views) if so. Blast radius: calendar writes on a shared calendar; revert restores M3 behaviour but leaves events created; hand edits on the shared calendar are risky, hence merge soon after M3.
+Coordinator of TASK-145.10.6.1 (M4b.1, dark), TASK-145.10.6.2 (M4b.2, scheduled view and reschedule) and TASK-145.10.6.3 (M4b.3, cancel and follow-up), Stack M above TASK-145.10.5 (#1951); plan v2 approved 2026-12-09 (comment of that date). Each subtask carries its own plan, ACs, tests and ADR edits; this task writes no code and is Done when the three are merged. Merge order: #1951 once M4b.1 is submitted; M4b.1 once M4b.2 is submitted; M4b.2 and M4b.3 each alone in a quiet window, one git revert each. Blast radius: M4b.2 moves events on the shared retro calendar and notifies invitees; M4b.3 deletes events and removes references; revert restores the previous layer (events changed stay changed). Before M4b.3 merges: H17's live check confirms Calendar refuses (409) an insert with a deleted event's id.
 <!-- SECTION:PLAN:END -->
 
 ## Comments
@@ -72,6 +69,14 @@ created: 2026-12-09T00:34:00Z
 ---
 
 2026-12-09 (from TASK-145.10.5, M4a): before each change to a booked meeting (reschedule, cancel, follow-up), call core/api.py check_incident_role(incident, user_id, roles) with the roles from a typed [incident_postmortem] meeting-change roles setting (default incident_commander, operations_lead, postmortem_owner), added here with its first consumer; answer a refusal (INCIDENT_ROLE_REQUIRED) privately with EN/FR catalogue keys added here. A success names the role held, or None for the declarer fallback (nobody holds an allowed role).
+
+---
+
+created: 2026-12-09T19:02:00Z
+
+---
+
+2026-12-09 (human): plan v2 APPROVED as recommended, after the program-scope assessment (ADRs, open backlog docs, prior Stack M rulings, upcoming tasks, cited sources; full text and sources in the plan below and in the subtasks). OQ1 optimistic concurrency, no lock: the records contract's update guard accepts a nested AttributePath, and IncidentStore.replace_reference is a compare-and-set on the reference's vendor_id (v1's lease dropped: no fencing, and reliability.md's 2026-11-27 guarded-update ruling). OQ2 cancel deletes the event and removes the reference by compare-and-set; the next booking walks the key chain (first, after:<id>, ...: a deleted key or a replayed ended meeting moves on; max_meetings setting, default 10, 1-50) = the M2a OQ3 generation, derived; the adapter's deleted-key result carries ErrorCode.NOT_FOUND; no 'same time' offer (a deleted event keeps only its id). OQ3 reschedule, cancel and follow-up call check_incident_role with [incident_postmortem] meeting_change_roles (default IC, OL, PO); booking with no upcoming meeting (first, after a cancel, after a deletion outside the bot) stays open to any member; checked when the action's view opens and on submission; EN/FR refusal keys error.role_required and error.meeting_ended. OQ4 reschedule changes the time only by default (attendees omitted from the patch, hand-added invitees kept); search: role holders must attend, the event's other invitees invited; optional picked date and time (no calendar check, said in the outcome) and optional replace-invitees pickers. OQ5 settled by the ADR (TASK-34 outbox). OQ6 no timeline kinds (TASK-147.1 owns the timeline; incident-management.md:44 keeps history in the audit trail): incident_retro_rescheduled and incident_retro_cancelled log events beside incident_retro_scheduled; TASK-191 maps them and the refusal to audit records and decides the chat-surface actor reference; the postmortem TODO(TASK-122) lines become TODO(TASK-191) where touched. OQ7 split: TASK-145.10.6.1 (M4b.1 dark: AttributePath guards, replace_reference, NOT_FOUND code, reliability.md and incident-management.md:44), TASK-145.10.6.2 (M4b.2 scheduled view and reschedule), TASK-145.10.6.3 (M4b.3 cancel and follow-up); this task becomes their coordinator. OQ8 the ADR's 'Meeting management (DRAFT-8)' expansion line is fixed in M4b.3 and DRAFT-8 is archived (calendar reminders cover the pre-meeting reminder, TASK-192 the no-meeting nudge).
 
 ---
 <!-- COMMENTS:END -->

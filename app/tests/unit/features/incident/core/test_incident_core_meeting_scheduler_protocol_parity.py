@@ -122,7 +122,7 @@ async def test_a_deleted_meeting_is_gone_and_its_key_cannot_book_again(scheduler
 
     assert (gone.status, gone.error_code) == (OperationStatus.NOT_FOUND, ErrorCode.NOT_FOUND)
     assert patched.status is OperationStatus.NOT_FOUND
-    assert (rebooked.status, rebooked.error_code) == (OperationStatus.PERMANENT_ERROR, "409")
+    assert (rebooked.status, rebooked.error_code) == (OperationStatus.PERMANENT_ERROR, ErrorCode.NOT_FOUND)
 
 
 async def test_an_unknown_meeting_is_not_found(scheduler: MeetingScheduler) -> None:
