@@ -1,5 +1,5 @@
 # ── builder ──────────────────────────────────────────────────────────────────
-FROM python:3.14-slim@sha256:cea0e6040540fb2b965b6e7fb5ffa00871e632eef63719f0ea54bca189ce14a6 AS builder
+FROM python:3.14-slim@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 AS builder
 
 WORKDIR /app
 
@@ -19,7 +19,7 @@ COPY app/ .
 RUN uv sync --locked --no-dev --no-editable
 
 # ── runtime ───────────────────────────────────────────────────────────────────
-FROM python:3.14-slim@sha256:cea0e6040540fb2b965b6e7fb5ffa00871e632eef63719f0ea54bca189ce14a6
+FROM python:3.14-slim@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
 
 WORKDIR /app
 
