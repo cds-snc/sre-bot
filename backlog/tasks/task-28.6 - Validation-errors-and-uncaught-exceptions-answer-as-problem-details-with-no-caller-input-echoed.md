@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-10T22:26:00Z'
-updated_date: '2026-12-10T22:42:00Z'
+updated_date: '2026-12-10T23:08:00Z'
 labels:
   - security
   - observability
@@ -112,6 +112,8 @@ Gates: ruff and format clean; lint-imports 19 kept; settings-key-ownership, pack
 The plan's 'after deploy: /version serves the merge' AC is not kept on the task: the task closes with its PR (session prompt), and the next Lane A session reads /version for this merge, which is also TASK-160's deploy half.
 
 Full pytest tests --ignore=tests/smoke: 10200 passed (22:35 UTC, under the shared lock); the invalid-JSON root pointer was added during that run, so tests/integration/server and tests/unit/server were rerun after it: 761 passed.
+
+2026-12-10 (Copilot review on #1979, four threads, all fixed): (1) msg could still carry input (a validator's ValueError text, e.g. geolocate's 'Invalid IP address format: {v}', and union_tag_invalid's tag): detail is the validator's message only for Pydantic-defined types worded from their template and schema constraints; value_error, assertion_error, union_tag_invalid, get_attribute_error, no_such_attribute and custom types answer 'The value is not valid.'; (2) pointer segments are percent-encoded after RFC 6901 escaping (RFC 6901 section 6 fragment form); (3) the entry schema is oneOf a body failure (pointer required) and a parameter failure (location and parameter required); (4) errors is required in the 422 schema. errors-and-http.md 422 paragraph amended to match. Tests added first (5 failing), then green: server and geolocate suites 773 passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

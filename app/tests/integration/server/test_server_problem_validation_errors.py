@@ -10,12 +10,12 @@ a marker string that must not appear anywhere in the answer.
 
 import json
 from collections.abc import Iterator
-from typing import Annotated
+from typing import Annotated, Literal
 
 import pytest
 from fastapi import Body, FastAPI, Header, Query
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from contracts.http import PROBLEM_MEDIA_TYPE
 from server import server
@@ -28,11 +28,38 @@ CAP = 3
 
 
 class Item(BaseModel):
-    """A probe body with two typed fields and a nested list."""
+    """A probe body with typed fields, a nested list, a map and a validator that names the value it refuses."""
 
     name: str
     count: int
     tags: list[int] = []
+    scores: dict[str, int] = {}
+    code: str = "ok"
+
+    @field_validator("code")
+    @classmethod
+    def _known_code(cls, value: str) -> str:
+        if value != "ok":
+            raise ValueError(f"unknown code {value}")
+        return value
+
+
+class Cat(BaseModel):
+    """One member of a tagged union."""
+
+    kind: Literal["cat"]
+
+
+class Dog(BaseModel):
+    """The other member of a tagged union."""
+
+    kind: Literal["dog"]
+
+
+class Pet(BaseModel):
+    """A probe body whose member is chosen by its kind tag."""
+
+    pet: Cat | Dog = Field(discriminator="kind")
 
 
 @pytest.fixture
@@ -44,6 +71,10 @@ def app(monkeypatch: pytest.MonkeyPatch) -> Iterator[FastAPI]:
 
     @application.post("/probe/item")
     async def item(payload: Item) -> None:
+        del payload
+
+    @application.post("/probe/pet")
+    async def pet(payload: Pet) -> None:
         del payload
 
     @application.post("/probe/hook/{webhook_id}")
@@ -88,6 +119,19 @@ def test_a_missing_body_field_is_pointed_at_and_a_missing_body_points_at_the_roo
     assert missing_body == [{"detail": "Field required", "pointer": "#", "type": "missing"}]
 
 
+def test_a_message_that_may_carry_the_value_is_replaced_by_a_fixed_detail(app: FastAPI) -> None:
+    """A validator's own message may name the value it refused, so only its type is kept."""
+    errors = TestClient(app).post("/probe/item", json={"name": "ok", "count": 1, "code": "zz"}).json()["errors"]
+
+    assert errors == [{"detail": "The value is not valid.", "pointer": "#/code", "type": "value_error"}]
+
+
+def test_a_pointer_segment_is_escaped_and_percent_encoded_as_a_uri_fragment(app: FastAPI) -> None:
+    errors = TestClient(app).post("/probe/item", json={"name": "ok", "count": 1, "scores": {"a b/c~%#": "x"}}).json()["errors"]
+
+    assert [entry["pointer"] for entry in errors] == ["#/scores/a%20b~1c~0%25%23"]
+
+
 def test_a_body_that_is_not_json_points_at_the_root(app: FastAPI) -> None:
     response = TestClient(app).post("/probe/item", content=b'{"name": ', headers={"content-type": "application/json"})
 
@@ -111,6 +155,8 @@ def test_query_and_header_failures_name_their_location_and_parameter(app: FastAP
         ("/probe/item", {"name": "ok", "count": SECRET}),
         ("/probe/item", {"name": {"token": SECRET}, "count": 1}),
         ("/probe/hook/abc", [SECRET]),
+        ("/probe/item", {"name": "ok", "count": 1, "code": SECRET}),
+        ("/probe/pet", {"pet": {"kind": SECRET}}),
     ],
 )
 def test_the_callers_input_never_appears_in_the_answer(app: FastAPI, path: str, payload: object) -> None:
@@ -167,8 +213,10 @@ def test_openapi_documents_each_422_as_problem_details_with_the_errors_member(ap
     unprocessable = document["paths"]["/probe/item"]["post"]["responses"]["422"]
     schema = unprocessable["content"][PROBLEM_MEDIA_TYPE]["schema"]
     assert set(unprocessable["content"]) == {PROBLEM_MEDIA_TYPE}
-    assert set(schema["required"]) == {"type", "title", "status"}
-    entry = schema["properties"]["errors"]["items"]
-    assert set(entry["properties"]) == {"detail", "type", "pointer", "location", "parameter"}
-    assert all(field.get("description") for field in [*schema["properties"].values(), *entry["properties"].values()])
+    assert set(schema["required"]) == {"type", "title", "status", "errors"}
+    body_entry, parameter_entry = schema["properties"]["errors"]["items"]["oneOf"]
+    assert set(body_entry["required"]) == {"detail", "type", "pointer"}
+    assert set(parameter_entry["required"]) == {"detail", "type", "location", "parameter"}
+    fields = [*schema["properties"].values(), *body_entry["properties"].values(), *parameter_entry["properties"].values()]
+    assert all(field.get("description") for field in fields)
     assert "HTTPValidationError" not in document.get("components", {}).get("schemas", {})

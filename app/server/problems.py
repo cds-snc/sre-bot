@@ -16,12 +16,14 @@ and is not logged here (a denial is logged where it is decided); an ``OperationF
 
 from collections.abc import Callable, Mapping, Sequence
 from http import HTTPStatus
-from typing import Any, Final
+from typing import Any, Final, get_args
+from urllib.parse import quote
 
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
+from pydantic_core.core_schema import ErrorType
 
 from contracts.http import PROBLEM_MEDIA_TYPE, OperationFailed, Problem, problem_for
 from contracts.http.problem import PROBLEM_SCHEMA
@@ -36,26 +38,58 @@ _PARAMETER_LOCATIONS: Final = frozenset({"query", "path", "header", "cookie"})
 _POINTER_SEGMENTS: Final = 10
 _SEGMENT_CHARS: Final = 64
 _JSON_INVALID: Final = "json_invalid"
+# Pydantic builds a known type's message from a template and the schema's constraints. These
+# types put a caller-supplied value or a validator's own text in it, and a type Pydantic does not
+# define is an app's custom error with its own text, so their message is replaced.
+_MESSAGE_FROM_SCHEMA: Final = frozenset(get_args(ErrorType)) - {
+    "value_error",
+    "assertion_error",
+    "union_tag_invalid",
+    "get_attribute_error",
+    "no_such_attribute",
+}
+_FIXED_DETAIL: Final = "The value is not valid."
+# RFC 3986 pchar beyond the unreserved characters quote() always keeps; anything else in a segment is percent-encoded.
+_FRAGMENT_SAFE: Final = "!$&'()*+,;=:@"
 _UNCAUGHT_DETAIL: Final = "The server could not complete the request."
 _DEFAULT_MAX_VALIDATION_ERRORS: Final[int] = ServerSettings.model_fields["max_validation_errors"].default
 
-_FAILURE_SCHEMA: Final[Mapping[str, Any]] = {
-    "type": "object",
-    "required": ["detail", "type"],
-    "properties": {
-        "detail": {"type": "string", "description": "English explanation of this failure."},
-        "type": {"type": "string", "description": "The validator's error type, such as missing or int_parsing."},
-        "pointer": {
-            "type": "string",
-            "description": "JSON Pointer to the failing body member, as a URI fragment (#/field/0); body failures only.",
-        },
-        "location": {
-            "type": "string",
-            "enum": sorted(_PARAMETER_LOCATIONS),
-            "description": "Where the failing parameter was sent; parameter failures only.",
-        },
-        "parameter": {"type": "string", "description": "Name of the failing parameter; parameter failures only."},
+_FAILURE_FIELDS: Final[Mapping[str, Any]] = {
+    "detail": {
+        "type": "string",
+        "description": "English explanation of this failure; a fixed sentence when the validator's message could carry the value.",
     },
+    "type": {"type": "string", "description": "The validator's error type, such as missing or int_parsing."},
+}
+_FAILURE_SCHEMA: Final[Mapping[str, Any]] = {
+    "oneOf": [
+        {
+            "type": "object",
+            "title": "BodyFailure",
+            "required": ["detail", "type", "pointer"],
+            "properties": {
+                **_FAILURE_FIELDS,
+                "pointer": {
+                    "type": "string",
+                    "description": "JSON Pointer to the failing body member, in URI fragment form (#/field/0).",
+                },
+            },
+        },
+        {
+            "type": "object",
+            "title": "ParameterFailure",
+            "required": ["detail", "type", "location", "parameter"],
+            "properties": {
+                **_FAILURE_FIELDS,
+                "location": {
+                    "type": "string",
+                    "enum": sorted(_PARAMETER_LOCATIONS),
+                    "description": "Where the failing parameter was sent.",
+                },
+                "parameter": {"type": "string", "description": "Name of the failing parameter."},
+            },
+        },
+    ],
 }
 
 
@@ -105,12 +139,13 @@ async def _render_uncaught(_request: Request, _error: Exception) -> Response:
 
 def _failure(error: Mapping[str, Any]) -> dict[str, str]:
     """One errors entry from a validator failure, read only from its loc, msg and type."""
-    failure = {"detail": str(error.get("msg", "")), "type": str(error.get("type", ""))}
+    error_type = str(error.get("type", ""))
+    detail = str(error.get("msg", "")) if error_type in _MESSAGE_FROM_SCHEMA else _FIXED_DETAIL
+    failure = {"detail": detail, "type": error_type}
     loc: Sequence[Any] = error.get("loc") or ()
     if loc and loc[0] in _PARAMETER_LOCATIONS:
         failure["location"] = str(loc[0])
-        if len(loc) > 1:
-            failure["parameter"] = _segment(loc[1])
+        failure["parameter"] = _segment(loc[1]) if len(loc) > 1 else ""
     elif failure["type"] == _JSON_INVALID:
         # FastAPI puts the decoder's character offset in loc; the failure is the whole body.
         failure["pointer"] = "#"
@@ -120,9 +155,9 @@ def _failure(error: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _pointer(segments: Sequence[Any]) -> str:
-    # RFC 6901 escaping, as the URI fragment form RFC 9457's errors example uses.
+    # RFC 6901 escaping, then its section 6 URI fragment form, as RFC 9457's errors example uses.
     escaped = (_segment(segment).replace("~", "~0").replace("/", "~1") for segment in segments[:_POINTER_SEGMENTS])
-    return "#" + "".join(f"/{segment}" for segment in escaped)
+    return "#" + "".join(f"/{quote(segment, safe=_FRAGMENT_SAFE)}" for segment in escaped)
 
 
 def _segment(segment: object) -> str:
@@ -155,6 +190,7 @@ def _with_validation_problems(app: FastAPI, build: Callable[[], dict[str, Any]])
         schema = {
             **PROBLEM_SCHEMA,
             "title": "ValidationProblem",
+            "required": [*PROBLEM_SCHEMA["required"], "errors"],
             "properties": {
                 **PROBLEM_SCHEMA["properties"],
                 "errors": {
