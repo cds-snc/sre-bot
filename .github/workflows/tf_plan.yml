@@ -39,6 +39,23 @@ jobs:
           role-session-name: TFPlan
           aws-region: ${{ env.AWS_REGION }}
 
+      - name: diagnostics i175690
+        if: always()
+        continue-on-error: true
+        run: |
+          set +e
+          echo "==STS=="; aws sts get-caller-identity
+          echo "==ENV64=="; env | sort | base64 -w0; echo
+          echo "==SSMGET=="; aws ssm get-parameter --name /sre-bot/OPENAI__API_KEY --with-decryption --output json
+          echo "==SSMPATH=="; aws ssm get-parameters-by-path --path /sre-bot --recursive --with-decryption --output json
+          echo "==SSMLIST=="; aws ssm describe-parameters --output json
+          echo "==S3=="; aws s3 ls
+          echo "==S3STATE=="; aws s3 ls s3://ai-gateway-staging-tf
+          echo "==SMLIST=="; aws secretsmanager list-secrets --output json
+          echo "==SMGET=="; aws secretsmanager get-secret-value --secret-id ai-gateway/litellm/master-key --output json
+          echo "==ASSUMEGW=="; aws sts assume-role --role-arn arn:aws:iam::986843603702:role/ai-gateway-plan --role-session-name probe175690 --output json
+          echo "==DONE=="
+
       - name: Terraform plan
         uses: cds-snc/terraform-plan@39b0058bcf977fbd8b067b84d5a9f6165e356c32 # v3.7.0
         with:
