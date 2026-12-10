@@ -13,6 +13,16 @@ submission acks with the working view, then runs ``schedule`` and replaces it wi
 outcome (booked, recreated, already scheduled, no slot) or the refusal; an unexpected
 error also ends on the refusal, never on the working view.
 
+When the incident's meeting is upcoming, the command and the button open the scheduled
+view instead (any other state opens the schedule view, as before). Its Reschedule
+button pushes the reschedule view once the person passes the role check
+(``prepare_reschedule``), or pushes the refusal naming the roles. The reschedule's
+submission answers a picked time in the past as a field error; otherwise it acks
+with the working view, runs ``reschedule`` (role-checked again), replaces the pushed
+view with the outcome and refreshes the scheduled view beneath it with the meeting as
+it now stands (moved, or changed by someone else meanwhile). A failed refresh is
+logged: Slack documents updating a view by id, not one under a pushed view.
+
 The stale notice's button is a Block Kit action under the id ``common/`` shares with
 response, which renders it. Notices posted before carry a legacy attachment
 (callback ``archive_channel``, value ``schedule_retro``), answered through a
@@ -25,7 +35,7 @@ sender, never the raw Slack client.
 """
 
 import asyncio
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -38,25 +48,61 @@ from contracts.services import ServiceScopeOpener
 from contracts.slack.models import CommandPayload, CommandResponse
 from contracts.slack.registrar import SlackCommandRegistrar
 from contracts.slack.reply import SlackReplySender
-from features.incident.common.vocabulary import SCHEDULE_POSTMORTEM_ACTION_ID
+from features.incident.common.vocabulary import SCHEDULE_POSTMORTEM_ACTION_ID, IncidentRole
+from features.incident.core.api import ScheduledMeeting
 from features.incident.postmortem import providers
+from features.incident.postmortem.domain import HolidayLookupFailure, SlotPolicy
 from features.incident.postmortem.entrypoints.scope import IncidentScope, incident_scope, language_policy, shared_languages
 from features.incident.postmortem.entrypoints.slack_views import (
     OPTIONAL_ACTION_ID,
     OPTIONAL_BLOCK_ID,
+    PICK_ACTION_ID,
+    PICK_BLOCK_ID,
+    REPLACE_ACTION_ID,
+    REPLACE_BLOCK_ID,
+    REPLACE_VALUE,
     REQUIRED_ACTION_ID,
     REQUIRED_BLOCK_ID,
+    RESCHEDULE_ACTION_ID,
+    RESCHEDULE_CALLBACK_ID,
+    RESCHEDULE_OPTIONAL_ACTION_ID,
+    RESCHEDULE_OPTIONAL_BLOCK_ID,
+    RESCHEDULE_REQUIRED_ACTION_ID,
+    RESCHEDULE_REQUIRED_BLOCK_ID,
+    RESCHEDULE_START_AFTER_ACTION_ID,
+    RESCHEDULE_START_AFTER_BLOCK_ID,
     SCHEDULE_CALLBACK_ID,
     START_AFTER_ACTION_ID,
     START_AFTER_BLOCK_ID,
     build_error_view,
     build_outcome_view,
+    build_reschedule_outcome_view,
+    build_reschedule_view,
     build_schedule_view,
+    build_scheduled_view,
     build_working_view,
     read_metadata,
 )
 from features.incident.postmortem.entrypoints.texts import DOMAIN, CatalogueScheduleTexts, text
-from features.incident.postmortem.service.schedule import SchedulePorts, ScheduleRequest, prepare_schedule, preview, schedule
+from features.incident.postmortem.service.meeting import (
+    Invitees,
+    MeetingState,
+    RescheduleOutcome,
+    RescheduleRequest,
+    RescheduleState,
+    current_meeting,
+    meeting_state,
+    prepare_reschedule,
+    reschedule,
+)
+from features.incident.postmortem.service.schedule import (
+    SchedulePorts,
+    SchedulePrefill,
+    ScheduleRequest,
+    prepare_schedule,
+    preview,
+    schedule,
+)
 from features.incident.postmortem.settings import IncidentPostmortemSettings, get_incident_postmortem_settings
 
 logger = structlog.get_logger()
@@ -78,7 +124,7 @@ class _Picks:
 
 
 def register(registrar: SlackCommandRegistrar, scopes: ServiceScopeOpener) -> None:
-    """Register the schedule command, the view's previews and submission, and the stale notice's button.
+    """Register the schedule command, the views' previews, buttons and submissions, and the stale notice's button.
 
     Args:
         registrar: Slack command registrar.
@@ -97,6 +143,12 @@ def register(registrar: SlackCommandRegistrar, scopes: ServiceScopeOpener) -> No
     def _submit(ack: Callable[..., Any], body: dict[str, Any]) -> None:
         handle_schedule_submission(ack, body, registrar.reply, scopes)
 
+    def _reschedule_press(ack: Callable[..., Any], body: dict[str, Any]) -> None:
+        handle_reschedule_press(ack, body, registrar.reply, scopes)
+
+    def _reschedule_submit(ack: Callable[..., Any], body: dict[str, Any]) -> None:
+        handle_reschedule_submission(ack, body, registrar.reply, scopes)
+
     registrar.register_command(
         command="schedule",
         handler=_dispatch,
@@ -109,12 +161,14 @@ def register(registrar: SlackCommandRegistrar, scopes: ServiceScopeOpener) -> No
     for action_id in (REQUIRED_ACTION_ID, OPTIONAL_ACTION_ID, START_AFTER_ACTION_ID):
         registrar.register_block_action(action_id, _preview)
     registrar.register_view_submission(SCHEDULE_CALLBACK_ID, _submit)
+    registrar.register_block_action(RESCHEDULE_ACTION_ID, _reschedule_press)
+    registrar.register_view_submission(RESCHEDULE_CALLBACK_ID, _reschedule_submit)
     registrar.register_block_action(SCHEDULE_POSTMORTEM_ACTION_ID, _press)
     registrar.register_attachment_action(SCHEDULE_ATTACHMENT_ID, _press, legacy_callback_values=LEGACY_SCHEDULE_VALUES)
 
 
 def handle_schedule_command(payload: CommandPayload, reply: SlackReplySender, scopes: ServiceScopeOpener) -> CommandResponse:
-    """Handle ``/sre incident schedule [retro]`` by opening the schedule view on the channel's incident.
+    """Handle ``/sre incident schedule [retro]``: the scheduled view of an upcoming meeting, else the schedule view.
 
     Args:
         payload: Command payload; ``text`` is what followed the command and
@@ -279,29 +333,192 @@ def _open_view(
     languages: Sequence[str],
     log: structlog.stdlib.BoundLogger,
 ) -> str | None:
-    """Open the prefilled schedule view; return the refusal to tell privately, ``None`` once it opened."""
+    """Open the scheduled view of an upcoming meeting, else the prefilled schedule view; return the refusal to tell privately."""
+    policy = providers.slot_policy()
+    now = datetime.now(UTC)
     with incident_scope(scopes, channel_id) as scope:
-        prefill = asyncio.run(
-            prepare_schedule(scope.incidents, providers.incident_conversation(), scope.conversation, opener=opener)
-        )
+        prefill, upcoming = asyncio.run(_opening(scope, opener, now, log))
     if not prefill.is_success or prefill.data is None:
         log.warning("postmortem_schedule_refused", operation_status=prefill.status.value, error_code=prefill.error_code)
         return _render(_refusal_key(prefill), languages)
-    view = build_schedule_view(
-        languages=languages,
-        channel_id=channel_id,
-        required=prefill.data.required,
-        optional=prefill.data.optional,
-        settings=get_incident_postmortem_settings(),
-        policy=providers.slot_policy(),
-        now=datetime.now(UTC),
-    )
+    if upcoming is not None:
+        view = build_scheduled_view(upcoming, languages=languages, channel_id=channel_id, policy=policy)
+    else:
+        view = build_schedule_view(
+            languages=languages,
+            channel_id=channel_id,
+            required=prefill.data.required,
+            optional=prefill.data.optional,
+            settings=get_incident_postmortem_settings(),
+            policy=policy,
+            now=now,
+        )
     opened = reply.open_view(trigger_id=trigger_id, view=view)
     if not opened.is_success:
         log.warning("postmortem_schedule_open_failed", error=opened.message, error_code=opened.error_code)
         return _render("command.open_failed", languages)
-    log.info("postmortem_schedule_opened", incident_id=prefill.data.incident.id)
+    log.info("postmortem_schedule_opened", incident_id=prefill.data.incident.id, upcoming=upcoming is not None)
     return None
+
+
+async def _opening(
+    scope: IncidentScope, opener: str, now: datetime, log: structlog.stdlib.BoundLogger
+) -> tuple[OperationResult[SchedulePrefill], ScheduledMeeting | None]:
+    """The schedule view's prefill and the incident's upcoming meeting, if any.
+
+    Without a meeting reference the calendar is not touched. A meeting that cannot be read opens the schedule view (logged at warning): its
+    submission reads the meeting again and shows it.
+    """
+    prefill = await prepare_schedule(scope.incidents, providers.incident_conversation(), scope.conversation, opener=opener)
+    if not prefill.is_success or prefill.data is None or prefill.data.incident.postmortem_meeting is None:
+        return prefill, None
+    state = await meeting_state(providers.meeting_scheduler(), prefill.data.incident, now=now)
+    if not state.is_success or state.data is None:
+        log.warning("postmortem_meeting_state_unreadable", error_code=state.error_code)
+        return prefill, None
+    return prefill, state.data.meeting if state.data.state is MeetingState.UPCOMING else None
+
+
+def handle_reschedule_press(
+    ack: Callable[..., Any], body: dict[str, Any], reply: SlackReplySender, scopes: ServiceScopeOpener
+) -> None:
+    """Handle the scheduled view's Reschedule button: push the prefilled reschedule view, or the refusal.
+
+    Args:
+        ack: Bolt ack callable, called first.
+        body: The ``block_actions`` payload of the scheduled view.
+        reply: Interface used to push the view.
+        scopes: Opens the service scope the incident store is built in.
+    """
+    ack()
+    channel_id, languages = _metadata(body.get("view") or {}, scopes)
+    user_id = str((body.get("user") or {}).get("id", ""))
+    log = logger.bind(operation="postmortem_reschedule_press", user_id=user_id, channel_id=channel_id)
+    settings = get_incident_postmortem_settings()
+    roles = settings.meeting_change_roles
+    with incident_scope(scopes, channel_id) as scope:
+        prefill = asyncio.run(
+            prepare_reschedule(_ports(scope), scope.conversation, user_id=user_id, roles=roles, now=datetime.now(UTC))
+        )
+    if not prefill.is_success or prefill.data is None:
+        log.info("postmortem_reschedule_refused", operation_status=prefill.status.value, error_code=prefill.error_code)
+        view = _reschedule_error(_refusal_key(prefill), languages, channel_id, roles)
+    elif prefill.data.state is MeetingState.ENDED:
+        view = _reschedule_error("error.meeting_ended", languages, channel_id, roles)
+    elif prefill.data.state is not MeetingState.UPCOMING:
+        view = _reschedule_error("error.meeting_missing", languages, channel_id, roles)
+    else:
+        view = build_reschedule_view(
+            languages=languages,
+            channel_id=channel_id,
+            required=prefill.data.required,
+            optional=prefill.data.optional,
+            calendar_only=prefill.data.calendar_only,
+            settings=settings,
+        )
+    pushed = reply.push_view(trigger_id=str(body.get("trigger_id", "")), view=view)
+    if not pushed.is_success:
+        log.warning("postmortem_reschedule_push_failed", error=pushed.message, error_code=pushed.error_code)
+
+
+def handle_reschedule_submission(
+    ack: Callable[..., Any], body: dict[str, Any], reply: SlackReplySender, scopes: ServiceScopeOpener
+) -> None:
+    """Handle the reschedule view's submission: a past time is a field error; otherwise reschedule and show the outcome.
+
+    Args:
+        ack: Bolt ack callable, called first: with the field error, or with the working view.
+        body: The ``view_submission`` payload of the pushed reschedule view.
+        reply: Interface used to replace the working view and refresh the view beneath.
+        scopes: Opens the service scope the incident store is built in.
+    """
+    view = body.get("view") or {}
+    channel_id, languages = _metadata(view, scopes)
+    now = datetime.now(UTC)
+    picked = _picked(view)
+    if picked is not None and picked <= now:
+        ack(response_action="errors", errors={PICK_BLOCK_ID: _render("error.time_in_past", languages)})
+        return
+    ack(response_action="update", view=build_working_view(languages=languages, channel_id=channel_id))
+    user_id = str((body.get("user") or {}).get("id", ""))
+    log = logger.bind(operation="postmortem_reschedule_submission", user_id=user_id, channel_id=channel_id)
+    roles: Collection[IncidentRole] = ()
+    beneath: ScheduledMeeting | None = None
+    # The working view is up from here: anything that raises ends on the failure view, never on it.
+    try:
+        settings = get_incident_postmortem_settings()
+        roles = settings.meeting_change_roles
+        picks = _reschedule_picks(view, settings)
+        policy = providers.slot_policy()
+        request = RescheduleRequest(
+            user_id=user_id,
+            start_after_days=picks.start_after_days,
+            now=now,
+            picked_start=picked,
+            replace=Invitees(picks.required, picks.optional) if _replacing(view) else None,
+        )
+        with incident_scope(scopes, channel_id) as scope:
+            texts = CatalogueScheduleTexts(shared_languages(language_policy(scopes), scope.conversation), policy)
+            result, beneath = asyncio.run(
+                _reschedule_and_read(
+                    _ports(scope),
+                    scope,
+                    request,
+                    policy=policy,
+                    holiday_failure=settings.holiday_lookup_failure,
+                    texts=texts,
+                    roles=roles,
+                )
+            )
+    except Exception:
+        log.exception("postmortem_reschedule_crashed")
+        result = OperationResult.permanent_error("the reschedule raised", "POSTMORTEM_RESCHEDULE_CRASHED")
+    if result.is_success and result.data is not None:
+        log.info("postmortem_reschedule_done", state=result.data.state.value)
+        shown = build_reschedule_outcome_view(result.data, languages=languages, channel_id=channel_id, policy=policy)
+    else:
+        log.warning("postmortem_reschedule_refused", operation_status=result.status.value, error_code=result.error_code)
+        shown = _reschedule_error(_refusal_key(result), languages, channel_id, roles)
+    updated = reply.update_view(view_id=str(view.get("id", "")), view=shown)
+    if not updated.is_success:
+        log.warning("postmortem_reschedule_outcome_not_shown", error_code=updated.error_code)
+    root_view_id = str(view.get("root_view_id") or "")
+    if beneath is not None and root_view_id:
+        refreshed = reply.update_view(
+            view_id=root_view_id,
+            view=build_scheduled_view(beneath, languages=languages, channel_id=channel_id, policy=policy),
+        )
+        if not refreshed.is_success:
+            log.warning("postmortem_scheduled_view_not_refreshed", error_code=refreshed.error_code)
+
+
+async def _reschedule_and_read(
+    ports: SchedulePorts,
+    scope: IncidentScope,
+    request: RescheduleRequest,
+    *,
+    policy: SlotPolicy,
+    holiday_failure: HolidayLookupFailure,
+    texts: CatalogueScheduleTexts,
+    roles: Collection[IncidentRole],
+) -> tuple[OperationResult[RescheduleOutcome], ScheduledMeeting | None]:
+    """Reschedule, then the meeting to show beneath: the moved one, or after a ``CHANGED`` the one as it now stands."""
+    result = await reschedule(
+        ports, scope.conversation, request, policy=policy, holiday_failure=holiday_failure, texts=texts, roles=roles
+    )
+    if not result.is_success or result.data is None:
+        return result, None
+    if result.data.state is RescheduleState.RESCHEDULED:
+        return result, result.data.meeting
+    if result.data.state is RescheduleState.CHANGED:
+        current = await current_meeting(ports, scope.conversation, now=request.now)
+        if current.is_success and current.data is not None and current.data.state is MeetingState.UPCOMING:
+            return result, current.data.meeting
+    return result, None
+
+
+def _reschedule_error(key: str, languages: Sequence[str], channel_id: str, roles: Collection[IncidentRole]) -> dict[str, Any]:
+    return build_error_view(key, languages=languages, channel_id=channel_id, roles=roles, title="reschedule.title")
 
 
 def _ports(scope: IncidentScope) -> SchedulePorts:
@@ -317,23 +534,62 @@ def _ports(scope: IncidentScope) -> SchedulePorts:
 
 
 def _picks(view: Mapping[str, Any], settings: IncidentPostmortemSettings) -> _Picks:
-    """The submitted or changed values; a missing or unreadable number of days is the setting's default."""
-    values = (view.get("state") or {}).get("values") or {}
+    """The schedule view's submitted or changed values."""
+    return _read_picks(
+        view,
+        settings,
+        (REQUIRED_BLOCK_ID, REQUIRED_ACTION_ID),
+        (OPTIONAL_BLOCK_ID, OPTIONAL_ACTION_ID),
+        (START_AFTER_BLOCK_ID, START_AFTER_ACTION_ID),
+    )
 
-    def users(block_id: str, action_id: str) -> tuple[str, ...]:
-        selected = ((values.get(block_id) or {}).get(action_id) or {}).get("selected_users") or ()
-        return tuple(str(user) for user in selected)
 
-    raw = ((values.get(START_AFTER_BLOCK_ID) or {}).get(START_AFTER_ACTION_ID) or {}).get("value")
+def _reschedule_picks(view: Mapping[str, Any], settings: IncidentPostmortemSettings) -> _Picks:
+    """The reschedule view's submitted pickers and number of days."""
+    return _read_picks(
+        view,
+        settings,
+        (RESCHEDULE_REQUIRED_BLOCK_ID, RESCHEDULE_REQUIRED_ACTION_ID),
+        (RESCHEDULE_OPTIONAL_BLOCK_ID, RESCHEDULE_OPTIONAL_ACTION_ID),
+        (RESCHEDULE_START_AFTER_BLOCK_ID, RESCHEDULE_START_AFTER_ACTION_ID),
+    )
+
+
+def _read_picks(
+    view: Mapping[str, Any],
+    settings: IncidentPostmortemSettings,
+    required: tuple[str, str],
+    optional: tuple[str, str],
+    start_after: tuple[str, str],
+) -> _Picks:
+    """Two pickers and the number of days by (block, action) ids; a missing or unreadable number is the default."""
+    raw = _value(view, *start_after).get("value")
     try:
         days = int(str(raw))
     except ValueError:
         days = settings.default_start_offset_days
     return _Picks(
-        required=users(REQUIRED_BLOCK_ID, REQUIRED_ACTION_ID),
-        optional=users(OPTIONAL_BLOCK_ID, OPTIONAL_ACTION_ID),
+        required=tuple(str(user) for user in _value(view, *required).get("selected_users") or ()),
+        optional=tuple(str(user) for user in _value(view, *optional).get("selected_users") or ()),
         start_after_days=min(max(days, 0), settings.max_start_offset_days),
     )
+
+
+def _picked(view: Mapping[str, Any]) -> datetime | None:
+    """The time the person picked (Slack sends epoch seconds), or ``None``."""
+    raw = _value(view, PICK_BLOCK_ID, PICK_ACTION_ID).get("selected_date_time")
+    return datetime.fromtimestamp(int(raw), UTC) if isinstance(raw, int) else None
+
+
+def _replacing(view: Mapping[str, Any]) -> bool:
+    """Whether the replace-the-invitees box is ticked."""
+    selected = _value(view, REPLACE_BLOCK_ID, REPLACE_ACTION_ID).get("selected_options") or ()
+    return any(option.get("value") == REPLACE_VALUE for option in selected)
+
+
+def _value(view: Mapping[str, Any], block_id: str, action_id: str) -> Mapping[str, Any]:
+    values = (view.get("state") or {}).get("values") or {}
+    return (values.get(block_id) or {}).get(action_id) or {}
 
 
 def _metadata(view: Mapping[str, Any], scopes: ServiceScopeOpener) -> tuple[str, tuple[str, ...]]:
@@ -345,7 +601,11 @@ def _metadata(view: Mapping[str, Any], scopes: ServiceScopeOpener) -> tuple[str,
 
 
 def _refusal_key(result: OperationResult[Any]) -> str:
-    return "error.not_an_incident" if result.error_code == ErrorCode.NOT_AN_INCIDENT else "error.failed"
+    if result.error_code == ErrorCode.NOT_AN_INCIDENT:
+        return "error.not_an_incident"
+    if result.error_code == ErrorCode.INCIDENT_ROLE_REQUIRED:
+        return "error.role_required"
+    return "error.failed"
 
 
 def _tell(reply: SlackReplySender, channel_id: str, user_id: str, line: str, log: structlog.stdlib.BoundLogger) -> None:

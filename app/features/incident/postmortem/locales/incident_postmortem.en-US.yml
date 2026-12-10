@@ -58,6 +58,8 @@ incident_postmortem:
   result.rescheduled: "The retro is moved to {when}."
   result.picked_unchecked: "Calendars were not checked for this time."
   result.not_invited: "They hold a role but are not invited: {names}. Replace the invitees to add them."
+  result.not_moved: "The retro stays at its current time."
+  result.changed: "The retro changed while you were choosing, so it was not moved. Go back to see it as it is now, then reschedule again if needed."
   notice.rescheduled: "The retro moved to {when}: {url}"
   error.role_required: "Only the {roles} can change the booked retro, or the person who declared the incident when nobody holds those roles."
   error.meeting_ended: "This retro has already taken place, so it cannot be changed."

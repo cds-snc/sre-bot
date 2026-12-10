@@ -103,8 +103,8 @@ class UnpostableConversation(InMemoryIncidentConversation):
 class ConflictingStore(InMemoryIncidentStore):
     """A legacy record not at its end state: every reference write conflicts."""
 
-    async def set_reference(
-        self, incident_id: str, kind: ReferenceKind, reference: ResourceReference
+    async def replace_reference(
+        self, incident_id: str, kind: ReferenceKind, reference: ResourceReference | None, *, expected_vendor_id: str | None
     ) -> OperationResult[Incident]:
         return OperationResult.permanent_error("record not at end state", "INCIDENT_RECORD_CONFLICT")
 
