@@ -35,5 +35,5 @@ Owners of content directories are not defined yet and other teams must be consul
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-2026-12-10 (TASK-210): .github/CODEOWNERS exists with the CI entries (.github/, terraform/, bin/, Dockerfile, @cds-snc/internal-sre); this task adds the app/content entries and decides required vs requested review for them.
+2026-12-10 (TASK-212): .github/CODEOWNERS exists with the CI entries (.github/, terraform/, bin/, Dockerfile, @cds-snc/internal-sre); this task adds the app/content entries and decides required vs requested review for them.
 <!-- SECTION:NOTES:END -->

@@ -58,7 +58,7 @@ Approved 2026-12-10 (human: pin uv as planned, and remove the base image's pip f
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-2026-12-10: moved into the security block (doc-11 row SEC.1c) after TASK-210 and TASK-160: an unpinned installer is a pipeline-poisoning path.
+2026-12-10: moved into the security block (doc-11 row SEC.1c) after TASK-212 and TASK-160: an unpinned installer is a pipeline-poisoning path.
 
 2026-12-10: implemented. Image built locally: uv absent from the runtime, pip absent, the app venv imports. Trivy 0.69.3: base image python:3.14-slim@cea0e604 lists pip 26.1.2 (CVE-2026-13346, medium); the new image lists no pip (the ensurepip bundled wheel is not counted as installed). Renovate config validator (renovate 41): valid. renovate --platform=local stops at an interactive prompt, so AC #3 is checked after merge on the Dependency Dashboard (a 'uv' group entry or PR). setup-uv is a built-in github-actions update target (version input). Gates: ruff clean, mypy 28 errors in 8 files (baseline), pytest 9903 passed; tests reading the Dockerfile and CI (bin, tooling) 527 passed. Found, out of scope: the pinned base digest (2026-11-17, Debian 13.6) has 3 critical and 56 high OS findings with a Debian fix; the current python:3.14-slim (Debian 13.8, pushed 2026-12-09) has none critical and 5 fixable; Renovate's 7-day age counts from the tag's last push, so a tag re-pushed within a week never matures.
 <!-- SECTION:NOTES:END -->

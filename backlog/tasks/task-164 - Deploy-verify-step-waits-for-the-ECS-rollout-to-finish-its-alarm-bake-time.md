@@ -71,5 +71,5 @@ Security:
 
 2026-11-03 (from TASK-28.4's approved plan): bin/deploy-checks.zsh boot detection moves from configured_systems_built (now DEBUG) to core_services_initialized (INFO, one per boot); the CI port keys boot on core_services_initialized.
 
-2026-12-10 (TASK-210): any CI role this task adds follows decisions/toolchain.md CI credentials: one purpose, metadata reads only (ViewOnlyAccess level, no secret values or data), trust main or the production environment, defined in the organisation's role repository and added to the ADR's role table.
+2026-12-10 (TASK-212): any CI role this task adds follows decisions/toolchain.md CI credentials: one purpose, metadata reads only (ViewOnlyAccess level, no secret values or data), trust main or the production environment, defined in the organisation's role repository and added to the ADR's role table.
 <!-- SECTION:NOTES:END -->

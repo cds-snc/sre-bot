@@ -1,12 +1,12 @@
 ---
-id: TASK-210
+id: TASK-212
 title: >-
   PR-side CI credentials: no cloud credential in pull-request builds, zizmor,
   CODEOWNERS for CI paths
 status: Done
 assignee: []
 created_date: '2026-12-10T16:09:00Z'
-updated_date: '2026-12-10T16:47:00Z'
+updated_date: '2026-12-10T19:09:00Z'
 labels:
   - security
   - ci
@@ -50,6 +50,8 @@ Out of scope, as change requests: sre-bot-plan trust and permissions, sre-bot-ap
 2026-12-10: implemented. zizmor 1.33.1 online: 18 findings on main; after: no findings (21 ignored with reasons, 135 suppressed). jq payload checked with a title holding quotes, a backslash and braces: one text key. Placeholder archive checked against the Dockerfile's tar and cp. Online audit found labels.yml pinned to cds-snc/labels ce105ff4 (a GitHub-signed merge of a PR #19 absent from that repo's main history; diff: label colours, node24, vendored @actions/core): a synced file, reported to site-reliability-engineering as a change request. Gates: ruff clean, mypy 28 errors in 8 files (baseline, none touched), pytest 9903 passed. Open: AC #6, the human dispatches ci_container.yml on the branch (its pull_request trigger ignores .github/**); the task closes once that run passes.
 
 2026-12-10: AC #6 verified: ci_container.yml workflow_dispatch on sec/task-210-ci-credentials at 91b0f3c1, success. Review: Copilot threads on log_workflow_error permissions and the zizmor config fixed in 91b0f3c1 and resolved; the DNS audit key thread answered (accepted secret, recorded in toolchain.md) and left for the maintainers.
+
+2026-12-10: renumbered from TASK-210 after merge: Lane B's INF-039 task (#1972) merged with the same id first. Its commits and #1971 still say TASK-210.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
