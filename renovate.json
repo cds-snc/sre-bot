@@ -8,6 +8,7 @@
       "description": "Python patch releases and base image rebuilds (.python-version, Dockerfile base image digest, CI setup-python) move together in their own PR, without approval, under the preset's 7-day release age (decisions/toolchain.md, Base image)",
       "matchDepNames": ["python"],
       "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest"],
+      "minimumReleaseAge": "7 days",
       "groupName": "python runtime",
       "groupSlug": "python-runtime"
     },
