@@ -282,6 +282,15 @@ def test_webhook_route_successful_post_is_recorded_in_sentinel(webhook_surface: 
     assert webhook_surface.sentinel_event_names() == ["webhook_sent"]
 
 
+def test_webhook_route_sentinel_event_carries_the_webhook_id_only(webhook_surface: WebhookSurface) -> None:
+    """``webhook_sent`` names the webhook by id, never the stored record or the posted payload (decisions/webhooks.md)."""
+    webhook_surface.records.seed()
+
+    webhook_surface.post(TEXT_PAYLOAD)
+
+    assert webhook_surface.sentinel_events == [{"event": "webhook_sent", "message": {"webhook_id": WEBHOOK_ID}}]
+
+
 def test_webhook_route_answers_429_on_the_301st_request_in_a_window(webhook_surface: WebhookSurface) -> None:
     """The route admits 300 requests a minute from one address; the 301st answers 429 with the rate-limit body."""
     webhook_surface.records.seed(hook_type="info")

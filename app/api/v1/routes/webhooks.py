@@ -207,7 +207,7 @@ def handle_webhook(
                 bot_client.api_call("chat.postMessage", json=webhook_payload_parsed)
                 log_to_sentinel(
                     "webhook_sent",
-                    {"webhook": webhook, "payload": webhook_payload_parsed},
+                    {"webhook_id": webhook_id},
                 )
 
             except Exception as e:

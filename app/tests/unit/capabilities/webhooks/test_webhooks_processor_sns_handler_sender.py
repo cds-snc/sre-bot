@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import structlog
 from structlog.testing import capture_logs
 
 from capabilities.webhooks.api import EventContext, InboundEvent
@@ -95,6 +96,40 @@ async def test_a_handler_never_runs_for_an_unlisted_account_in_report_only(tmp_p
     [skip] = [entry for entry in logs if entry["event"] == "webhook_handler_skipped"]
     assert (skip["handler"], skip["reason"], skip["instance_ref"]) == (HANDLER_ID, "sender_unlisted", "ref-1")
     assert _topic(UNLISTED) not in {str(value) for value in skip.values()}
+
+
+async def test_the_skip_is_a_security_audit_event(tmp_path: Path) -> None:
+    """The skip goes to the ``security_audit`` logger, which the platform forwards to the security-event table.
+
+    structlog is configured for the test with a logger factory that records each line under the
+    name the module asked for, so the assertion reads which logger received the event; the
+    previous configuration is restored afterwards.
+    """
+    lines: list[tuple[str | None, str]] = []
+
+    class NamedRecorder:
+        def __init__(self, name: str | None) -> None:
+            self.name = name
+
+        def msg(self, event: str) -> None:
+            lines.append((self.name, event))
+
+        warning = info = error = msg
+
+    made = _world(tmp_path, Handler(), "report_only")
+    saved = structlog.get_config()
+    structlog.configure(
+        logger_factory=lambda *args: NamedRecorder(args[0] if args else None),
+        processors=[lambda _logger, _method, event_dict: str(event_dict["event"])],
+        wrapper_class=structlog.BoundLogger,
+        cache_logger_on_first_use=False,
+    )
+    try:
+        await _ingest(made, UNLISTED)
+    finally:
+        structlog.configure(**saved)
+
+    assert ("security_audit", "webhook_handler_skipped") in lines
 
 
 @pytest.mark.parametrize("mode", ["report_only", "enforce"])

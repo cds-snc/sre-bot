@@ -12,6 +12,9 @@ from integrations.sentinel.settings import get_sentinel_settings
 
 logger = structlog.get_logger()
 
+# The logger the platform's subscription filter selects for SREBot_LegacyEvents_CL (decisions/observability.md).
+SENTINEL_LEGACY_LOGGER = "sentinel_legacy"
+
 
 def _json_default(value: Any) -> Any:
     """Return JSON-safe values for objects not serializable by default encoder."""
@@ -113,6 +116,12 @@ def post_data(customer_id: str, shared_key: str, body: str, log_type: str) -> bo
 
 
 def log_to_sentinel(event: Any, message: Any) -> None:
+    """Write the legacy envelope as a ``sentinel_legacy`` line, then post it to the Data Collector API.
+
+    TODO(TASK-171.3): the post goes; the line, which the platform's subscription filter
+    forwards to the legacy-events table, stays as the only path.
+    """
+    structlog.get_logger(SENTINEL_LEGACY_LOGGER).info(event, sentinel_message=message)
     log = logger.bind(event=event)
     is_event_sent = False
     payload = {"event": event, "message": message}

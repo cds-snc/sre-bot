@@ -1,13 +1,12 @@
 ---
 id: TASK-25.7
 title: >-
-  Bring Sentinel onto the outbound-client contract: signed-request client
-  factory and classify_sentinel_error; the audit sink moves out of the vendor
-  package
+  Conformance test: every audit-stream log line carries the fields the Sentinel
+  rule maps to its table
 status: To Do
 assignee: []
 created_date: 2026-09-18 16:51
-updated_date: '2026-12-10T16:30:00Z'
+updated_date: '2026-12-10T21:39:00Z'
 labels:
   - clients
   - phase-3
@@ -49,16 +48,17 @@ TARGET. The vendor package exports a factory for the signed HTTP client (explici
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 integrations/sentinel/ exports only the client factory (explicit timeout, retry configured once) and classify_sentinel_error; it imports nothing from the app except app/contracts/ shared types and reads no settings at import time
-- [ ] #2 The audit-sink behaviour (log_to_sentinel, log_audit_event, never-raise policy) lives in app/capabilities/audit/adapters/ as the audit capability's Sentinel sink, and all current consumers are repointed with behaviour unchanged
-- [ ] #3 Classification tests cover each mapped failure family plus one unmapped exception propagating; the signature construction keeps its existing test coverage
-- [ ] #4 ruff, mypy, pytest tests --ignore=tests/smoke and make check-vendor-package-contract pass, with output recorded in notes
+- [ ] #1 A test emits audit_event, another security_audit event and a sentinel_legacy line through the production log pipeline and asserts each rendered JSON line carries the fields observability.md (Sentinel tables, column sources) maps to its table's columns, and no field the redactor masks
+- [ ] #2 The test fails when a mapped field is renamed or dropped, naming the field and the table
+- [ ] #3 ruff and the targeted tests pass, with output recorded in notes
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-10 (INF-039, TASK-210 plan v2, human-approved): the Sentinel adapter of the audit sink, row 22.0f (Lane B), after TASK-171 (22.0e): sends audit records to SREBot_Audit_CL, security_audit events to SREBot_SecurityEvents_CL and the legacy envelope to SREBot_LegacyEvents_CL with the shapes in observability.md, plus a conformance test that every row has exactly the documented columns.
+
+2026-12-10 (TASK-171 plan v3, human-approved after the program-scope assessment): the bot no longer sends to Sentinel itself; the audit stream reaches the three tables through a CloudWatch subscription filter and the organisation's forwarder. The client factory, classify_sentinel_error and the audit capability's Sentinel adapter lose their reason to exist (TASK-171.3 deletes the vendor package). This task shrinks to the line conformance test, row 22.0f, after TASK-171.1. The description above is history.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
