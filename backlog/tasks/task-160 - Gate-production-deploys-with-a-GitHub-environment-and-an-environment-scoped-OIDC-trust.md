@@ -3,10 +3,10 @@ id: TASK-160
 title: >-
   Gate production deploys with a GitHub environment and an environment-scoped
   OIDC trust
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-10-22T15:15:00Z'
-updated_date: '2026-12-10T16:10:00Z'
+updated_date: '2026-12-10T20:21:00Z'
 labels:
   - configuration
 dependencies:
@@ -25,12 +25,30 @@ TASK-111.16 limits manual runs and re-runs of build_and_deploy.yml to repository
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 The sre-bot-apply trust policy accepts the environment subject before any job references the environment
-- [ ] #2 Manual runs and re-runs of the deploy job need an approval from the listed reviewers; the decision on merge deploys is recorded in decisions/deployment.md
-- [ ] #3 Deployment branches for the environment are limited to main
+- [ ] #2 Deployment branches for the environment are limited to main
+- [x] #3 Every job that assumes sre-bot-apply references the production environment, with no required reviewers so merge deploys run on their own; manual runs and re-runs stay admin-only through require-admin.sh; recorded in decisions/deployment.md
+- [x] #4 zizmor reports no finding on the production workflows without their TODO(TASK-160) ignores (per-job permissions, persist-credentials false, versioned pins)
+- [x] #5 docker_vulnerability_scan.yml is deleted and a weekly scheduled ci_container.yml run scans main's image with no credential
+- [ ] #6 One terraform apply and one deploy ran through the environment, then sre-bot-apply trusts only the environment subject (H44)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Approved 2026-12-10 (human, as recommended; OQ1 a, OQ2 a). Plan: tmp/sec-1b/plan.md in the Lane A workspace.
+1. build_and_deploy.yml: environment production on build, deploy and sbom; top-level permissions {}; per-job permissions (build/deploy id-token write + contents read; sbom id-token write + contents write); persist-credentials false; configure-aws-credentials pinned 7474bc46 # v4.3.1 and dns-proxy-action db1dcfd7 # v1.2.2; require-admin.sh kept.
+2. tf_apply.yml: environment production on terragrunt-apply; persist-credentials false.
+3. docker_vulnerability_scan.yml deleted (AdministratorAccess to pull from ECR, Trivy 0.65.0 through a third-party chain, never run); ci_container.yml gains a weekly schedule that builds main with no credential and runs the TASK-213 Trivy gate.
+4. .github/zizmor.yml: TODO(TASK-160) ignores removed for the production workflows; synced files stay ignored under the synced-files reason (H50).
+5. decisions/deployment.md and decisions/toolchain.md: environment, no reviewers and why, scan row, Checks and Changes lines.
+6. Plain environment on every job, no deployment: false (the docs state neither the OIDC subject nor the branch rule in that mode).
+Rollout: H43 (environment + expanded trust) before the merge; H44 (trust contracted) after one apply and one deploy ran through the environment.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-10 (TASK-212): E1 moved here from TASK-212 (not live: sre-bot-apply trusts main only). Scope additions: remove the TODO(TASK-160) ignores in .github/zizmor.yml by fixing them in the same jobs: per-job permissions in build_and_deploy.yml (build and deploy: id-token write, contents read; sbom: id-token write, contents write for the dependency-graph snapshot), persist-credentials false in build_and_deploy, tf_apply, the ECR registry output through env in docker_vulnerability_scan, version comments on the pins. AC #2 as decided: no required reviewers (they would stop every merge deploy); manual runs stay admin-only through require-admin.sh; deployment branches main. The trust change to sre-bot-apply is a change request to the organisation's role repository (H43 expand, H44 contract).
+
+Implemented 2026-12-10: build, deploy and sbom (build_and_deploy.yml) and terragrunt-apply (tf_apply.yml) reference the production environment; top-level permissions {} with per-job permissions; persist-credentials false; dns-proxy-action v1.2.2 and configure-aws-credentials v4.3.1 pins; the sentinel-forward-data-action pin keeps # main with an inline zizmor ignore (no release tags). docker_vulnerability_scan.yml deleted (never run; AdministratorAccess to pull from ECR; Trivy 0.65.0 via security-tools docker-scan v3.2.1 and trivy-action b6643a29, an original pre-compromise commit); ci_container.yml runs weekly on main. zizmor 1.33.1: no findings. Open: AC #1 and #2 are H43 (environment and expanded trust, before the merge); AC #6 is H44 after one apply (this PR's merge runs tf_apply) and one deploy (the next app merge) went through the environment.
 <!-- SECTION:NOTES:END -->

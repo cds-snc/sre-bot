@@ -2,6 +2,10 @@ name: Build containers CI
 
 on:
   workflow_dispatch:
+  # Weekly on main: a new critical CVE with a fix in the image now shipping fails this run, with no
+  # credential (decisions/dependency-scanning.md); GitHub mails the run's failure to the cron's last editor
+  schedule:
+    - cron: "17 10 * * 1"
   pull_request:
       paths-ignore:
       - ".devcontainer/**"

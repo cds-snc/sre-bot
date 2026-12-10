@@ -34,8 +34,8 @@ Current state: Python 3.11 in CI, 3.12 in the venv, **3.14 in the Docker image**
 | Workflow | Role | Trust subject | Needs |
 | --- | --- | --- | --- |
 | `tf_plan.yml` | `sre-bot-plan` | `pull_request` | metadata reads, state bucket and lock table, plan refresh reads |
-| `tf_apply.yml` | `sre-bot-apply` | `ref:refs/heads/main`, then `environment:production` | terraform apply |
-| `build_and_deploy.yml`, `docker_vulnerability_scan.yml` | `sre-bot-apply` | `ref:refs/heads/main`, then `environment:production` | ECR push and scan, ECS deploy |
+| `tf_apply.yml` | `sre-bot-apply` | `environment:production` | terraform apply |
+| `build_and_deploy.yml` | `sre-bot-apply` | `environment:production` | ECR push, ECS deploy, SBOM |
 | `refresh_geodb.yml` | `geodb_refresh_role` (this repo's terraform) | `ref:refs/heads/main` | the GeoLite object |
 
 Every workflow declares its token permissions, actions are pinned by full commit SHA with a version comment naming the release, and zizmor audits `.github/` on every change, failing on findings ([zizmor](https://docs.zizmor.sh/audits/)). An ignore in `.github/zizmor.yml` gives its reason. CODEOWNERS names the owners of `.github/`, `terraform/`, `bin/` and the Dockerfile, and the `main` ruleset requires their review: a pull request can edit the workflow or the zizmor config that audits it, so the gate holds only because a change to `.github/` needs an owner's approval.
@@ -54,7 +54,7 @@ Every workflow declares its token permissions, actions are pinned by full commit
 - Review: a test that reads a repository path outside `app/` has that path in `ci_code.yml`'s `paths`.
 - grep: no `|| true` in Makefile/workflows; no `black` in dependencies; single Python version string across `.python-version`/CI/Dockerfile.
 - Dockerfile: multi-stage, `--locked --no-dev`, non-editable install.
-- CI: zizmor on `.github/**`, blocking. Review: a new cloud role or trust subject matches the CI credentials table; the PR container build has no AWS step.
+- CI: zizmor on `.github/**`, blocking. Review: a new cloud role or trust subject matches the CI credentials table; the PR container build has no AWS step; every job that assumes `sre-bot-apply` has `environment: production`.
 - Review: the uv version in the Dockerfile's `COPY --from` equals `ci_code.yml`'s setup-uv `version`; the runtime stage uninstalls pip.
 - CI: `ci_container.yml` scans the built image with Trivy (critical, fixable), blocking. Review: a Trivy version bump records the new SHA-256 from the release's checksums file after `cosign verify-blob` on that file; no version from 0.69.4 to 0.69.6.
 - Review: the base image digest is the same in both Dockerfile stages; no Renovate rule puts the base image's patch or digest updates behind dashboard approval.
@@ -62,7 +62,7 @@ Every workflow declares its token permissions, actions are pinned by full commit
 
 ## Migration
 
-Tickets: toolchain convergence (Phase 2); import-linter contracts (TASK-18). Tolerated until closed: black formatting, soft-fail mypy, 3.11 CI / 3.12 venv lagging the 3.14 image, optional-dependencies dev group; no import-linter configuration yet; `sre-bot-plan` trusting every ref with ReadOnlyAccess and `sre-bot-apply` holding AdministratorAccess (change requests to the role repository); the production workflows' zizmor findings (TASK-160); the synced workflows' findings, fixed in the site-reliability-engineering file sync.
+Tickets: toolchain convergence (Phase 2); import-linter contracts (TASK-18). Tolerated until closed: black formatting, soft-fail mypy, 3.11 CI / 3.12 venv lagging the 3.14 image, optional-dependencies dev group; no import-linter configuration yet; `sre-bot-plan` trusting every ref with ReadOnlyAccess and `sre-bot-apply` holding AdministratorAccess (change requests to the role repository); `sre-bot-apply` also trusting `ref:refs/heads/main` until one apply and one deploy have run through the `production` environment (TASK-160); the synced workflows' findings, fixed in the site-reliability-engineering file sync.
 
 **Changes:**
 - 2026-09-24: import-linter contracts follow the six layers of plugin-architecture.md and land before any move.
@@ -72,3 +72,4 @@ Tickets: toolchain convergence (Phase 2); import-linter contracts (TASK-18). Tol
 - 2026-12-10: uv pinned by version and digest from Docker Hub's astral/uv (Renovate dates only Docker Hub tags) and by version in CI through setup-uv, one Renovate group; pip removed from the runtime image (Dependabot alert, GHSA-qwm4-qh6w-59xr in the base image's pip) (TASK-202, human).
 - 2026-12-10: base image: patch and digest updates without approval (they were grouped behind the Python 3.15 approval since 2026-11-20); security exemption: python:3.14-slim moved from cea0e604 (Python 3.14.6, Debian 13.6, 3 critical and 56 high OS findings with a fix) to 38252129 (3.14.11, Debian 13.8, pushed 2026-12-09) (TASK-211, human).
 - 2026-12-10: pull requests that build the image fail on a critical vulnerability with a fix (Trivy 0.69.3 by version and SHA-256, no Trivy action) (TASK-213, human).
+- 2026-12-10: production workflows: every job that assumes `sre-bot-apply` runs in the `production` environment (deploys from `main` only, no required reviewers), per-job permissions, no persisted checkout credentials, versioned pins; `docker_vulnerability_scan.yml` removed for a weekly credential-free `ci_container.yml` run (TASK-160, human).

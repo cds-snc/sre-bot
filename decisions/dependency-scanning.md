@@ -19,7 +19,7 @@ Renovate (`renovate.json`, extends `cds-snc/renovate-config`) opens dependency-u
 
 **Renovate's proposals are unaffected.** This record governs whether an *already-merged* vulnerable dependency blocks CI, not how updates are proposed; Renovate PRs continue to open and are reviewed like any other PR, now with this new check running over them too. A fix younger than the dependency cooldown ([toolchain.md](toolchain.md)) does not lock until its PR adds a dated exemption ([runbook](../docs/runbooks/lock-a-security-fix-inside-the-cooldown.md)).
 
-**The Docker/Trivy scan and the OSSF scorecard stay observability, not gates.** Re-enabling `docker_vulnerability_scan.yml`'s schedule (once the upstream Trivy architecture limitation clears) is a tolerated follow-up, not a precondition for this record — it scans the shipped image, a different asset than the dependency graph this record covers.
+**The Docker/Trivy scan and the OSSF scorecard stay observability, not gates.** The shipped image is scanned weekly by a scheduled `ci_container.yml` run on `main`, which builds the image with no cloud credential and fails on a critical vulnerability that has a fix ([toolchain.md](toolchain.md), Base image); it replaces `docker_vulnerability_scan.yml`, which needed the deploy role to pull from ECR. It scans the shipped image, a different asset than the dependency graph this record covers.
 
 ## Consequences
 
@@ -40,3 +40,4 @@ Ticket: TASK-66. Tolerated until closed: no automated dependency-vulnerability g
 **Changes:**
 - 2026-09-24: Migration names epic tickets only; the backlog owns the breakdown.
 - 2026-11-30: the scanner is chosen by requirement instead of named, and a fix inside the dependency cooldown needs an exemption (TASK-196).
+- 2026-12-10: the shipped image is scanned by a weekly credential-free `ci_container.yml` run instead of `docker_vulnerability_scan.yml` (TASK-160, human).

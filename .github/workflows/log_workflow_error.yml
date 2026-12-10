@@ -6,7 +6,6 @@ on:
         - Build and Push to Container Registry
         - Lint, format and test code
         - Build containers CI
-        - Docker vulnerability scan
         - GitHub repository metadata exporter
         - Sync repository labels workflow
         - Scorecards supply-chain security
