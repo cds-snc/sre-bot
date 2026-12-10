@@ -33,6 +33,13 @@ security_group_id = "S057X3XB5FX"
 notify_management_group_id = "S0BC6L00PUG"
 policy_group_id = "S0CHP1YRQNQ"
 
+[webhooks]
+# Instance upgrade job rerun before the management API lists instances: a dry run, then apply,
+# then off (capabilities/webhooks/README.md, run procedure). The 5-minute interval brings the
+# first report about 5 minutes after a deploy.
+upgrade_mode = "dry_run"
+upgrade_interval_minutes = 5
+
 [sre_ops]
 sre_ops_channel_id = "C0388M21LKZ"
 
