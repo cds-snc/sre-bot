@@ -1,10 +1,10 @@
 ---
 id: TASK-145.10.6.2.2
 title: M4b.2b Scheduled view and reschedule in Slack, booking by compare-and-set
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-09T20:56:00Z'
-updated_date: '2026-12-09T23:33:00Z'
+updated_date: '2026-12-10T14:07:00Z'
 labels:
   - incident
   - features
@@ -26,11 +26,11 @@ Stack M layer M4b.2b (production), above M4b.2a. The command and the stale notic
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 An upcoming meeting opens the scheduled view from the command and both buttons; other states open the schedule view as before
-- [ ] #2 Reschedule is role-checked at press and on submission; refusals are private EN/FR lines naming the roles; a past picked time is a field error
-- [ ] #3 A reschedule shows its outcome and refreshes the scheduled view underneath; calendar-only invitees are named and the replace warning shown
-- [ ] #4 Booking writes the reference by compare-and-set; a lost guard deletes a new booking (idempotent, logged), re-reads and shows the current meeting, with no notice or event
-- [ ] #5 incident-management.md :34 and :83, reliability.md and people-and-accounts.md amended with Changes lines; doc-17 updated; ruff, mypy (no new errors in touched files), the four make checks and the full pytest pass
+- [x] #1 An upcoming meeting opens the scheduled view from the command and both buttons; other states open the schedule view as before
+- [x] #2 Reschedule is role-checked at press and on submission; refusals are private EN/FR lines naming the roles; a past picked time is a field error
+- [x] #3 A reschedule shows its outcome and refreshes the scheduled view underneath; calendar-only invitees are named and the replace warning shown
+- [x] #4 Booking writes the reference by compare-and-set; a lost guard deletes a new booking (idempotent, logged), re-reads and shows the current meeting, with no notice or event
+- [x] #5 incident-management.md :34 and :83, reliability.md and people-and-accounts.md amended with Changes lines; doc-17 updated; ruff, mypy (no new errors in touched files), the four make checks and the full pytest pass
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -48,4 +48,15 @@ Tests: schedule_guard (new), schedule_views, schedule_entrypoints. Human before 
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-09 (#1964 review): the reschedule service can answer RescheduleState.CHANGED (the meeting changed after it was read; nothing written): M4b.2b renders it in the outcome view with an EN/FR key telling the person the meeting changed meanwhile and offering the scheduled view again. Before merging, H35 also checks on the dev calendar that an events.patch with a stale If-Match is refused (412).
+
+2026-12-10 (implemented in clone /home/vscode/clones/m4b2b-134218 above #1964, 67609f56):
+- Booking (service/schedule.py): the reference is written by replace_reference expecting the meeting id read (none for a first booking). A conflict counts as lost only when a re-read shows the record naming another meeting (or none): a new booking is then deleted (idempotent; postmortem_meeting_superseded; a failed delete is postmortem_meeting_superseded_delete_failed at error with its id), a replay is left, and the meeting the record names is shown as ALREADY_SCHEDULED with no notice or event. A conflict with the reference unchanged (a legacy record not at end state) keeps today's rule: warn, the booking stands, the next schedule replays.
+- service/meeting.py: prepare_reschedule (role check first, then meeting_state; pickers default as the schedule view's via schedule.default_pickers; calendar_only = event addresses none of the defaulted people's emails match, case-folded) and current_meeting (re-read after CHANGED).
+- Views: build_scheduled_view (time, link, invitee addresses, Reschedule button, no submit), build_reschedule_view (own ids, no dispatch_action: optional datetimepicker, start-after, replace checkbox, prefilled pickers, calendar-only line), build_reschedule_outcome_view (moved, picked unchecked, notice not posted, not-invited role holders as mentions, no slot with result.not_moved, ended, missing, past time, CHANGED with result.changed). New EN/FR keys result.not_moved and result.changed.
+- Handlers: _open_view opens the scheduled view for UPCOMING (an unreadable meeting opens the schedule view, postmortem_meeting_state_unreadable); handle_reschedule_press pushes the reschedule view or the refusal (roles named, ended, missing); handle_reschedule_submission answers a past picked time with response_action errors on the picker, else working view, reschedule, outcome on the pushed view, and refreshes the root view (root_view_id) with the moved meeting or, after CHANGED, the meeting as it now is; a failed refresh is postmortem_scheduled_view_not_refreshed.
+- The locales test's sentence-literal check now skips async def docstrings too (it missed them).
+- Size: ~476 net production code lines in 4 .py files (plan estimate ~290); raised for a ruling at hand-off.
+- Open before merge: H35 (dev workspace: root view refreshed under the pushed view; a stale If-Match refused on events.patch). The task stays In Progress until the human confirms it.
+
+2026-12-10 gates (clone, shared venv, uv run --no-sync): ruff check and ruff format --check clean; lint-imports 19 kept; settings-key-ownership, package-shape, test-seams, task-references OK; mypy 28 errors in 8 files (main's baseline, no touched file); full pytest 10040 passed (a first run failed two legacy-surface tests: the button press built the meeting scheduler for an incident with no meeting reference; fixed, the calendar is not touched without a reference).
 <!-- SECTION:NOTES:END -->

@@ -58,6 +58,8 @@ incident_postmortem:
   result.rescheduled: "La rétro est déplacée au {when}."
   result.picked_unchecked: "Les agendas n'ont pas été vérifiés pour ce moment."
   result.not_invited: "Ces personnes ont un rôle mais ne sont pas invitées : {names}. Remplacez les invités pour les ajouter."
+  result.not_moved: "La rétro reste au moment prévu."
+  result.changed: "La rétro a changé pendant votre choix; elle n'a donc pas été déplacée. Revenez en arrière pour la voir telle qu'elle est, puis replanifiez-la au besoin."
   notice.rescheduled: "La rétro est déplacée au {when} : {url}"
   error.role_required: "Seul le {roles} peut modifier la rétro réservée, ou la personne qui a déclaré l'incident si personne n'a ces rôles."
   error.meeting_ended: "Cette rétro a déjà eu lieu, elle ne peut donc pas être modifiée."

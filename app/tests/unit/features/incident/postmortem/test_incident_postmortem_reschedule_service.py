@@ -17,6 +17,8 @@ The assertions pin these rules:
 - The notice and the rescheduled event follow a patch, and only a patch.
 - The patch applies only to the meeting as it was read: a meeting changed meanwhile
   (another reschedule, a hand edit) is an outcome with nothing posted or sent.
+- The reschedule view's prefill is role-checked first, defaults the pickers as the
+  schedule view does, and names the event's invitees no picked person accounts for.
 """
 
 from collections.abc import Mapping
@@ -55,8 +57,11 @@ from features.incident.postmortem.domain import Attendee, HolidayLookupFailure, 
 from features.incident.postmortem.interfaces import MeetingRescheduledEvent
 from features.incident.postmortem.service.meeting import (
     Invitees,
+    MeetingState,
     RescheduleRequest,
     RescheduleState,
+    current_meeting,
+    prepare_reschedule,
     reschedule,
 )
 from features.incident.postmortem.service.schedule import SchedulePorts
@@ -466,3 +471,70 @@ async def test_an_archived_channel_gets_no_notice_but_the_event_is_sent() -> Non
     assert result.data.notice_posted is False
     assert _posts(ports) == ()
     assert len(_sent(ports)) == 1
+
+
+async def _prepare(ports: SchedulePorts, user_id: str = "U0IC") -> Any:
+    return await prepare_reschedule(ports, CONVERSATION, user_id=user_id, roles=ROLES, now=NOW)
+
+
+async def test_the_prefill_is_role_checked_before_any_calendar_call() -> None:
+    ports = _ports(_incident())
+    _scheduler(ports).fail_with = OperationResult.transient_error("calendar down", "CALENDAR_DOWN")
+
+    result = await _prepare(ports, "U0STRANGER")
+
+    assert result.error_code == ErrorCode.INCIDENT_ROLE_REQUIRED
+
+
+async def test_the_prefill_requires_the_role_holders_invites_the_others_and_names_calendar_only_invitees() -> None:
+    ports = _ports(_incident())
+
+    result = await _prepare(ports)
+
+    assert result.is_success
+    prefill = result.data
+    assert prefill.state is MeetingState.UPCOMING
+    assert prefill.meeting.id == MEETING_ID
+    assert (prefill.required, prefill.optional) == (("U0IC", "U0OPS"), ("U0BO",))
+    assert prefill.calendar_only == ("guest@example.org",)
+
+
+async def test_an_address_matches_a_picked_person_whatever_its_case() -> None:
+    ports = _ports(_incident(), meeting=_meeting(attendees=("IC@Example.org", "bo@example.org")))
+
+    result = await _prepare(ports)
+
+    assert result.data.calendar_only == ()
+
+
+@pytest.mark.parametrize(
+    ("meeting", "state"),
+    [(_meeting(NOW - timedelta(days=1)), MeetingState.ENDED), (_meeting(), MeetingState.MISSING)],
+)
+async def test_a_meeting_that_is_not_upcoming_has_no_prefill(meeting: ScheduledMeeting, state: MeetingState) -> None:
+    ports = _ports(_incident(), meeting=meeting)
+    if state is MeetingState.MISSING:
+        await _scheduler(ports).delete(MEETING_ID)
+
+    result = await _prepare(ports)
+
+    assert result.data.state is state
+    assert (result.data.required, result.data.optional, result.data.calendar_only) == ((), (), ())
+
+
+async def test_a_failed_calendar_read_fails_the_prefill() -> None:
+    ports = _ports(_incident())
+    _scheduler(ports).fail_with = OperationResult.transient_error("calendar down", "CALENDAR_DOWN")
+
+    result = await _prepare(ports)
+
+    assert result.error_code == "CALENDAR_DOWN"
+
+
+async def test_the_current_meeting_is_read_through_the_conversations_incident() -> None:
+    ports = _ports(_incident())
+
+    result = await current_meeting(ports, CONVERSATION, now=NOW)
+
+    assert (result.data.state, result.data.meeting.id) == (MeetingState.UPCOMING, MEETING_ID)
+    assert (await current_meeting(_ports(), CONVERSATION, now=NOW)).status is OperationStatus.NOT_FOUND

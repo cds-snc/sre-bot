@@ -9,14 +9,21 @@ year the search spans are read (a failure proceeds without them or refuses, as t
 setting says), the calendars are read once for the whole search, and the domain
 picks the slot. The writes then run in a fixed order: the meeting (the commit
 point), the incident's reference to it, the channel notice when the conversation is
-writable, and one scheduled event. A failed reference write or notice is logged and
-never undoes the booking. After a failed reference write the next schedule replays the
+writable, and one scheduled event. The reference is written by compare-and-set on the
+meeting id the schedule read (none for a first booking). When another booking wrote a
+different meeting meanwhile, the meeting just booked would be tracked by nothing: a new
+one is deleted (its invitees get the cancellation; a failed delete is logged at error
+with its id), a replayed one is left, and the person is shown the meeting the record now
+names, with no notice and no event (decisions/reliability.md, compensation). Any other
+failed reference write or notice is logged and never undoes the booking. After a failed
+reference write the next schedule replays the
 same key and gets the same meeting back, marked replayed: it writes the reference again
 and shows the meeting, and posts no second notice and sends no second event (one of each
 per booked meeting). A notice that was not posted is reported to the person through
 ``notice_posted`` and not retried: a later schedule shows the meeting and posts nothing.
 
-``prepare_schedule`` fills the view's two pickers, and ``preview`` names who cannot
+``prepare_schedule`` fills the view's two pickers (``default_pickers``, shared with the
+reschedule view), and ``preview`` names who cannot
 be counted on before the person submits. ``role_holders`` and the reads, the notice
 and the failure helpers below are shared with the reschedule (service/meeting.py).
 """
@@ -31,6 +38,7 @@ import structlog
 
 from contracts.languages import MultilingualText
 from contracts.operations import OperationResult
+from contracts.operations.codes import ErrorCode
 from contracts.operations.status import OperationStatus
 from contracts.workplace import WorkplaceSystem
 from features.incident.core.api import (
@@ -168,12 +176,23 @@ async def prepare_schedule(
     if not found.is_success or found.data is None:
         return as_failure(found)
     incident = found.data
+    required, optional = await default_pickers(conversations, conversation, incident, opener=opener)
+    return OperationResult.success(SchedulePrefill(incident=incident, required=required, optional=optional))
+
+
+async def default_pickers(
+    conversations: IncidentConversation, conversation: ConversationReference, incident: Incident, *, opener: str
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The pickers' defaults: the role holders (or ``opener``) must attend, the conversation's other members are invited.
+
+    Members that cannot be read leave the invited set empty, logged at warning.
+    """
     required = role_holders(incident) or (opener,)
     members = await conversations.members(conversation)
     if not members.is_success or members.data is None:
         logger.warning("postmortem_members_unreadable", incident_id=incident.id, error_code=members.error_code)
     optional = tuple(member for member in members.data or () if member not in required)
-    return OperationResult.success(SchedulePrefill(incident=incident, required=required, optional=optional))
+    return required, optional
 
 
 async def preview(
@@ -269,7 +288,9 @@ async def schedule(
         return as_failure(booked)
     meeting = booked.data.meeting
 
-    await _write_reference(ports, incident, meeting, meeting_tenant)
+    winner = await _write_reference(ports, incident, meeting, meeting_tenant)
+    if winner is not None:
+        return await _superseded(ports, winner, meeting, replayed=booked.data.replayed)
     if booked.data.replayed:
         logger.info("postmortem_meeting_replayed", incident_id=incident.id, meeting_id=meeting.id)
         return OperationResult.success(ScheduleOutcome(state=ScheduleState.ALREADY_SCHEDULED, meeting=meeting))
@@ -348,13 +369,62 @@ def _meeting_request(
     )
 
 
-async def _write_reference(ports: SchedulePorts, incident: Incident, meeting: ScheduledMeeting, tenant: str) -> None:
+async def _write_reference(ports: SchedulePorts, incident: Incident, meeting: ScheduledMeeting, tenant: str) -> Incident | None:
+    """Write the reference expecting the meeting id read; the incident as re-read when another meeting won, else ``None``.
+
+    A failure that leaves the record naming the meeting read (a record that cannot take
+    the write, or a failed store call) is logged at warning and the booking stands.
+    """
+    read = incident.postmortem_meeting.vendor_id if incident.postmortem_meeting is not None else None
     reference = PostmortemMeetingReference(system=WorkplaceSystem.GOOGLE, tenant=tenant, vendor_id=meeting.id, url=meeting.url)
-    written = await ports.incidents.set_reference(incident.id, ReferenceKind.POSTMORTEM_MEETING, reference)
-    if not written.is_success:
-        logger.warning(
-            "postmortem_meeting_reference_failed", incident_id=incident.id, meeting_id=meeting.id, error_code=written.error_code
+    written = await ports.incidents.replace_reference(
+        incident.id, ReferenceKind.POSTMORTEM_MEETING, reference, expected_vendor_id=read
+    )
+    if written.is_success:
+        return None
+    if written.error_code == ErrorCode.INCIDENT_RECORD_CONFLICT:
+        current = await ports.incidents.get(incident.id)
+        if current.is_success and current.data is not None:
+            stored = current.data.postmortem_meeting
+            if (stored.vendor_id if stored is not None else None) != read:
+                return current.data
+    logger.warning(
+        "postmortem_meeting_reference_failed", incident_id=incident.id, meeting_id=meeting.id, error_code=written.error_code
+    )
+    return None
+
+
+async def _superseded(
+    ports: SchedulePorts, incident: Incident, lost: ScheduledMeeting, *, replayed: bool
+) -> OperationResult[ScheduleOutcome]:
+    """Undo a new booking another meeting won over, then show the meeting the record names."""
+    current = incident.postmortem_meeting
+    current_id = current.vendor_id if current is not None else None
+    if not replayed:
+        deleted = await ports.scheduler.delete(lost.id)
+        if not deleted.is_success:
+            logger.error(
+                "postmortem_meeting_superseded_delete_failed",
+                incident_id=incident.id,
+                meeting_id=lost.id,
+                current_meeting_id=current_id,
+                error_code=deleted.error_code,
+            )
+    logger.info(
+        "postmortem_meeting_superseded",
+        incident_id=incident.id,
+        meeting_id=lost.id,
+        current_meeting_id=current_id,
+        replayed=replayed,
+    )
+    if current is None:
+        return OperationResult.permanent_error(
+            "the incident's meeting was removed while booking", ErrorCode.INCIDENT_RECORD_CONFLICT
         )
+    shown = await ports.scheduler.get(current.vendor_id)
+    if not shown.is_success or shown.data is None:
+        return as_failure(shown)
+    return OperationResult.success(ScheduleOutcome(state=ScheduleState.ALREADY_SCHEDULED, meeting=shown.data))
 
 
 async def post_notice(

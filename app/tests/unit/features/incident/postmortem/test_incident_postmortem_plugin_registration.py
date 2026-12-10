@@ -17,6 +17,8 @@ from features.incident.postmortem.entrypoints.slack import LEGACY_SCHEDULE_VALUE
 from features.incident.postmortem.entrypoints.slack_views import (
     OPTIONAL_ACTION_ID,
     REQUIRED_ACTION_ID,
+    RESCHEDULE_ACTION_ID,
+    RESCHEDULE_CALLBACK_ID,
     SCHEDULE_CALLBACK_ID,
     START_AFTER_ACTION_ID,
 )
@@ -46,7 +48,7 @@ def test_the_schedule_command_is_registered_under_sre_incident() -> None:
     assert (command["command"], command["parent"]) == ("schedule", "sre.incident")
 
 
-def test_the_view_previews_submission_and_stale_notice_button_are_registered() -> None:
+def test_the_view_previews_submissions_buttons_and_stale_notice_button_are_registered() -> None:
     registrar = _registered()
 
     assert set(registrar.block_actions) == {
@@ -54,8 +56,9 @@ def test_the_view_previews_submission_and_stale_notice_button_are_registered() -
         OPTIONAL_ACTION_ID,
         START_AFTER_ACTION_ID,
         SCHEDULE_POSTMORTEM_ACTION_ID,
+        RESCHEDULE_ACTION_ID,
     }
-    assert set(registrar.view_submissions) == {SCHEDULE_CALLBACK_ID}
+    assert set(registrar.view_submissions) == {SCHEDULE_CALLBACK_ID, RESCHEDULE_CALLBACK_ID}
 
 
 def test_posted_attachment_notices_reach_the_schedule_button_through_the_value_scoped_alias() -> None:

@@ -24,6 +24,11 @@ meeting (decisions/incident-management.md, Postmortem).
 6. The channel notice is then posted when the conversation is writable, and one
    rescheduled event is sent. The incident record is not written: the meeting keeps
    its id.
+
+``prepare_reschedule`` fills the reschedule view after the same role check: the
+pickers default as the schedule view's do, and the event's invitees that none of the
+picked people's addresses account for are named, since replacing the invitees removes
+them (a person known only by an address cannot be put in a picker).
 """
 
 from collections.abc import Collection
@@ -61,6 +66,7 @@ from features.incident.postmortem.interfaces import MeetingRescheduledEvent, Sch
 from features.incident.postmortem.service.schedule import (
     SchedulePorts,
     as_failure,
+    default_pickers,
     post_notice,
     read_attendees,
     read_busy,
@@ -151,6 +157,73 @@ class RescheduleOutcome:
     holidays_unavailable: bool = False
     not_invited: tuple[str, ...] = ()
     notice_posted: bool = False
+
+
+@dataclass(frozen=True)
+class ReschedulePrefill:
+    """The reschedule view's defaults, or the state that leaves nothing to reschedule.
+
+    Attributes:
+        state: Where the meeting stands; only ``UPCOMING`` carries pickers.
+        meeting: The meeting as the calendar holds it, when it does.
+        required: Accounts who must attend by default.
+        optional: Accounts invited by default.
+        calendar_only: The event's invitee addresses no defaulted account has.
+    """
+
+    state: MeetingState
+    meeting: ScheduledMeeting | None = None
+    required: tuple[str, ...] = ()
+    optional: tuple[str, ...] = ()
+    calendar_only: tuple[str, ...] = ()
+
+
+async def prepare_reschedule(
+    ports: SchedulePorts,
+    conversation: ConversationReference,
+    *,
+    user_id: str,
+    roles: Collection[IncidentRole],
+    now: datetime,
+) -> OperationResult[ReschedulePrefill]:
+    """Role-check ``user_id``, then default the reschedule view from the meeting as it stands.
+
+    Returns:
+        The prefill; the store's refusal, the role refusal (``INCIDENT_ROLE_REQUIRED``),
+        or a failed calendar or directory read as their classified results.
+    """
+    found = await find_incident_for_conversation(ports.incidents, conversation)
+    if not found.is_success or found.data is None:
+        return as_failure(found)
+    incident = found.data
+    allowed = check_incident_role(incident, user_id, roles)
+    if not allowed.is_success:
+        return as_failure(allowed)
+    view = await meeting_state(ports.scheduler, incident, now=now)
+    if not view.is_success or view.data is None:
+        return as_failure(view)
+    if view.data.state is not MeetingState.UPCOMING or view.data.meeting is None:
+        return OperationResult.success(ReschedulePrefill(view.data.state, view.data.meeting))
+    meeting = view.data.meeting
+    required, optional = await default_pickers(ports.conversations, conversation, incident, opener=user_id)
+    emails = await ports.attendees.emails_for(conversation, tuple(dict.fromkeys(required + optional)))
+    if not emails.is_success or emails.data is None:
+        return as_failure(emails)
+    known = {address.strip().casefold() for address in emails.data.values() if address}
+    calendar_only = tuple(address for address in dict.fromkeys(meeting.attendees) if address.strip().casefold() not in known)
+    return OperationResult.success(
+        ReschedulePrefill(MeetingState.UPCOMING, meeting, required=required, optional=optional, calendar_only=calendar_only)
+    )
+
+
+async def current_meeting(
+    ports: SchedulePorts, conversation: ConversationReference, *, now: datetime
+) -> OperationResult[MeetingView]:
+    """Find the conversation's incident and derive where its meeting stands; a refusal or failed read is returned classified."""
+    found = await find_incident_for_conversation(ports.incidents, conversation)
+    if not found.is_success or found.data is None:
+        return as_failure(found)
+    return await meeting_state(ports.scheduler, found.data, now=now)
 
 
 async def meeting_state(scheduler: MeetingScheduler, incident: Incident, *, now: datetime) -> OperationResult[MeetingView]:
