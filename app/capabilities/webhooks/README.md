@@ -55,7 +55,10 @@ legacy path and the legacy on/off switch keeps working. It ships with `[webhooks
   `failures` and `pending` 0 (a failed read also reports `pending` 0). A pull request then sets the mode back to `off`:
   one record the job refuses (the legacy create accepts a spaces-only name) fails every run while
   the mode is on. A developer switches it on for themselves with `WEBHOOKS__UPGRADE_MODE` in `app/.env`.
-- **Runs so far.** Production: applied 2026-12-01, off since (123 records, one run).
+- **Runs so far.** Production: applied 2026-12-01, off since (123 records, one run); dry run on
+  again from 2026-12-10 (123 scanned, 0 to upgrade) as a guard until the management API is lit; then
+  apply only if a report shows records to upgrade, then off. Read production with
+  `env -u AWS_ENDPOINT_URL_DYNAMODB` in the devcontainer, or the counts come from the local table.
 - **Rerun.** The legacy create writes records without the marker until it is deleted, so run the job
   again before the instances are assigned a protocol, before the management API lists them (it reads
   by `instance_ref`) and after the legacy create is gone; confirm a complete run before the job is deleted.

@@ -23,12 +23,23 @@ at a time; the declarer, on-call people and the configured groups are invited on
 each, a group only when its id is configured; a failing on-call source invites
 nobody and says so; the initial status comes from the policy; the caller's progress
 is told once the declarer is invited, and never when there is no conversation (a
-recording progress reads the conversation's invites at the moment it is told). The run
-logs each step's duration in seconds (decisions/observability.md), and how long after
-its start the announcement was posted, so a slow step shows in production logs.
+recording progress reads the conversation's invites at the moment it is told). In the
+later phase the on-call lookup, the report copy, the video call create and the
+channel's set-up run at the same time while the record is written one reference at a
+time: gated fakes (each waits on an ``asyncio.Event`` the other sets, bounded by a
+timeout) only finish when both calls run at once, and a test-local store refuses a
+reference write that starts while another is running, as a versioned store refuses a
+stale one. The channel's posts keep one order whichever call finishes first; an
+exception in one call is raised only once every other call finished, each created
+reference is stored, the stored report is filled and the channel's posts are made, so a
+retry, which skips what the record already names, leaves nothing undone. The run logs
+its duration and each step's duration in seconds
+(decisions/observability.md; the later phase's steps overlap), and how long after its
+start the announcement was posted, so a slow step shows in production logs.
 """
 
-from collections.abc import Sequence
+import asyncio
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import Any
@@ -56,6 +67,7 @@ from features.incident.core.api import (
     ConversationReference,
     Incident,
     MessageReference,
+    ReferenceKind,
     ReportPlacement,
     ReportReference,
     VideoCallReference,
@@ -754,7 +766,7 @@ class NoRecord(InMemoryIncidentStore):
         return OperationResult.transient_error("store unavailable")
 
 
-def _event(events: list[dict[str, object]], name: str) -> dict[str, object]:
+def _event(events: Sequence[Mapping[str, object]], name: str) -> Mapping[str, object]:
     [event] = [event for event in events if event["event"] == name]
     return event
 
@@ -772,6 +784,8 @@ async def test_the_declared_event_carries_each_steps_duration_in_seconds_and_whe
     announced = declared["announced_after_s"]
     assert isinstance(announced, float)
     assert announced >= declared["record_duration_s"]  # type: ignore[operator]
+    total = declared["duration_s"]
+    assert isinstance(total, float) and total >= announced
 
 
 async def test_without_an_announcement_channel_the_event_has_no_announcement_time() -> None:
@@ -794,3 +808,218 @@ async def test_a_refused_record_write_logs_how_long_the_write_took() -> None:
     assert result.status is OperationStatus.TRANSIENT_ERROR
     failed = _event(events, "incident_declare_record_failed")
     assert isinstance(failed["record_duration_s"], float) and failed["record_duration_s"] >= 0
+
+
+GATE_TIMEOUT_S = 2.0
+
+
+class Gates:
+    """One event per call that has started; a gated fake waits for the other's, so it finishes only when both run at once."""
+
+    def __init__(self) -> None:
+        self.report = asyncio.Event()
+        self.video_call = asyncio.Event()
+
+    async def meet(self, started: asyncio.Event, other: asyncio.Event) -> None:
+        started.set()
+        await asyncio.wait_for(other.wait(), GATE_TIMEOUT_S)
+
+
+class GatedReports(InMemoryIncidentReport):
+    def __init__(self, gates: Gates, *, raises: bool = False, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._gates = gates
+        self._raises = raises
+
+    async def create_from_template(
+        self, title: str, placement: ReportPlacement | None = None
+    ) -> OperationResult[ReportReference]:
+        await self._gates.meet(self._gates.report, self._gates.video_call)
+        if self._raises:
+            raise RuntimeError("Drive client bug")
+        return await super().create_from_template(title, placement)
+
+
+class GatedVideoCalls(InMemoryVideoCall):
+    def __init__(self, gates: Gates, *, raises: bool = False) -> None:
+        super().__init__()
+        self._gates = gates
+        self._raises = raises
+
+    async def create(self) -> OperationResult[VideoCallReference]:
+        await self._gates.meet(self._gates.video_call, self._gates.report)
+        if self._raises:
+            raise RuntimeError("Meet client bug")
+        return await super().create()
+
+
+class OneWriteAtATime(InMemoryIncidentStore):
+    """Refuses a reference write that starts while another is running, as a versioned store refuses a stale write."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._writing = 0
+
+    async def set_reference(self, incident_id: str, kind: ReferenceKind, reference: Any) -> OperationResult[Incident]:
+        self._writing += 1
+        try:
+            await asyncio.sleep(0)
+            if self._writing > 1:
+                return OperationResult.error(
+                    status=OperationStatus.PERMANENT_ERROR,
+                    message="stale version",
+                    error_code=ErrorCode.INCIDENT_RECORD_CONFLICT,
+                )
+            return await super().set_reference(incident_id, kind, reference)
+        finally:
+            self._writing -= 1
+
+
+def _gated_world(gates: Gates, *, report_raises: bool = False, video_call_raises: bool = False) -> World:
+    world = replace(_world(), incidents=OneWriteAtATime())
+    world.reports = GatedReports(gates, raises=report_raises, next_ids=["D0REPORT"])
+    world.video_calls = GatedVideoCalls(gates, raises=video_call_raises)
+    return world
+
+
+async def test_the_report_copy_and_the_video_call_create_run_at_once_and_both_references_are_stored() -> None:
+    world = _gated_world(Gates())
+
+    declared = await _declare(world)
+
+    stored = (await world.incidents.get(declared.incident.id)).data
+    assert stored is not None
+    assert stored.report is not None and stored.report.vendor_id == "D0REPORT"
+    assert stored.video_call is not None and stored.video_call.vendor_id == "spaces/call-1"
+    assert declared.report.outcome is StageOutcome.DONE
+    assert declared.video_call.outcome is StageOutcome.DONE
+    assert world.reports.placeholders_of(stored.report)["{{on-call}}"] == "2"
+
+
+class SlowReports(InMemoryIncidentReport):
+    """Gives way to every other call several times before copying, so the report is the last call to finish."""
+
+    async def create_from_template(
+        self, title: str, placement: ReportPlacement | None = None
+    ) -> OperationResult[ReportReference]:
+        for _ in range(10):
+            await asyncio.sleep(0)
+        return await super().create_from_template(title, placement)
+
+
+async def test_the_channels_posts_keep_their_order_whichever_call_finishes_first() -> None:
+    world = _world(oncall=InMemoryOnCallLookup())
+    world.reports = SlowReports(next_ids=["D0REPORT"])
+
+    declared = await _declare(world, _request(severity=Severity.SEV2, source_alert=ALERT))
+
+    assert world.conversations.posts_in(_channel(declared)) == (
+        "report D0REPORT",
+        "meet https://meet.google.com/call-1",
+        "severity SEV2",
+        f"alert {ALERT.message_id}",
+        "nobody on call invited",
+        "next steps",
+    )
+    assert world.conversations.bookmarks_of(_channel(declared)) == (
+        ("Report", "https://docs.google.com/document/d/D0REPORT/edit"),
+        ("Meet", "https://meet.google.com/call-1"),
+        ("Alert", ALERT.url),
+    )
+
+
+class NoReport(InMemoryIncidentReport):
+    async def create_from_template(
+        self, title: str, placement: ReportPlacement | None = None
+    ) -> OperationResult[ReportReference]:
+        return OperationResult.transient_error("Drive down")
+
+
+async def test_a_failed_report_copy_still_stores_the_video_call() -> None:
+    world = _world()
+    world.reports = NoReport()
+
+    declared = await _declare(world)
+
+    assert declared.report.outcome is StageOutcome.FAILED
+    assert declared.incident.report is None
+    assert declared.video_call.outcome is StageOutcome.DONE
+    stored = (await world.incidents.get(declared.incident.id)).data
+    assert stored is not None and stored.video_call is not None
+    assert world.conversations.posts_in(_channel(declared)) == ("meet https://meet.google.com/call-1", "next steps")
+
+
+@pytest.mark.parametrize(
+    ("report_raises", "video_call_raises"),
+    [pytest.param(True, False, id="report_copy_raises"), pytest.param(False, True, id="video_call_create_raises")],
+)
+async def test_an_exception_in_one_call_is_raised_once_the_other_finished_and_its_reference_is_stored(
+    report_raises: bool, video_call_raises: bool
+) -> None:
+    world = _gated_world(Gates(), report_raises=report_raises, video_call_raises=video_call_raises)
+
+    with pytest.raises(RuntimeError):
+        await declare(_request(), world.ports(), POLICY, Texts())
+
+    stored = (await world.incidents.get(incident_id_for(KEY))).data
+    assert stored is not None
+    assert (stored.report is None) is report_raises
+    assert (stored.video_call is None) is video_call_raises
+    held = await world.claims.claim(declare_claim_key(incident_id_for(KEY)))
+    assert held.claim_token is not None
+
+
+class RaisingOnCall(InMemoryOnCallLookup):
+    """An on-call source whose client raises, as an unexpected bug would."""
+
+    async def on_call_now(
+        self, reference: ScheduleReference, *, rotation: str | None = None
+    ) -> OperationResult[tuple[OnCallPerson, ...]]:
+        raise RuntimeError("on-call client bug")
+
+
+async def test_a_raising_video_call_still_fills_the_stored_report_and_makes_the_posts_before_raising() -> None:
+    world = _gated_world(Gates(), video_call_raises=True)
+
+    with pytest.raises(RuntimeError, match="Meet client bug"):
+        await declare(_request(), world.ports(), POLICY, Texts())
+
+    stored = (await world.incidents.get(incident_id_for(KEY))).data
+    assert stored is not None and stored.report is not None and stored.conversation is not None
+    assert world.reports.placeholders_of(stored.report)["{{on-call}}"] == "2"
+    assert world.conversations.posts_in(stored.conversation) == ("report D0REPORT", "next steps")
+    assert world.conversations.bookmarks_of(stored.conversation) == (
+        ("Report", "https://docs.google.com/document/d/D0REPORT/edit"),
+    )
+
+
+async def test_a_raising_on_call_lookup_still_fills_the_report_and_posts_that_nobody_was_invited_before_raising() -> None:
+    world = _world(oncall=RaisingOnCall())
+
+    with pytest.raises(RuntimeError, match="on-call client bug"):
+        await declare(_request(), world.ports(), POLICY, Texts())
+
+    stored = (await world.incidents.get(incident_id_for(KEY))).data
+    assert stored is not None and stored.report is not None and stored.conversation is not None
+    assert world.reports.placeholders_of(stored.report)["{{on-call}}"] == "0"
+    assert world.conversations.posts_in(stored.conversation) == (
+        "report D0REPORT",
+        "meet https://meet.google.com/call-1",
+        "nobody on call invited",
+        "next steps",
+    )
+
+
+async def test_a_retry_after_a_raise_leaves_the_report_filled_and_posts_nothing_twice() -> None:
+    world = _gated_world(Gates(), video_call_raises=True)
+    with pytest.raises(RuntimeError):
+        await declare(_request(), world.ports(), POLICY, Texts())
+    world.video_calls = InMemoryVideoCall()
+
+    retried = await _declare(world)
+
+    stored = (await world.incidents.get(retried.incident.id)).data
+    assert stored is not None and stored.report is not None and stored.video_call is not None
+    assert world.reports.placeholders_of(stored.report)["{{on-call}}"] == "2"
+    assert world.conversations.posts_in(_channel(retried)).count("report D0REPORT") == 1
+    assert "meet https://meet.google.com/call-1" in world.conversations.posts_in(_channel(retried))

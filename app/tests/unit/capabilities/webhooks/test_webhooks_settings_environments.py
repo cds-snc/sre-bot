@@ -24,6 +24,11 @@ def _resolved(environment: str) -> tuple[UpgradeMode, int, int, int]:
     )
 
 
-@pytest.mark.parametrize("environment", ["ci", "local", "production"])
-def test_every_environment_leaves_the_upgrade_job_off_between_runs(environment: str) -> None:
+@pytest.mark.parametrize("environment", ["ci", "local"])
+def test_development_environments_leave_the_upgrade_job_off(environment: str) -> None:
     assert _resolved(environment) == (UpgradeMode.OFF, 30, 900, 1000)
+
+
+def test_production_dry_runs_the_upgrade_job_every_five_minutes() -> None:
+    """Production rereads the table every 5 minutes so the rerun's report follows a deploy closely."""
+    assert _resolved("production") == (UpgradeMode.DRY_RUN, 5, 900, 1000)
