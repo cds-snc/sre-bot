@@ -6,13 +6,16 @@ every instance language from a button (a line per language in a body, " / " in a
 input label, the first language in a title Slack caps), the metadata round trip,
 the rules sentence built from the settings, the preview's warnings, and the
 outcome views. The texts tests pin the shared order of the notice and the meeting
-label, and the meeting time in each language with that date's zone abbreviation.
+label, and the meeting time in each language with that date's zone abbreviation. A person
+known only by a calendar address is named by that address; the rescheduled notice
+and the role names a refusal lists read in each language.
 """
 
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from features.incident.common.vocabulary import IncidentRole
 from features.incident.core.api import MeetingStatus, ScheduledMeeting
 from features.incident.postmortem.domain import Attendee, AttendeeOverview, NoSlotReason, SlotPolicy, SlotSearch
 from features.incident.postmortem.entrypoints.slack_views import (
@@ -25,7 +28,7 @@ from features.incident.postmortem.entrypoints.slack_views import (
     build_working_view,
     read_metadata,
 )
-from features.incident.postmortem.entrypoints.texts import CatalogueScheduleTexts, when_text
+from features.incident.postmortem.entrypoints.texts import CatalogueScheduleTexts, roles_text, when_text
 from features.incident.postmortem.service.schedule import ScheduleOutcome, ScheduleState
 from features.incident.postmortem.settings import IncidentPostmortemSettings
 from tests.factories.incident import incident_on
@@ -267,3 +270,53 @@ def test_a_posted_notice_or_an_existing_meeting_says_nothing_about_the_channel(o
     texts = _texts(build_outcome_view(outcome, languages=ENGLISH, channel_id="C0INC", policy=_policy()))
 
     assert "was not told" not in texts
+
+
+def test_a_person_known_only_by_their_calendar_address_is_named_by_it() -> None:
+    overview = AttendeeOverview(always_busy=(Attendee(None, "guest@example.org", False),), unknown=())
+
+    texts = _texts(_view(ENGLISH, overview))
+
+    assert "Busy for the whole search: guest@example.org" in texts
+    assert "<@None>" not in texts
+
+
+def test_an_attendee_needs_an_account_or_an_address() -> None:
+    with pytest.raises(ValueError, match="account or an email"):
+        Attendee(None, None, False)
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("en-US", "The retro moved to Wednesday, December 2, 2026 at 13:00 EST: https://calendar.example/abc123"),
+        ("fr-FR", "La rétro est déplacée au mercredi 2 décembre 2026 à 13:00 EST : https://calendar.example/abc123"),
+    ],
+)
+def test_the_rescheduled_notice_names_the_new_time_and_link(language: str, expected: str) -> None:
+    notice = CatalogueScheduleTexts(BOTH, _policy()).rescheduled_notice(MEETING)
+
+    assert [part for part, _ in notice.parts] == list(BOTH)
+    assert dict(notice.parts)[language] == expected
+
+
+@pytest.mark.parametrize(
+    ("roles", "language", "expected"),
+    [
+        ((IncidentRole.INCIDENT_COMMANDER,), "en-US", "incident commander"),
+        (
+            (IncidentRole.POSTMORTEM_OWNER, IncidentRole.INCIDENT_COMMANDER, IncidentRole.OPERATIONS_LEAD),
+            "en-US",
+            "incident commander, operations lead or postmortem owner",
+        ),
+        (
+            (IncidentRole.INCIDENT_COMMANDER, IncidentRole.POSTMORTEM_OWNER),
+            "fr-FR",
+            "commandant d'incident ou responsable du postmortem",
+        ),
+    ],
+)
+def test_the_allowed_roles_read_as_one_phrase_in_role_order(
+    roles: tuple[IncidentRole, ...], language: str, expected: str
+) -> None:
+    assert roles_text(roles, language) == expected

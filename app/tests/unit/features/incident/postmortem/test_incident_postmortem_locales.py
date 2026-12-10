@@ -28,7 +28,19 @@ def test_en_and_fr_have_the_same_keys() -> None:
 
 
 @pytest.mark.parametrize("filename", _FILES)
-@pytest.mark.parametrize("key", ["schedule.title", "working.title", "schedule.submit", "schedule.close", "result.close"])
+@pytest.mark.parametrize(
+    "key",
+    [
+        "schedule.title",
+        "working.title",
+        "schedule.submit",
+        "schedule.close",
+        "result.close",
+        "reschedule.title",
+        "reschedule.submit",
+        "reschedule.close",
+    ],
+)
 def test_capped_labels_fit_slacks_limit(filename: str, key: str) -> None:
     assert len(_catalogue(filename)[key]) <= _SLACK_TITLE_LIMIT
 

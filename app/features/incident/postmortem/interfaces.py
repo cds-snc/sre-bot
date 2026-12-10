@@ -4,8 +4,8 @@
 search skips; ``adapters/canada_holidays.py`` is the Canada Holidays API one and
 ``adapters/in_memory.py`` the fake. ``AttendeeDirectory`` resolves attendee
 emails (where the people capability's resolution plugs in),
-``PostmortemEventSink`` receives the scheduled event, and ``ScheduleTexts`` gives
-the schedule service its wording, rendered by the entry-point layer from the
+``PostmortemEventSink`` receives the scheduled and rescheduled events, and
+``ScheduleTexts`` gives the schedule and reschedule services their wording, rendered by the entry-point layer from the
 catalogues.
 """
 
@@ -62,12 +62,29 @@ class MeetingScheduledEvent:
     at: datetime
 
 
+@dataclass(frozen=True)
+class MeetingRescheduledEvent:
+    """A postmortem meeting moved: the scheduled event's fields plus where it moved from and to."""
+
+    incident_id: str
+    conversation_id: str
+    user_id: str
+    meeting_id: str
+    previous_start: datetime
+    start: datetime
+    at: datetime
+
+
 @runtime_checkable
 class PostmortemEventSink(Protocol):
     """Interface receiving the postmortem's auditable events; a failed send is logged by the sink, never raised."""
 
     async def send_meeting_scheduled(self, event: MeetingScheduledEvent) -> None:
         """Send one event for a booked or recreated meeting."""
+        ...
+
+    async def send_meeting_rescheduled(self, event: MeetingRescheduledEvent) -> None:
+        """Send one event for a meeting moved to another time."""
         ...
 
 
@@ -93,4 +110,8 @@ class ScheduleTexts(Protocol):
 
     def scheduled_notice(self, meeting: ScheduledMeeting, *, recreated: bool, holidays_unavailable: bool) -> MultilingualText:
         """The channel notice for a booked meeting; ``recreated`` when it replaces one deleted outside the bot."""
+        ...
+
+    def rescheduled_notice(self, meeting: ScheduledMeeting) -> MultilingualText:
+        """The channel notice for a meeting moved to another time."""
         ...

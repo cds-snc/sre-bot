@@ -4,7 +4,7 @@ title: Cut retro attendee resolution over to people with an explicit fallback
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-11-25T20:12:00Z'
+updated_date: '2026-12-09T20:57:00Z'
 labels:
   - identity
 dependencies:
@@ -43,6 +43,14 @@ created: 2026-11-25T20:12:00Z
 ---
 
 2026-11-25 (TASK-145.10.3 M2b plan, approved): the cutover swaps postmortem's AttendeeDirectory adapter (incident/postmortem/adapters/attendees.py, ConversationAttendeeDirectory) for a people-based one with the Slack-email adapter as the explicit fallback; the service and domain do not change. An account without an email is skipped and named (NC6).
+
+---
+
+created: 2026-12-09T20:57:00Z
+
+---
+
+2026-12-09 (TASK-145.10.6.2, OQ-D): the reschedule reads the event's invitees; one with no chat account is an Attendee with account_id None, shown by address only in the viewer's private modal. A people-based directory keeps that rule (a person with no linked account is named, never keyed, by address).
 
 ---
 <!-- COMMENTS:END -->

@@ -4,7 +4,8 @@
 records every request. ``patch`` sends only the fields the change sets (the
 attendee list as a full replacement, since Calendar replaces arrays), notifies
 the invitees and makes one attempt, because a resent patch can repeat the
-notification emails. ``delete`` notifies the invitees, keeps the SDK's retries
+notification emails; given the version a read returned it sends it as ``If-Match``,
+and Calendar's 412 for an event changed since is a WRITE_CONFLICT. ``delete`` notifies the invitees, keeps the SDK's retries
 and treats Calendar's 410 for an already deleted event as done.
 """
 
@@ -12,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from contracts.operations.codes import ErrorCode
 from contracts.operations.status import OperationStatus
 from features.incident.core.adapters.google_calendar import GoogleCalendarMeetingScheduler
 from features.incident.core.domain import MeetingChange, MeetingRequest
@@ -104,6 +106,55 @@ async def test_patch_failure_is_classified(stub_calendar: StubCalendar, schedule
     result = await scheduler.patch("abcdefgh", MeetingChange(title="x"))
 
     assert (result.status, result.retry_after) == (OperationStatus.TRANSIENT_ERROR, 3)
+
+
+async def test_a_read_carries_the_events_version(scheduler: GoogleCalendarMeetingScheduler) -> None:
+    meeting_id = await _booked(scheduler)
+
+    read = await scheduler.get(meeting_id)
+
+    assert read.data is not None and read.data.version is not None
+
+
+async def test_patch_without_a_version_sends_no_condition(
+    stub_calendar: StubCalendar, scheduler: GoogleCalendarMeetingScheduler
+) -> None:
+    meeting_id = await _booked(scheduler)
+
+    await scheduler.patch(meeting_id, MeetingChange(title="Retro"))
+
+    (call,) = stub_calendar.calls_to("patch")
+    assert "If-Match" not in call.headers
+
+
+async def test_patch_at_the_read_version_applies_and_returns_the_new_version(
+    stub_calendar: StubCalendar, scheduler: GoogleCalendarMeetingScheduler
+) -> None:
+    meeting_id = await _booked(scheduler)
+    read = await scheduler.get(meeting_id)
+    assert read.data is not None
+
+    result = await scheduler.patch(meeting_id, MeetingChange(title="Retro"), if_version=read.data.version)
+
+    assert result.data is not None and result.data.title == "Retro"
+    assert result.data.version not in (None, read.data.version)
+    (call,) = stub_calendar.calls_to("patch")
+    assert call.headers["If-Match"] == read.data.version
+
+
+async def test_patch_of_an_event_changed_since_the_read_is_a_write_conflict(
+    stub_calendar: StubCalendar, scheduler: GoogleCalendarMeetingScheduler
+) -> None:
+    meeting_id = await _booked(scheduler)
+    read = await scheduler.get(meeting_id)
+    assert read.data is not None
+    stub_calendar.edit_by_hand(meeting_id, summary="Moved by hand")
+
+    result = await scheduler.patch(meeting_id, MeetingChange(title="Retro"), if_version=read.data.version)
+
+    assert result.status is OperationStatus.PERMANENT_ERROR
+    assert result.error_code == ErrorCode.WRITE_CONFLICT
+    assert stub_calendar.stored[meeting_id]["summary"] == "Moved by hand"
 
 
 async def test_delete_notifies_and_keeps_the_factory_retries(

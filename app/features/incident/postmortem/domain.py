@@ -91,11 +91,21 @@ class Slot:
 
 @dataclass(frozen=True)
 class Attendee:
-    """A person asked to the meeting: an account, its email (``None`` when it has none), required or optional."""
+    """A person asked to the meeting: an account, its email (``None`` when it has none), required or optional.
 
-    account_id: str
+    ``account_id`` is ``None`` for an invitee the calendar knows only by address (added
+    in the calendar, not through the bot): an address is a lookup attribute, never a
+    key (decisions/people-and-accounts.md), so it is not put in the account's place.
+    An attendee is never stored.
+    """
+
+    account_id: str | None
     email: str | None
     required: bool
+
+    def __post_init__(self) -> None:
+        if self.account_id is None and self.email is None:
+            raise ValueError("an attendee needs an account or an email")
 
 
 @dataclass(frozen=True)

@@ -4,7 +4,8 @@ Settings are built from the checked-in configuration files the test run installs
 from the environment with monkeypatch; nothing is stubbed. Each id is declared empty in
 base.toml, held by no environment file, read only from INCIDENT_POSTMORTEM__<FIELD>, and kept out of
 the repr; an unknown key fails naming it. Every policy, tuning and bound value is declared in
-base.toml with the slice's own default, and an out-of-range value fails the slice naming its field.
+base.toml with the slice's own default, and an out-of-range value fails the slice naming its field. The roles
+that may change a booked meeting are a non-empty list of incident roles, each named once.
 """
 
 import tomllib
@@ -18,6 +19,7 @@ import pytest
 
 from contracts.configuration import ConfigurationError, install_configuration_files, uninstall_configuration_files
 from features.incident.common.settings import get_incident_core_settings
+from features.incident.common.vocabulary import IncidentRole
 from features.incident.postmortem.domain import HolidayLookupFailure
 from features.incident.postmortem.providers import slot_policy
 from features.incident.postmortem.settings import IncidentPostmortemSettings, get_incident_postmortem_settings
@@ -55,6 +57,7 @@ _POLICY = {
     "max_start_offset_days": 60,
     "optional_quorum_percent": 50,
     "holiday_lookup_failure": "proceed",
+    "meeting_change_roles": ["incident_commander", "operations_lead", "postmortem_owner"],
 }
 
 
@@ -81,6 +84,11 @@ def test_the_slice_defaults_mirror_base() -> None:
         "max_start_offset_days": 60,
         "optional_quorum_percent": 50,
         "holiday_lookup_failure": HolidayLookupFailure.PROCEED,
+        "meeting_change_roles": (
+            IncidentRole.INCIDENT_COMMANDER,
+            IncidentRole.OPERATIONS_LEAD,
+            IncidentRole.POSTMORTEM_OWNER,
+        ),
     }
 
 
@@ -90,6 +98,11 @@ def test_the_installed_files_load_the_policy() -> None:
     assert settings.window_start == time(13, 0)
     assert settings.weekdays == (1, 2, 3, 4, 5)
     assert settings.holiday_lookup_failure is HolidayLookupFailure.PROCEED
+    assert settings.meeting_change_roles == (
+        IncidentRole.INCIDENT_COMMANDER,
+        IncidentRole.OPERATIONS_LEAD,
+        IncidentRole.POSTMORTEM_OWNER,
+    )
 
 
 def test_the_search_policy_is_in_the_incident_feature_zone(tmp_path: Path) -> None:
@@ -131,6 +144,9 @@ def test_no_environment_file_holds_an_id(environment: str) -> None:
         ("optional_quorum_percent", "101"),
         ("optional_quorum_percent", "-1"),
         ("holiday_lookup_failure", '"ignore"'),
+        ("meeting_change_roles", "[]"),
+        ("meeting_change_roles", '["incident_commander", "incident_commander"]'),
+        ("meeting_change_roles", '["scribe"]'),
     ],
 )
 def test_an_out_of_range_policy_value_fails_naming_its_field(tmp_path: Path, key: str, value: str) -> None:

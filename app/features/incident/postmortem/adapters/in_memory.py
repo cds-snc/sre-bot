@@ -2,7 +2,7 @@
 
 ``InMemoryHolidayCalendar``: the ``CanadaHolidaysCalendar`` rules (only the asked
 years' dates, no year an empty set, a failure a result and never an empty set).
-``InMemoryPostmortemEventSink`` records each event; ``InMemoryAttendeeDirectory``
+``InMemoryPostmortemEventSink`` records each event, scheduled or rescheduled, in order; ``InMemoryAttendeeDirectory``
 answers seeded emails, ``None`` for an account without one.
 """
 
@@ -14,6 +14,7 @@ from features.incident.core.api import ConversationReference
 from features.incident.postmortem.interfaces import (
     AttendeeDirectory,
     HolidayCalendar,
+    MeetingRescheduledEvent,
     MeetingScheduledEvent,
     PostmortemEventSink,
 )
@@ -43,9 +44,13 @@ class InMemoryPostmortemEventSink(PostmortemEventSink):
     """Record each sent event in ``sent``."""
 
     def __init__(self) -> None:
-        self.sent: list[MeetingScheduledEvent] = []
+        self.sent: list[MeetingScheduledEvent | MeetingRescheduledEvent] = []
 
     async def send_meeting_scheduled(self, event: MeetingScheduledEvent) -> None:
+        """Record the event."""
+        self.sent.append(event)
+
+    async def send_meeting_rescheduled(self, event: MeetingRescheduledEvent) -> None:
         """Record the event."""
         self.sent.append(event)
 

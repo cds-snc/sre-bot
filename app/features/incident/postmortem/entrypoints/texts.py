@@ -5,15 +5,17 @@ languages it is built with: the conversation's shared languages, since the meeti
 and the channel notice are shared (decisions/languages.md). ``when_text`` renders a
 meeting time in one language from the catalogue's weekday and month names and the
 date's own zone abbreviation, in-house while no formatting library is chosen
-(decisions/i18n.md). ``register_catalogue`` registers the catalogue for plugin.py.
+(decisions/i18n.md). ``roles_text`` names the roles a refusal lists, in one language.
+``register_catalogue`` registers the catalogue for plugin.py.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from pathlib import Path
 
 from contracts.i18n.resources import I18nResourceRegistrar, I18nResourceSpec
 from contracts.languages import MultilingualText
+from features.incident.common.vocabulary import IncidentRole
 from features.incident.core.api import Incident, ScheduledMeeting
 from features.incident.core.api import translate as t
 from features.incident.postmortem.domain import SlotPolicy, local_time
@@ -55,6 +57,14 @@ def when_text(moment: datetime, policy: SlotPolicy, language: str) -> str:
     )
 
 
+def roles_text(roles: Collection[IncidentRole], language: str) -> str:
+    """The roles in ``IncidentRole`` order as one phrase in ``language``: "a, b or c"."""
+    names = [text(f"role.{role.value}", language) for role in IncidentRole if role in roles]
+    if len(names) < 2:
+        return "".join(names)
+    return f"{', '.join(names[:-1])} {text('role.or', language)} {names[-1]}"
+
+
 class CatalogueScheduleTexts:
     """``ScheduleTexts`` from the catalogue, in ``languages`` (in order)."""
 
@@ -85,3 +95,12 @@ class CatalogueScheduleTexts:
             return notice
 
         return MultilingualText.of(self._languages, line)
+
+    def rescheduled_notice(self, meeting: ScheduledMeeting) -> MultilingualText:
+        """``notice.rescheduled`` with the new time and the link, per language."""
+        return MultilingualText.of(
+            self._languages,
+            lambda language: text(
+                "notice.rescheduled", language, when=when_text(meeting.start, self._policy, language), url=meeting.url
+            ),
+        )

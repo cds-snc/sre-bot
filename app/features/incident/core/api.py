@@ -661,8 +661,15 @@ class MeetingScheduler(Protocol):
         """
         ...
 
-    async def patch(self, meeting_id: str, change: MeetingChange) -> OperationResult[ScheduledMeeting]:
-        """Change the fields the change sets, notify the invitees and return the meeting; one attempt."""
+    async def patch(
+        self, meeting_id: str, change: MeetingChange, *, if_version: str | None = None
+    ) -> OperationResult[ScheduledMeeting]:
+        """Change the fields the change sets, notify the invitees and return the meeting; one attempt.
+
+        With ``if_version`` (a ``ScheduledMeeting.version`` read before), the change applies
+        only while the meeting is still at that version; a meeting changed since is a
+        PERMANENT_ERROR with ``ErrorCode.WRITE_CONFLICT`` and nothing is changed.
+        """
         ...
 
     async def delete(self, meeting_id: str) -> OperationResult[None]:

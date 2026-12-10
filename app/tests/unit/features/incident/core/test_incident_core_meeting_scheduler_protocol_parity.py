@@ -2,7 +2,7 @@
 
 The adapters run over ``StubCalendar`` (conftest), which answers as Calendar
 documents (client-supplied ids, 409 on a repeated id, a cancelled resource and
-410 for deleted events, free/busy per calendar with errors); the fakes are
+410 for deleted events, a new etag per change and 412 on a stale If-Match, free/busy per calendar with errors); the fakes are
 built with the same data. Each test runs against both, so a consumer tested on
 a fake sees the adapter's observable rules. The adapters' blocking requests are
 pinned to run off the event loop's thread.
@@ -107,6 +107,23 @@ async def test_patch_applies_the_change(scheduler: MeetingScheduler) -> None:
     assert patched.data is not None and read.data is not None
     assert (read.data.start, read.data.attendees) == (moved, ("c@example.test",))
     assert read.data.title == "Postmortem"
+
+
+async def test_a_patch_at_a_stale_version_is_a_write_conflict_and_changes_nothing(scheduler: MeetingScheduler) -> None:
+    booked = await scheduler.create(_request())
+    assert booked.data is not None
+    meeting_id = booked.data.meeting.id
+    read = await scheduler.get(meeting_id)
+    assert read.data is not None and read.data.version is not None
+    first = await scheduler.patch(meeting_id, MeetingChange(title="First"), if_version=read.data.version)
+    assert first.data is not None and first.data.version != read.data.version
+
+    second = await scheduler.patch(meeting_id, MeetingChange(title="Second"), if_version=read.data.version)
+
+    assert second.status is OperationStatus.PERMANENT_ERROR
+    assert second.error_code == ErrorCode.WRITE_CONFLICT
+    now = await scheduler.get(meeting_id)
+    assert now.data is not None and now.data.title == "First"
 
 
 async def test_a_deleted_meeting_is_gone_and_its_key_cannot_book_again(scheduler: MeetingScheduler) -> None:

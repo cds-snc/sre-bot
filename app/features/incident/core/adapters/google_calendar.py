@@ -9,7 +9,9 @@ reused as the conference request id, so a replayed insert is Calendar's 409 and
 reads the booked event back, or is a permanent NOT_FOUND when that event was
 deleted, so the booking moves on to its next key; insert, get, delete and free/busy keep the
 factory's SDK retries, and patch makes one attempt because a resent patch can
-repeat its notification emails. No call takes a delegation subject.
+repeat its notification emails; a patch given the version read before sends it as
+``If-Match``, so Calendar refuses it with 412 once the event has changed. No call
+takes a delegation subject.
 """
 
 import asyncio
@@ -197,6 +199,7 @@ def _meeting(event: str, payload: Mapping[str, Any]) -> OperationResult[Schedule
         if isinstance(attendee, Mapping) and isinstance(attendee.get("email"), str)
     )
     title = payload.get("summary")
+    etag = payload.get("etag")
     return OperationResult.success(
         ScheduledMeeting(
             id=meeting_id,
@@ -207,6 +210,7 @@ def _meeting(event: str, payload: Mapping[str, Any]) -> OperationResult[Schedule
             url=url,
             video_url=_video_url(payload),
             attendees=attendees,
+            version=etag if isinstance(etag, str) and etag else None,
         )
     )
 
@@ -281,23 +285,30 @@ class GoogleCalendarMeetingScheduler:
             return _failed("incident_meeting_get_failed", exc)
         return _meeting("incident_meeting_get_failed", payload)
 
-    async def patch(self, meeting_id: str, change: MeetingChange) -> OperationResult[ScheduledMeeting]:
-        """Change only the fields set, notifying the invitees; one attempt."""
+    async def patch(
+        self, meeting_id: str, change: MeetingChange, *, if_version: str | None = None
+    ) -> OperationResult[ScheduledMeeting]:
+        """Change only the fields set, notifying the invitees; one attempt; ``if_version`` is sent as ``If-Match``."""
         body = _change_body(change)
 
         def send() -> dict[str, Any]:
-            return cast(
-                "dict[str, Any]",
-                self._events()
-                .patch(calendarId=self._calendar_id, eventId=meeting_id, body=cast("Event", body), sendUpdates="all")
-                .execute(num_retries=0),
+            request = self._events().patch(
+                calendarId=self._calendar_id, eventId=meeting_id, body=cast("Event", body), sendUpdates="all"
             )
+            if if_version is not None:
+                request.headers["If-Match"] = if_version
+            return cast("dict[str, Any]", request.execute(num_retries=0))
 
         try:
             payload = await asyncio.to_thread(send)
         except HttpError as exc:
             if _http_status(exc) == 410:
                 return _not_found(meeting_id)
+            if _http_status(exc) == 412:
+                logger.info("incident_meeting_patch_conflict", meeting_id=meeting_id)
+                return OperationResult.permanent_error(
+                    f"meeting {meeting_id} changed since it was read", ErrorCode.WRITE_CONFLICT
+                )
             return _failed("incident_meeting_patch_failed", exc)
         except GoogleCredentialsRefused as exc:
             return _failed("incident_meeting_patch_failed", exc)
