@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-10-22T15:15:00Z'
-updated_date: '2026-12-10T20:21:00Z'
+updated_date: '2026-12-10T20:51:00Z'
 labels:
   - configuration
 dependencies:
@@ -51,4 +51,6 @@ Rollout: H43 (environment + expanded trust) before the merge; H44 (trust contrac
 2026-12-10 (TASK-212): E1 moved here from TASK-212 (not live: sre-bot-apply trusts main only). Scope additions: remove the TODO(TASK-160) ignores in .github/zizmor.yml by fixing them in the same jobs: per-job permissions in build_and_deploy.yml (build and deploy: id-token write, contents read; sbom: id-token write, contents write for the dependency-graph snapshot), persist-credentials false in build_and_deploy, tf_apply, the ECR registry output through env in docker_vulnerability_scan, version comments on the pins. AC #2 as decided: no required reviewers (they would stop every merge deploy); manual runs stay admin-only through require-admin.sh; deployment branches main. The trust change to sre-bot-apply is a change request to the organisation's role repository (H43 expand, H44 contract).
 
 Implemented 2026-12-10: build, deploy and sbom (build_and_deploy.yml) and terragrunt-apply (tf_apply.yml) reference the production environment; top-level permissions {} with per-job permissions; persist-credentials false; dns-proxy-action v1.2.2 and configure-aws-credentials v4.3.1 pins; the sentinel-forward-data-action pin keeps # main with an inline zizmor ignore (no release tags). docker_vulnerability_scan.yml deleted (never run; AdministratorAccess to pull from ECR; Trivy 0.65.0 via security-tools docker-scan v3.2.1 and trivy-action b6643a29, an original pre-compromise commit); ci_container.yml runs weekly on main. zizmor 1.33.1: no findings. Open: AC #1 and #2 are H43 (environment and expanded trust, before the merge); AC #6 is H44 after one apply (this PR's merge runs tf_apply) and one deploy (the next app merge) went through the environment.
+
+2026-12-10 (human): the weekly run also uploads every finding as SARIF to code scanning (category trivy-image). The build job only writes the file and keeps it as an artifact, since it runs pull-request code; a separate security-report job (security-events: write, no checkout, no cloud credential) uploads it on main's scheduled or manual run. Pins past the 7-day cooldown: codeql-action upload-sarif v4.39.5, upload-artifact v7.0.2, download-artifact v8.0.2. Local check: Trivy 0.69.3 SARIF of the pinned base image is valid 2.1.0 with 193 results.
 <!-- SECTION:NOTES:END -->
