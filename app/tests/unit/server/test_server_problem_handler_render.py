@@ -1,4 +1,4 @@
-"""A route raising OperationFailed answers application/problem+json through the host's one handler.
+"""A route raising OperationFailed answers application/problem+json through the host's handler.
 
 A bare FastAPI app wrapped in the real request_id middleware gets the handler
 installed by install_problem_handler; its routes raise OperationFailed with
@@ -11,6 +11,7 @@ and none for a 4xx, and the documented problem schema in the OpenAPI document.
 import pytest
 import structlog
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from slowapi.errors import RateLimitExceeded
 
@@ -120,9 +121,10 @@ def test_openapi_documents_the_problem_media_type_and_fields() -> None:
     assert all(field.get("description") for field in schema["properties"].values())
 
 
-def test_the_real_application_installs_the_handler_and_nothing_else_changes() -> None:
-    """create_app adds a handler for OperationFailed only; validation, rate-limit and other errors keep their answers."""
+def test_the_real_application_installs_the_problem_handlers_and_nothing_else_changes() -> None:
+    """create_app adds OperationFailed and uncaught-exception handlers and replaces the validation one; rate-limit and HTTP errors keep theirs."""
     handlers = server.create_app().exception_handlers
+    defaults = FastAPI().exception_handlers
 
-    assert OperationFailed in handlers
-    assert set(handlers) == {*FastAPI().exception_handlers, RateLimitExceeded, OperationFailed}
+    assert set(handlers) == {*defaults, RateLimitExceeded, OperationFailed, Exception}
+    assert handlers[RequestValidationError] is not defaults[RequestValidationError]

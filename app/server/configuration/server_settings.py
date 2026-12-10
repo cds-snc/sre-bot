@@ -9,7 +9,7 @@ from contracts.configuration import ConfigurationSlice
 
 
 class ServerSettings(ConfigurationSlice):
-    """Public address, startup-message channel, request body cap and inbound request id cap of the host."""
+    """Public address, startup-message channel, request body cap, inbound request id cap and validation error cap of the host."""
 
     model_config = SettingsConfigDict(toml_table_header=("server",), env_prefix="SERVER__")
 
@@ -23,6 +23,11 @@ class ServerSettings(ConfigurationSlice):
         ge=16,
         le=255,
         description="Longest inbound X-Request-ID kept as the request id; a longer one is replaced.",
+    )
+    max_validation_errors: int = Field(
+        default=20,
+        ge=1,
+        description="Most failures a 422 answer lists in its errors member; the rest are left out.",
     )
 
 
