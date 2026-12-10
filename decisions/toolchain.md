@@ -2,7 +2,7 @@
 status: Accepted
 date: 2026-07-06
 applies: target
-scope: Packaging, Python version, lint/format/types, import enforcement, CI gates.
+scope: Packaging, Python version, lint/format/types, import enforcement, CI gates, CI credentials.
 ---
 
 # Toolchain
@@ -27,6 +27,17 @@ Current state: Python 3.11 in CI, 3.12 in the venv, **3.14 in the Docker image**
 
 **CI gates:** every quality command is blocking — `|| true` is banned as a pattern. pre-commit (or `prek`, its config-compatible Rust successor) runs the same hooks locally; CI runs the hooks over all files + the test job. The test workflow runs on every path its tests read, inside `app/` or not, so the PR that breaks a check is the one that shows it.
 
+**CI credentials:** a workflow gets a cloud role only through GitHub OIDC, and each role serves one purpose ([OWASP CICD-SEC-6](https://owasp.github.io/www-project-top-10-ci-cd-security-risks/CICD-SEC-06-Insufficient-Credential-Hygiene)). A job that runs pull-request code holds no cloud credential and no write token, since the code under review runs inside it ([OWASP CICD-SEC-4](https://owasp.github.io/www-project-top-10-ci-cd-security-risks/CICD-SEC-04-Poisoned-Pipeline-Execution)); the one exception is the terraform plan. Its role trusts only this repository's `pull_request` subject, never `repo:<org>/<repo>:*` ([AWS](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-idp_oidc.html)), and reads resource metadata, the state and what the plan's refresh needs, never secret values or data. Accepted risk: anyone who can open a pull request from a branch can read the terraform state, since a plan runs arbitrary code ([HashiCorp](https://developer.hashicorp.com/terraform/cloud-docs/architectural-details/security-model)). Production roles trust only the `production` environment subject, and the environment deploys only from `main` ([GitHub](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)). The roles are defined in the organisation's role repository, not here: this record says what each workflow needs, and changes are requested there.
+
+| Workflow | Role | Trust subject | Needs |
+| --- | --- | --- | --- |
+| `tf_plan.yml` | `sre-bot-plan` | `pull_request` | metadata reads, state bucket and lock table, plan refresh reads |
+| `tf_apply.yml` | `sre-bot-apply` | `ref:refs/heads/main`, then `environment:production` | terraform apply |
+| `build_and_deploy.yml`, `docker_vulnerability_scan.yml` | `sre-bot-apply` | `ref:refs/heads/main`, then `environment:production` | ECR push and scan, ECS deploy |
+| `refresh_geodb.yml` | `geodb_refresh_role` (this repo's terraform) | `ref:refs/heads/main` | the GeoLite object |
+
+Every workflow declares its token permissions, actions are pinned by full commit SHA with a version comment naming the release, and zizmor audits `.github/` on every change, failing on findings ([zizmor](https://docs.zizmor.sh/audits/)). An ignore in `.github/zizmor.yml` gives its reason. CODEOWNERS names the owners of `.github/`, `terraform/`, `bin/` and the Dockerfile.
+
 **Project metadata:** `[project]` carries name, static version, description, readme, `license`/`license-files` (SPDX), requires-python, dependencies, `[project.urls]`. Runtime revision identity is `GIT_SHA` env, not version bumps.
 
 ## Consequences
@@ -41,13 +52,15 @@ Current state: Python 3.11 in CI, 3.12 in the venv, **3.14 in the Docker image**
 - Review: a test that reads a repository path outside `app/` has that path in `ci_code.yml`'s `paths`.
 - grep: no `|| true` in Makefile/workflows; no `black` in dependencies; single Python version string across `.python-version`/CI/Dockerfile.
 - Dockerfile: multi-stage, `--locked --no-dev`, non-editable install.
+- CI: zizmor on `.github/**`, blocking. Review: a new cloud role or trust subject matches the CI credentials table; the PR container build has no AWS step.
 - Review: `exclude-newer` and the PyPI `minimumReleaseAge` are equal; every `exclude-newer-package` entry is dated, carries an advisory and is not past its removal date.
 
 ## Migration
 
-Tickets: toolchain convergence (Phase 2); import-linter contracts (TASK-18); pinned uv (TASK-202). Tolerated until closed: black formatting, soft-fail mypy, 3.11 CI / 3.12 venv lagging the 3.14 image, optional-dependencies dev group; no import-linter configuration yet; the Dockerfile and CI install the newest uv.
+Tickets: toolchain convergence (Phase 2); import-linter contracts (TASK-18); pinned uv (TASK-202). Tolerated until closed: black formatting, soft-fail mypy, 3.11 CI / 3.12 venv lagging the 3.14 image, optional-dependencies dev group; no import-linter configuration yet; the Dockerfile and CI install the newest uv; `sre-bot-plan` trusting every ref with ReadOnlyAccess and `sre-bot-apply` holding AdministratorAccess (change requests to the role repository); the production workflows' zizmor findings (TASK-160); the synced workflows' findings, fixed in the site-reliability-engineering file sync.
 
 **Changes:**
 - 2026-09-24: import-linter contracts follow the six layers of plugin-architecture.md and land before any move.
 - 2026-11-30: a 7-day dependency cooldown with dated security exemptions, a uv version floor, and uv itself pinned (TASK-196, TASK-202).
 - 2026-11-30: the test workflow triggers on every path its tests read; 11 of 22 terraform commits since September matched no trigger and ran no test (TASK-201, human).
+- 2026-12-10: CI credentials: no cloud credential in pull-request builds, plan role trusts `pull_request` only, production roles through the `production` environment, roles defined in the organisation's role repository, zizmor and CODEOWNERS (TASK-210, human).

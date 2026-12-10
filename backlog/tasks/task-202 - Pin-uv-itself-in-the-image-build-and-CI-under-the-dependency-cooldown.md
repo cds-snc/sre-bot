@@ -4,6 +4,7 @@ title: Pin uv itself in the image build and CI, under the dependency cooldown
 status: To Do
 assignee: []
 created_date: '2026-11-30T15:46:00Z'
+updated_date: '2026-12-10T16:10:00Z'
 labels:
   - toolchain
   - security
@@ -39,3 +40,9 @@ Blast radius: the production image build; a defect fails the build before deploy
 - [ ] #3 Renovate proposes uv updates under the 7-day cooldown, shown by a PR or its dependency dashboard (review)
 - [ ] #4 decisions/toolchain.md drops the tolerated line for unpinned uv (review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-10: moved into the security block (doc-11 row SEC.1c) after TASK-210 and TASK-160: an unpinned installer is a pipeline-poisoning path.
+<!-- SECTION:NOTES:END -->
