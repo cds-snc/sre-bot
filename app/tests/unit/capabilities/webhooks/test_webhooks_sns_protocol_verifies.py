@@ -3,6 +3,8 @@
 Messages are signed with a test key whose self-signed certificate the static certificate port
 serves, so verification runs the real RSA check. Each refusal asserts the rejection reason the
 route maps to its status (403 for unauthentic, 400 for undecodable, 503 for unavailable).
+Every message names the topic on the instance's allowlist, so the sender-account floor (its own test
+file) never applies and these tests see the decode alone, whatever the mode.
 """
 
 from datetime import timedelta
@@ -28,7 +30,7 @@ from tests.unit.capabilities.webhooks.sns_signing import (
 pytestmark = pytest.mark.unit
 
 
-def _instance(topic_arns: tuple[str, ...] = ()) -> WebhookInstance:
+def _instance(topic_arns: tuple[str, ...] = (TOPIC,)) -> WebhookInstance:
     return WebhookInstance(
         instance_ref="ref-1",
         name="budgets",
@@ -110,15 +112,9 @@ async def test_an_unauthentic_message_is_refused_and_never_fetches_off_host(body
 async def test_a_topic_outside_the_allowlist_is_refused() -> None:
     body = signed_message(topic="arn:aws:sns:ca-central-1:999999999999:other")
 
-    decoded = await _protocol().decode(encoded(body), {}, _instance(topic_arns=(TOPIC,)))
+    decoded = await _protocol().decode(encoded(body), {}, _instance())
 
     assert decoded == Rejection(RejectReason.UNAUTHENTIC)
-
-
-async def test_an_empty_allowlist_accepts_any_verified_topic_until_backfilled() -> None:
-    decoded = await _protocol().decode(encoded(signed_message()), {}, _instance())
-
-    assert isinstance(decoded, ProtocolDelivery)
 
 
 @pytest.mark.parametrize(

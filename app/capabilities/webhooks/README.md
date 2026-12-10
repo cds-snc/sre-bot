@@ -96,10 +96,13 @@ refuse every subscription.
 - **What it does.** A `SubscriptionConfirmation` or `UnsubscribeConfirmation` whose `TopicArn` names an
   unlisted account answers 403 and fetches nothing, in either mode. A notification from one is
   delivered and reported under `sns_sender_account_mode = "report_only"` and answers 403 under
-  `"enforce"`. The Notify leaked-key handler revokes only for a listed account, in either mode.
+  `"enforce"`. The Notify leaked-key handler revokes only for a listed account, in either mode. The
+  legacy route and the pipeline's SNS entry point apply the same floor; on the pipeline an instance
+  whose `topic_arns` is set accepts its own topics only, whatever their account, and while it is empty
+  a kind's handler runs only for a listed account (`webhook_handler_skipped`, reason `sender_unlisted`).
 - **Signals.** Each unlisted message logs `webhook_sns_sender_unlisted` (WARNING, logger
-  `security_audit`: `verdict`, `message_class`, `account`, `instance_ref`, `mode`); the ops channel hears
-  of each (instance, account) pair once while the process remembers it (`sns_unlisted_sender_memory`
+  `security_audit`: `verdict`, `message_class`, `account`, `instance_ref`, `mode`) from either entry
+  point; on the legacy route the ops channel also hears of each (instance, account) pair once while the process remembers it (`sns_unlisted_sender_memory`
   pairs, least recently seen forgotten first, then reported again). A confirmed or ended subscription is an audit
   record (`webhooks.subscription.confirm` or `.delete`, surface `webhook`) in the audit table.
 - **Listing an account.** An owner asks in the SRE channel, naming the account and the topic. Check the
