@@ -16,8 +16,9 @@ on:
         - Terraform plan
       types: [ completed ]
 
-# The failure comment is written on the run's pull request
+# The action lists the pull requests and the check suite's runs, then writes its comment on the pull request
 permissions:
+  checks: read
   pull-requests: write
 
 jobs:
