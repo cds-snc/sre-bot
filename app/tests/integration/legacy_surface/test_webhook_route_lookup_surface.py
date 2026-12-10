@@ -282,13 +282,21 @@ def test_webhook_route_successful_post_is_recorded_in_sentinel(webhook_surface: 
     assert webhook_surface.sentinel_event_names() == ["webhook_sent"]
 
 
-def test_webhook_route_sentinel_event_carries_the_webhook_id_only(webhook_surface: WebhookSurface) -> None:
-    """``webhook_sent`` names the webhook by id, never the stored record or the posted payload (decisions/webhooks.md)."""
-    webhook_surface.records.seed()
+@pytest.mark.parametrize(("upgraded", "message"), [(True, {"instance_ref": "ref-of-pinned webhook"}), (False, {})])
+def test_webhook_route_sentinel_event_carries_the_instance_ref_only(
+    webhook_surface: WebhookSurface, upgraded: bool, message: dict[str, str]
+) -> None:
+    """``webhook_sent`` names the instance by its non-secret ``instance_ref`` when the record has one.
+
+    Never the URL ``webhook_id`` (a credential), the stored record or the posted payload
+    (decisions/webhooks.md); a record the upgrade job has not reached sends an empty message.
+    """
+    webhook_surface.records.seed(upgraded=upgraded)
 
     webhook_surface.post(TEXT_PAYLOAD)
 
-    assert webhook_surface.sentinel_events == [{"event": "webhook_sent", "message": {"webhook_id": WEBHOOK_ID}}]
+    assert webhook_surface.sentinel_events == [{"event": "webhook_sent", "message": message}]
+    assert WEBHOOK_ID not in repr(webhook_surface.sentinel_events)
 
 
 def test_webhook_route_answers_429_on_the_301st_request_in_a_window(webhook_surface: WebhookSurface) -> None:

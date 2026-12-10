@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import json
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, time
 from typing import Any
 
@@ -115,11 +116,13 @@ def post_data(customer_id: str, shared_key: str, body: str, log_type: str) -> bo
     return False
 
 
-def log_to_sentinel(event: Any, message: Any) -> None:
+def log_to_sentinel(event: str, message: Mapping[str, str]) -> None:
     """Write the legacy envelope as a ``sentinel_legacy`` line, then post it to the Data Collector API.
 
-    TODO(TASK-171.3): the post goes; the line, which the platform's subscription filter
-    forwards to the legacy-events table, stays as the only path.
+    ``message`` is the caller's allowlist: flat named ids, names and times, never a record, a
+    request body, a token or a callback URL (decisions/observability.md); the flat string type
+    keeps a nested record out. TODO(TASK-171.3): the post goes; the line, which the platform's
+    subscription filter forwards to the legacy-events table, stays as the only path.
     """
     structlog.get_logger(SENTINEL_LEGACY_LOGGER).info(event, sentinel_message=message)
     log = logger.bind(event=event)

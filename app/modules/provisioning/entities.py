@@ -50,7 +50,6 @@ def provision_entities(
 
     for entity in entities:
         event = {
-            "name": "provision_entities",
             "integration": integration_name,
             "entity": entity_name,
             "operation": operation_name,
@@ -65,10 +64,7 @@ def provision_entities(
                     entity_value=entity_string,
                 )
                 event["status"] = "successful"
-                log_to_sentinel(
-                    event,
-                    {"entity": entity},
-                )
+                log_to_sentinel("provision_entities", event)
                 provisioned_entities.append({"entity": entity, "response": response})
             else:
                 event["status"] = "failed"
@@ -76,19 +72,13 @@ def provision_entities(
                     "provision_entity_failed",
                     entity_value=entity_string,
                 )
-                log_to_sentinel(
-                    event,
-                    {"entity": entity},
-                )
+                log_to_sentinel("provision_entities", event)
         else:
             log.info(
                 "provision_entity_dry_run",
                 entity_value=entity_string,
             )
-            log_to_sentinel(
-                event,
-                {"entity": entity},
-            )
+            log_to_sentinel("provision_entities", event)
             provisioned_entities.append({"entity": entity, "response": None})
 
     log.info(
