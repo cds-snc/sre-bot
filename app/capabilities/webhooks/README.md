@@ -55,7 +55,10 @@ legacy path and the legacy on/off switch keeps working. It ships with `[webhooks
   `failures` and `pending` 0 (a failed read also reports `pending` 0). A pull request then sets the mode back to `off`:
   one record the job refuses (the legacy create accepts a spaces-only name) fails every run while
   the mode is on. A developer switches it on for themselves with `WEBHOOKS__UPGRADE_MODE` in `app/.env`.
-- **Runs so far.** Production: applied 2026-12-01, off since (123 records, one run).
+- **Runs so far.** Production: applied 2026-12-01, off since (123 records, one run); dry run on
+  again from 2026-12-10 (123 scanned, 0 to upgrade) as a guard until the management API is lit; then
+  apply only if a report shows records to upgrade, then off. Read production with
+  `env -u AWS_ENDPOINT_URL_DYNAMODB` in the devcontainer, or the counts come from the local table.
 - **Rerun.** The legacy create writes records without the marker until it is deleted, so run the job
   again before the instances are assigned a protocol, before the management API lists them (it reads
   by `instance_ref`) and after the legacy create is gone; confirm a complete run before the job is deleted.
@@ -82,6 +85,33 @@ transitional writer outside `WebhookAdmin`, deleted with the legacy route.
   `env -u AWS_ENDPOINT_URL_DYNAMODB`); the filter drops the `id` attribute, the URL token:
   `aws dynamodb scan --region ca-central-1 --table-name webhooks --output json | jq '[.Items[] | {instance_ref: .instance_ref.S, name: .name.S, observed: with_entries(select(.key | startswith("observed_")))}]'`.
   An instance with no `observed_*` attribute has sent nothing since the observation shipped.
+
+## SNS sender accounts
+
+AWS SNS subscriptions and notifications are accepted only from the organisation's AWS accounts
+(decisions/security.md Webhooks, INF-039). The list is `[webhooks] sns_sender_accounts` in the
+environment's configuration file (`app/config/production.toml`); ci and local list none, so they
+refuse every subscription.
+
+- **What it does.** A `SubscriptionConfirmation` or `UnsubscribeConfirmation` whose `TopicArn` names an
+  unlisted account answers 403 and fetches nothing, in either mode. A notification from one is
+  delivered and reported under `sns_sender_account_mode = "report_only"` and answers 403 under
+  `"enforce"`. The Notify leaked-key handler revokes only for a listed account, in either mode.
+- **Signals.** Each unlisted message logs `webhook_sns_sender_unlisted` (WARNING, logger
+  `security_audit`: `verdict`, `message_class`, `account`, `instance_ref`, `mode`); the ops channel hears
+  of each (instance, account) pair once while the process remembers it (`sns_unlisted_sender_memory`
+  pairs, least recently seen forgotten first, then reported again). A confirmed or ended subscription is an audit
+  record (`webhooks.subscription.confirm` or `.delete`, surface `webhook`) in the audit table.
+- **Listing an account.** An owner asks in the SRE channel, naming the account and the topic. Check the
+  account belongs to the organisation (AWS Organizations, or the account's owner team), then open a pull
+  request adding the 12 digits to `sns_sender_accounts` in `app/config/production.toml`; the list is
+  sorted, an account id is not secret (decisions/configuration.md). Once it deploys, the owner
+  re-requests the subscription confirmation from the SNS console (Subscriptions, Request confirmation),
+  since the refused one was never fetched. Personal sandbox accounts are listed only when their owner asks.
+- **Finding refusals.** CloudWatch Logs Insights on `/ecs/sre-bot-app`:
+  `fields @timestamp, verdict, message_class, account, instance_ref | filter event = "webhook_sns_sender_unlisted" | stats count() by account, instance_ref, verdict`.
+- **Enforcing.** Once the report shows no unlisted notification for a soak the owner agrees, a pull
+  request sets `sns_sender_account_mode = "enforce"` in `production.toml`.
 
 ## Classification
 

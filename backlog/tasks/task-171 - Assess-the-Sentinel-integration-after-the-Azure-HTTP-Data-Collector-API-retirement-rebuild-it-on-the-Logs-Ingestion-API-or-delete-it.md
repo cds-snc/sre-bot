@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-10-27T11:44:00Z'
-updated_date: '2026-12-08T18:53:00Z'
+updated_date: '2026-12-10T16:30:00Z'
 labels:
   - integrations
   - security
@@ -159,6 +159,8 @@ Planning review clarification (supersedes conflicting proposal details above; st
 2026-11-06 incident report (user-provided, not independently verified in this planning session): urgent Sentinel production migration requested outside normal queue priority after reported operational risk with legacy Data Collector dependency. User-provided desired success conditions to encode in acceptance criteria: (a) no calls to *.ods.opinsights.azure.com after cutover; (b) positive 24h ingestion evidence into DCE/DCR stream with zero 403 and SREBotSentinelSendFailed=0 (silence alone is insufficient); (c) DCE/DCR/stream/federation settings Terraform-managed and SENTINEL__SHARED_KEY removed from SSM/task definition only after verified cutover; (d) existing analytics/workbooks continue returning expected results or are updated for the new table. Attribution: user incident direction at planning kickoff, 2026-11-06.
 
 2026-11-06 human planning checkpoint: keep the four-slice decomposition proposal pending; do not create subtasks. Authentication direction remains blocked until the platform owner confirms the deployed reference/version and federation contract (Cognito versus current IAM outbound federation). Task remains To Do at High priority. No production code, Terraform, ADR, deployment or feature work-queue changes authorized or made.
+
+2026-12-10 (INF-039, TASK-210 plan v2, human-approved): ruling proposed and accepted by the human: rebuild, not delete. Logs Ingestion API with data collection rules, authenticated by workload identity federation from AWS (IAM outbound identity federation to a Microsoft Entra federated credential; no stored secret); three DCR tables by record shape, SREBot_Audit_CL, SREBot_SecurityEvents_CL and SREBot_LegacyEvents_CL, submitted by the human to the organisation's Sentinel repository and documented in observability.md (Sentinel tables); SREBot_CL (classic) keeps its history. Lane B takes this task as row 22.0e and TASK-25.7 as 22.0f; the sender identity, its Monitoring Metrics Publisher role per DCR and the non-public endpoint and ids are planned in 22.0e.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

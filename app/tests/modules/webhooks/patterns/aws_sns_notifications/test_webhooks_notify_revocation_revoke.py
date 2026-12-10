@@ -154,8 +154,14 @@ def test_the_token_never_reaches_a_log_event(monkeypatch: pytest.MonkeyPatch, st
 
 
 def test_an_unparsed_report_logs_its_length_not_its_text(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A report the pattern cannot parse still carries the token, so only its length is logged."""
-    payload = type("Payload", (), {"Message": f"API Key with value token='{TOKEN}' in an unknown layout"})()
+    """A report the pattern cannot parse still carries the token, so only its length is logged.
+
+    The sender floor is stubbed to list the topic, so the parse is what the test reaches.
+    """
+    monkeypatch.setattr(api_key_detected, "sns_sender_listed", lambda topic_arn: True)
+    payload = type(
+        "Payload", (), {"TopicArn": "listed-topic", "Message": f"API Key with value token='{TOKEN}' in an unknown layout"}
+    )()
 
     with capture_logs() as entries:
         assert api_key_detected.handle_api_key_detected(payload, client=None) == []  # type: ignore[arg-type]

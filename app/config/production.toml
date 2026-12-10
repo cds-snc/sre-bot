@@ -33,6 +33,42 @@ security_group_id = "S057X3XB5FX"
 notify_management_group_id = "S0BC6L00PUG"
 policy_group_id = "S0CHP1YRQNQ"
 
+[webhooks]
+# Instance upgrade job rerun before the management API lists instances: a dry run, then apply,
+# then off (capabilities/webhooks/README.md, run procedure). The 5-minute interval brings the
+# first report about 5 minutes after a deploy.
+upgrade_mode = "dry_run"
+upgrade_interval_minutes = 5
+
+# Organisation AWS accounts whose SNS topics subscribe production webhooks (INF-039; the
+# organisation's accounts with a confirmed subscription, personal sandbox accounts excluded).
+# An account is added by a pull request here (capabilities/webhooks/README.md).
+sns_sender_accounts = [
+  "000789386679",
+  "029422952198",
+  "154541629452",
+  "206482634516",
+  "239043911459",
+  "283582579564",
+  "296255494825",
+  "329599618423",
+  "392852904014",
+  "429694360874",
+  "480754269604",
+  "565393049229",
+  "699475931199",
+  "723936812785",
+  "768102297819",
+  "778127141858",
+  "780097021060",
+  "800095993820",
+  "834287107169",
+  "915144821201",
+  "934240164991",
+  "986843603702",
+]
+sns_sender_account_mode = "report_only"
+
 [sre_ops]
 sre_ops_channel_id = "C0388M21LKZ"
 

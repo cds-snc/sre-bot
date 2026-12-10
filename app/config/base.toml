@@ -453,6 +453,13 @@ sns_fetch_timeout_seconds = 3.0
 sns_connect_retries = 2
 sns_certificate_cache_ttl_seconds = 86400
 sns_certificate_cache_size = 32
+# SNS sender-account floor (decisions/security.md Webhooks): the AWS accounts whose topics may
+# subscribe a webhook and send to it. A subscription from any other account is refused; a
+# notification from one is reported (report_only) or refused (enforce). None listed by default.
+sns_sender_accounts = []
+sns_sender_account_mode = "report_only"
+sns_topic_arn_max_chars = 320
+sns_unlisted_sender_memory = 1000
 # The control plane (WebhookAdmin): the listing's instance limit and page sizes, the delivery list, text bounds,
 # and the reads and plans of a write that names no revision before it answers a write conflict.
 max_instances = 500

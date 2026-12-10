@@ -79,7 +79,7 @@ def test_the_time_is_timezone_aware_and_stored_in_utc() -> None:
         _event(occurred_at=NOW.replace(tzinfo=None))
 
 
-@pytest.mark.parametrize("surface", [AuditSurface.CHAT, AuditSurface.JOB])
+@pytest.mark.parametrize("surface", [AuditSurface.CHAT, AuditSurface.JOB, AuditSurface.WEBHOOK])
 def test_only_the_api_surface_carries_a_source_address(surface: AuditSurface) -> None:
     assert _event(surface=surface).source_address is None
     with pytest.raises(ValueError, match="source_address"):

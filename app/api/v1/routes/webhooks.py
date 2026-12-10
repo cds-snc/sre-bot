@@ -7,7 +7,7 @@ import svcs
 from fastapi import APIRouter, BackgroundTasks, Body, FastAPI, HTTPException, Request
 from slack_sdk import WebClient
 
-from capabilities.webhooks.api import DeliveryShape, observe_delivery
+from capabilities.webhooks.api import DeliveryShape, SnsSubscriptionChange, observe_delivery, record_sns_subscription
 from infrastructure.security import get_limiter
 from integrations.sentinel import log_to_sentinel
 from models.webhooks import WebhookPayload
@@ -59,6 +59,17 @@ def _observe_delivery(
         return
     with svcs.Container(registry) as services:
         observe_delivery(services, webhook_id, shape, content_type, topic_arn)
+
+
+# TODO(TASK-37.5): delete with this route; the pipeline records its own subscription changes.
+async def _record_sns_subscription(app: FastAPI, change: SnsSubscriptionChange, topic_arn: str, instance_ref: str | None) -> None:
+    """Record an SNS subscription change on the audit trail after the answer; an app without a service registry records nothing."""
+    try:
+        registry = svcs.fastapi.get_registry(app)
+    except LookupError:
+        return
+    async with svcs.Container(registry) as services:
+        await record_sns_subscription(services, change, topic_arn, instance_ref)
 
 
 @router.post("/hook/{webhook_id}")
@@ -138,8 +149,22 @@ def handle_webhook(
             raise HTTPException(status_code=404, detail="Webhook not active")
         webhooks.increment_invocation_count(webhook_id)
 
-        webhook_result = handle_webhook_payload(payload_dict, request)
+        instance_ref = webhook.get("instance_ref", {}).get("S")
+        webhook_result = handle_webhook_payload(payload_dict, request, instance_ref)
         fingerprint["matched_payload_type"] = webhook_result.matched_payload_type
+
+        if webhook_result.refused:
+            # The SNS sender floor refused the topic's account; nothing was fetched or posted.
+            raise HTTPException(status_code=403, detail="Sender not allowed")
+
+        if webhook_result.sns_subscription is not None:
+            background_tasks.add_task(
+                _record_sns_subscription,
+                request.app,
+                SnsSubscriptionChange(webhook_result.sns_subscription),
+                str(payload_dict.get("TopicArn", "")),
+                instance_ref,
+            )
 
         if webhook_result.status == "error":
             status_code = 400

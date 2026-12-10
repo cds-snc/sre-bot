@@ -3,10 +3,10 @@ id: TASK-207
 title: >-
   Declare speed: announce and invite right after the channel exists; the record
   stays the commit point
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-09T00:51:00Z'
-updated_date: '2026-12-09T01:08:00Z'
+updated_date: '2026-12-09T17:54:00Z'
 labels:
   - incident
   - features
@@ -58,15 +58,23 @@ COORDINATION
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Each declare step's duration in milliseconds is on the incident_declared log event, and the time from ack to announcement before and after is recorded in the notes (dev workspace)
-- [ ] #2 The declare modal is updated in place by view id to name the channel once it exists; no view is opened on the submission's trigger_id after the declare runs
-- [ ] #3 decisions/incident-management.md Declare paragraph is amended with a dated Changes line: after the record and the conversation binding come the announcement and the declarer's and groups' invite, then the on-call lookup, report, video call, set-up, on-call invites and list row
-- [ ] #4 A test with ordering fakes shows the announcement is posted and the declarer invited before any report, video call or schedule call, and that a failed channel create still writes the record and posts nothing
-- [ ] #5 The later phase's independent external calls run concurrently while record writes stay serial; a test shows the report and video call references are both stored with no INCIDENT_RECORD_CONFLICT
-- [ ] #6 A Google service is built at most once per declare step and no httplib2.Http is shared across threads; adapter tests assert it
-- [ ] #7 A re-run with the same idempotency key skips completed steps and posts each one-time message once in the new order; a person already in the channel does not fail the later invite
-- [ ] #8 ruff, mypy, the make checks and pytest tests --ignore=tests/smoke pass, with output recorded in the notes
+- [x] #1 Each declare step's duration in seconds is on the incident_declared log event (TASK-207.1; decisions/observability.md duration sentence)
+- [x] #2 The declare modal is updated in place by view id to name the channel once it exists; no view is opened on the submission's trigger_id after the declare runs
+- [x] #3 decisions/incident-management.md Declare paragraph is amended with a dated Changes line: after the record and the conversation binding come the announcement and the declarer's and groups' invite, then the on-call lookup, report, video call, set-up, on-call invites and list row
+- [x] #4 A test with ordering fakes shows the announcement is posted and the declarer invited before any report, video call or schedule call, and that a failed channel create still writes the record and posts nothing
+- [x] #5 The later phase's independent external calls run concurrently while record writes stay serial; a test shows the report and video call references are both stored with no INCIDENT_RECORD_CONFLICT
+- [x] #6 Concurrent Google calls each run on their own service and Http (decisions/outbound-clients.md Threads); an adapter test asserts it; integrations/google_workspace/client.py unchanged (Q5)
+- [x] #7 A re-run with the same idempotency key skips completed steps and posts each one-time message once in the new order; a person already in the channel does not fail the later invite
+- [x] #8 ruff, mypy, the make checks and pytest tests --ignore=tests/smoke pass, with output recorded in the notes
+- [x] #9 Every subtask, TASK-207.1 to TASK-207.4, is Done
+- [ ] #10 The before and after figures are recorded in the notes: announced_after_s and the run's duration from production incident_declared events, before TASK-207.3 deploys and after TASK-207.3 and TASK-207.4 deploy (dev-workspace fallback only by ruling)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-09 (TASK-207.4, layer 4 of Stack D): ACs reworded per the approved plan: #1 in seconds (Q2), #6 per Q5 (outbound-clients.md Threads already holds; no client change); coordinator ACs #9 (every subtask Done) and #10 (figures) added. #5 and #6 met by TASK-207.4; #1-#4, #7 by TASK-207.1-207.3; #8 by each slice's notes. incident_declared gains duration_s (the run) in TASK-207.4, since the later phase's step durations overlap. Open: #10. Before figure: no production declare since TASK-207.1 deployed at the 17:08 UTC read; it counts until TASK-207.3 deploys. After figure: read once TASK-207.3 and TASK-207.4 are deployed (zsh /workspace/tmp/task-207/declare-timings-read.zsh). TASK-207 closes once #10 is recorded.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

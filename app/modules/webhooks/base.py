@@ -75,8 +75,9 @@ def validate_payload(
 def handle_webhook_payload(
     payload_dict: dict,
     request: Request,
+    instance_ref: str | None = None,
 ) -> WebhookResult:
-    """Process and validate the webhook payload.
+    """Process and validate the webhook payload; ``instance_ref`` names the instance to the SNS sender floor.
 
     Returns:
         dict: A dictionary containing:
@@ -111,7 +112,7 @@ def handle_webhook_payload(
                     message="Slack bot not initialized",
                 )
             else:
-                webhook_result = process_aws_sns_payload(aws_sns_payload_instance, bot_client)
+                webhook_result = process_aws_sns_payload(aws_sns_payload_instance, bot_client, instance_ref)
 
         case "AccessRequest":
             message = str(cast(AccessRequest, validated_payload).model_dump())
