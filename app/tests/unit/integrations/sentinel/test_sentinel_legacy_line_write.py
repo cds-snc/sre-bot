@@ -55,3 +55,16 @@ def test_the_envelope_goes_to_the_sentinel_legacy_logger(monkeypatch: pytest.Mon
 
     assert names == [sentinel.SENTINEL_LEGACY_LOGGER]
     assert sentinel.SENTINEL_LEGACY_LOGGER == "sentinel_legacy"
+
+
+def test_a_classic_payload_is_posted_unchanged_while_the_line_keeps_the_allowlist() -> None:
+    """The classic table keeps the content its alert rules read; only the line is minimal."""
+    classic = {"event": {"name": "provision_entities", "status": "successful"}, "message": {"entity": {"log_user_name": "u"}}}
+
+    with patch.object(sentinel, "send_event", return_value=True) as send_event, capture_logs() as logs:
+        sentinel.log_to_sentinel("provision_entities", {"status": "successful"}, classic_payload=classic)
+
+    send_event.assert_called_once_with(classic)
+    [line] = _legacy_lines(logs)
+    assert line["event"] == "provision_entities"
+    assert line["sentinel_message"] == {"status": "successful"}

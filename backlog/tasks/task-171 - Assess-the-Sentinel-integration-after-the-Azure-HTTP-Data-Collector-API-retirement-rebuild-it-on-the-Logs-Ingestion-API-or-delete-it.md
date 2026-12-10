@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-10-27T11:44:00Z'
-updated_date: '2026-12-10T21:54:00Z'
+updated_date: '2026-12-10T23:05:00Z'
 labels:
   - integrations
   - security
@@ -87,6 +87,8 @@ Blast radius: 171.1 adds log lines only; 171.2 adds a Lambda and a subscription 
 2026-12-10 (INF-039, TASK-210 plan v2, human-approved): ruling proposed and accepted by the human: rebuild, not delete. Logs Ingestion API with data collection rules, authenticated by workload identity federation from AWS (IAM outbound identity federation to a Microsoft Entra federated credential; no stored secret); three DCR tables by record shape, SREBot_Audit_CL, SREBot_SecurityEvents_CL and SREBot_LegacyEvents_CL, submitted by the human to the organisation's Sentinel repository and documented in observability.md (Sentinel tables); SREBot_CL (classic) keeps its history. Lane B takes this task as row 22.0e and TASK-25.7 as 22.0f; the sender identity, its Monitoring Metrics Publisher role per DCR and the non-public endpoint and ids are planned in 22.0e.
 
 2026-12-10 (row 22.0e, program-scope assessment, human-approved): plan v2's in-app sender conflicted with cloud-portability.md rule 2 and reliability.md; plan v3 routes the audit stream through a CloudWatch subscription filter and the organisation's sentinel_forwarder (hub sign-in) into one rule with three data flows. Human: the bot uses the organisation's Sentinel features as advertised; their delivery is their owners'. TASK-25.7 shrinks to the line conformance test. Subtasks TASK-171.1 to 171.3 created.
+
+2026-12-10 (TASK-171.1 human check): 5 Sentinel alert rules read SREBot_CL (4 provisioning, 1 fire drill). They keep working until TASK-171.3 because the classic table keeps its content; their replacements on SREBot_LegacyEvents_CL are created beside them by the rule owners and must be seen matching during TASK-171.2's 24 h window (AC #6). Human: more detections should follow on the new tables.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

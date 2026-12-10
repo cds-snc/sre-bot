@@ -47,8 +47,15 @@ def test_provision_entities_success(mock_logger, mock_log_to_sentinel):
 
     bound_logger.info.assert_has_calls(info_calls)
     bound_logger.error.assert_not_called()
-    expected = {"integration": "aws", "entity": "Entity", "operation": "creation", "status": "successful"}
-    assert mock_log_to_sentinel.call_args_list == [call("provision_entities", expected)] * 3
+    classic_event = {"name": "provision_entities", "integration": "aws", "entity": "Entity", "operation": "creation"}
+    assert mock_log_to_sentinel.call_args_list == [
+        call(
+            "provision_entities",
+            {"integration": "aws", "entity": "Entity", "operation": "creation", "status": "successful"},
+            classic_payload={"event": classic_event | {"status": "successful"}, "message": {"entity": user}},
+        )
+        for user in users_list
+    ]
 
 
 @patch("modules.provisioning.entities.log_to_sentinel")
@@ -179,15 +186,32 @@ def test_provision_entities_execute_false(mock_logger, mock_log_to_sentinel):
 
 @patch("modules.provisioning.entities.log_to_sentinel")
 @patch("modules.provisioning.entities.logger")
-def test_provision_entities_sentinel_event_never_carries_the_entity_record(mock_logger, mock_log_to_sentinel):
-    """The Sentinel event names the entity type, operation and status only, never the provisioned record."""
+def test_provision_entities_line_names_the_account_and_never_the_record(mock_logger, mock_log_to_sentinel):
+    """The line carries flat names plus the account and group addresses the alert rules show.
+
+    The classic event keeps the whole record, which existing alert rules on the classic table read.
+    """
     mock_logger.bind.return_value = MagicMock()
+    member = {
+        "log_user_name": "user1@example.invalid",
+        "log_group_name": "group-1",
+        "GroupId": "g-1",
+        "MemberId": {"UserId": "u-1"},
+    }
 
-    entities.provision_entities(
-        MagicMock(return_value=False), [{"name": "user1", "email": "user1@example.invalid"}], integration_name="aws"
+    entities.provision_entities(MagicMock(return_value=False), [member], integration_name="aws", entity_name="Group_Membership")
+
+    [sent] = mock_log_to_sentinel.call_args_list
+    assert sent.args == (
+        "provision_entities",
+        {
+            "integration": "aws",
+            "entity": "Group_Membership",
+            "operation": "Processing",
+            "status": "failed",
+            "user": "user1@example.invalid",
+            "group": "group-1",
+        },
     )
-
-    [(event, message)] = [sent.args for sent in mock_log_to_sentinel.call_args_list]
-    assert event == "provision_entities"
-    assert message == {"integration": "aws", "entity": "Entity", "operation": "Processing", "status": "failed"}
-    assert "user1" not in repr(mock_log_to_sentinel.call_args_list)
+    assert sent.kwargs["classic_payload"]["message"] == {"entity": member}
+    assert sent.kwargs["classic_payload"]["event"]["name"] == "provision_entities"
