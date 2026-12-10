@@ -48,3 +48,26 @@ jobs:
           -t sre-bot:latest \
           -t $REGISTRY/sre-bot:$GITHUB_SHA-`date '+%Y-%m-%d'` \
           -t $REGISTRY/sre-bot:latest .
+
+      # Trivy 0.69.3, which GHSA-69fq-xp46-6x23 names safe, installed from its release tarball and
+      # checked against the SHA-256 in its sigstore-signed checksums file; no third-party action runs here
+      - name: Install Trivy
+        env:
+          TRIVY_VERSION: "0.69.3"
+          TRIVY_SHA256: "1816b632dfe529869c740c0913e36bd1629cb7688bd5634f4a858c1d57c88b75"
+        run: |
+          asset="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl --silent --show-error --fail --location --output "${RUNNER_TEMP}/${asset}" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${asset}"
+          echo "${TRIVY_SHA256}  ${RUNNER_TEMP}/${asset}" | sha256sum --check --strict
+          tar --extract --file "${RUNNER_TEMP}/${asset}" --directory "${RUNNER_TEMP}" trivy
+
+      # Fails on a critical vulnerability that has a fix (decisions/toolchain.md, Base image); one that
+      # cannot be taken at once gets a dated .trivyignore entry with its reason
+      - name: Scan the image
+        env:
+          DB_REPOSITORY: ${{ vars.TRIVY_DB_REPOSITORY }}
+        run: |
+          if [ -n "${DB_REPOSITORY}" ]; then export TRIVY_DB_REPOSITORY="${DB_REPOSITORY}"; fi
+          "${RUNNER_TEMP}/trivy" image --scanners vuln --pkg-types os,library --severity CRITICAL \
+            --ignore-unfixed --exit-code 1 --skip-java-db-update --no-progress sre-bot:latest
