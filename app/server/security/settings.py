@@ -2,8 +2,10 @@
 
 Roles are keyed by name. Each role grants its permissions to the members of its
 identity-provider groups and to its machine principals. Groups are named by
-(idp, tenant, group_id) with a display label, never by name. No role is
-configured by default, so nothing above the authenticated level is granted.
+(idp, tenant, group_id) with a display label, never by name: the tenant is the
+provider tenant's primary domain and the group id the provider's unique id. No
+role is configured by default, so nothing above the authenticated level is
+granted. The lifetimes say how long a membership answer is trusted.
 """
 
 import re
@@ -25,8 +27,8 @@ class GroupEntry(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     idp: IdentityProviderKind = Field(description="The identity provider holding the group.")
-    tenant: str = Field(min_length=1, description="The provider's tenant the group belongs to.")
-    group_id: str = Field(min_length=1, description="The provider's stable id of the group, never its name.")
+    tenant: str = Field(min_length=1, description="The primary domain of the provider tenant the group belongs to.")
+    group_id: str = Field(min_length=1, description="The provider's unique id of the group, never its name or address.")
     label: str = Field(min_length=1, description="A display name for logs and reviews; never a key.")
 
     def reference(self) -> GroupReference:
@@ -82,6 +84,21 @@ class AuthorizationSettings(ConfigurationSlice):
     roles: dict[str, RoleEntry] = Field(
         default_factory=dict,
         description="Roles keyed by name ([a-z][a-z0-9_]*), in the order they are tried.",
+    )
+    decision_lifetime_seconds: int = Field(
+        default=900, ge=300, le=3600, description="Seconds a membership yes is trusted before the IdP is asked again."
+    )
+    denied_lifetime_seconds: int = Field(
+        default=60, ge=1, le=300, description="Seconds a membership no is trusted, so a new member waits at most this long."
+    )
+    outage_grace_seconds: int = Field(
+        default=900,
+        ge=0,
+        le=900,
+        description="Seconds past a lapsed yes that a read permission keeps it while the IdP cannot be read.",
+    )
+    verdict_cache_max_entries: int = Field(
+        default=10000, ge=1, description="Most (identity, role) verdicts one task keeps; the oldest are forgotten first."
     )
 
     @field_validator("roles")

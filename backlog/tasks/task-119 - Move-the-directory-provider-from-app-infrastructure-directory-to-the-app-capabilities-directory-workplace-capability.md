@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-24 20:00
-updated_date: '2026-11-06T02:58:00Z'
+updated_date: '2026-12-09T19:06:00Z'
 labels:
   - plugin-architecture
   - capabilities
@@ -16,6 +16,7 @@ dependencies:
   - TASK-106
   - TASK-110
   - TASK-114.2
+  - TASK-131.2
 references:
   - decisions/workplace-systems.md
   - decisions/plugin-architecture.md
@@ -67,6 +68,14 @@ created: 2026-10-28T14:15:00Z
 ---
 
 2026-10-28: TASK-174 (Entra directory adapter, unscheduled) depends on this move; adapters/ is where it lands, and get_directory_provider becomes per-IdP resolution there.
+
+---
+
+created: 2026-12-09T19:06:00Z
+
+---
+
+2026-12-09 (program-scope people review): runs after TASK-131.2 (doc-11 row 22.6g), which adds the Google Directory members.hasMember adapter behind the membership port in the same directory code; never in parallel with it. It gates TASK-83.5.
 
 ---
 <!-- COMMENTS:END -->

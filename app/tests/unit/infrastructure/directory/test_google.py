@@ -236,6 +236,20 @@ class TestGetUser:
         )
         google_service.users.return_value.get.assert_called_once_with(userKey="user@example.com")
 
+    @pytest.mark.parametrize("suspended", ["false", 0, None], ids=["text", "number", "null"])
+    def test_an_active_status_that_is_not_a_boolean_is_unknown(self, provider, google_service, suspended):
+        # Arrange
+        google_service.users.return_value.get.return_value = _request(
+            {"primaryEmail": "user@example.com", "id": "user-123", "suspended": suspended}
+        )
+
+        # Act
+        result = provider.get_user("user@example.com")
+
+        # Assert
+        assert result.is_success
+        assert result.data is not None and result.data.is_active is None
+
     def test_falls_back_to_email_list_and_name_parts(self, provider, google_service):
         # Arrange
         google_service.users.return_value.get.return_value = _request(
@@ -1165,6 +1179,18 @@ class TestCheckMembership:
     def test_returns_error_when_has_member_payload_is_not_dict(self, provider, google_service):
         # Arrange
         google_service.members.return_value.hasMember.return_value = _request(None)
+
+        # Act
+        result = provider.check_membership("sg-team@example.com", "user@example.com")
+
+        # Assert
+        assert not result.is_success
+        assert result.error_code == "DIRECTORY_MEMBERSHIP_PAYLOAD_INVALID"
+
+    @pytest.mark.parametrize("payload", [{}, {"isMember": "true"}, {"isMember": 1}], ids=["missing", "text", "number"])
+    def test_returns_error_when_is_member_is_not_a_boolean(self, provider, google_service, payload):
+        # Arrange
+        google_service.members.return_value.hasMember.return_value = _request(payload)
 
         # Act
         result = provider.check_membership("sg-team@example.com", "user@example.com")

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-28 14:33
-updated_date: '2026-11-06T02:58:00Z'
+updated_date: '2026-12-09T21:11:00Z'
 labels:
   - infrastructure
   - phase-4
@@ -70,3 +70,15 @@ Behavior-preserving for the existing access-request flow. The task-planner agent
 - [ ] #1 Existing access-request flow behavior is preserved end to end with tests green
 - [ ] #2 PR references decisions/approvals.md
 <!-- DOD:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-09T21:11:00Z
+
+---
+
+2026-12-09 (people-and-accounts.md review, authorization.md cascade): the engine's separation-of-duties check (approver never the requester) compares person ids after following merged_into once TASK-83 gives requests a person id; until then email comparison is tolerated (people-and-accounts.md Migration). A test should refuse two actors that resolve to one person whatever email or account each used.
+
+---
+<!-- COMMENTS:END -->

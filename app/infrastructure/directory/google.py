@@ -326,9 +326,8 @@ class GoogleDirectoryProvider:
         display_name = self._extract_display_name(item)
         given_name, family_name = self._extract_name_parts(item)
 
-        is_active = None
-        if "suspended" in item:
-            is_active = not bool(item.get("suspended"))
+        suspended = item.get("suspended")
+        is_active = not suspended if isinstance(suspended, bool) else None
 
         return OperationResult.success(
             data=DirectoryUser(
@@ -735,7 +734,12 @@ class GoogleDirectoryProvider:
                 error_code="DIRECTORY_MEMBERSHIP_PAYLOAD_INVALID",
             )
 
-        is_member = bool(result.data.get("isMember", False))
+        is_member = result.data.get("isMember")
+        if not isinstance(is_member, bool):
+            return OperationResult.permanent_error(
+                message="Directory hasMember payload has no boolean isMember",
+                error_code="DIRECTORY_MEMBERSHIP_PAYLOAD_INVALID",
+            )
         membership = MembershipCheckResult(
             group_email=normalized_group,
             group_slug=normalized_group.split("@", 1)[0],

@@ -29,8 +29,15 @@ dev_bypass_enabled = false
 # (decisions/authorization.md). One [authorization.roles.<name>] table each, with
 # permissions (ids), groups ({ idp, tenant, group_id, label }) and
 # machine_principals ({ issuer, subject, label }). Groups are named by id, never by name.
-# None by default: nothing above the authenticated level is granted.
+# None by default: nothing above the authenticated level is granted. A Google group's
+# tenant is the Workspace primary domain and its group_id the group's unique id.
 roles = {}
+# How long a membership answer is trusted: a yes, a no, and a lapsed yes kept for
+# read permissions while the identity provider cannot be read; the cache bound per task.
+decision_lifetime_seconds = 900
+denied_lifetime_seconds = 60
+outage_grace_seconds = 900
+verdict_cache_max_entries = 10000
 
 [languages]
 # Languages of shared and generic messages (a post to an incident channel, a notice to many readers),

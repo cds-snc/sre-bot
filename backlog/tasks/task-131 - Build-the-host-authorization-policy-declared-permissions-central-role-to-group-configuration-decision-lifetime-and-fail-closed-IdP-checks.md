@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-25 19:43
-updated_date: '2026-12-08T16:14:00Z'
+updated_date: '2026-12-09T19:06:00Z'
 labels:
   - architecture
   - security
@@ -65,3 +65,15 @@ The task-planner must decompose this under the single-PR size gate. A likely spl
 
 2026-12-08 (TASK-28.5, human-approved Q1): whether the access domain refusals (SELF_APPROVAL_DENIED, APPROVER_NOT_AUTHORIZED, CANCELLATION_NOT_AUTHORIZED, DELEGATED_ACTOR_NOT_AUTHORIZED, PERMANENT_ERROR today, 400 by the problem map) become UNAUTHORIZED PERMISSION_DENIED (403) is decided when those routes move to permissions, here or in TASK-88. Permission ids follow authorization.md (lowercase dotted, root access: access.request, access.approve, ...).
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-09T19:06:00Z
+
+---
+
+2026-12-09 (program-scope people review): decision needed on the closing condition. AC #3 (an unlinked caller reaches only everyone-level permissions) needs callers resolved to people: Backstage through TASK-83.16, Slack through TASK-83.8, which waits on TASK-26.2. TASK-165.2 waits on this whole task. Recommendation: close TASK-131 when 131.1 and 131.2 are Done with the interim email identity tolerated in authorization.md (131.2 AC #3), and move the switch from email to a person's linked identities, with AC #3's unlinked rule, into the TASK-83 adoption steps (83.16 for HTTP, 83.8 for Slack); otherwise E4 transitively waits on the Slack runtime move.
+
+---
+<!-- COMMENTS:END -->

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-10-28T14:15:00Z'
+updated_date: '2026-12-09T21:11:00Z'
 labels:
   - identity
 dependencies:
@@ -37,6 +37,8 @@ It uses the same job shape as TASK-83.5. Each Entra user becomes a person with a
 - [ ] #4 An Entra user sharing an email with a Google identity produces a suggested join in the TASK-83.7 flow, never a merged person
 - [ ] #5 The job runs behind a setting that defaults to off and makes no writes to Entra
 - [ ] #6 Full test suite, ruff and mypy pass
+- [ ] #7 Entra B2B guests (userType Guest) are skipped by the import, and an Entra token's email claim is never used as sso_email evidence (the email comes from Microsoft Graph) (people-and-accounts.md, 2026-12-09 review)
+- [ ] #8 A Teams account gets an idp_subject link only when its tenantId is a trusted tenant; a shared-channel member from another tenant stays unlinked (people-and-accounts.md, 2026-12-09 review)
 <!-- AC:END -->
 
 ## Comments

@@ -5,8 +5,8 @@ title: >-
   IdP-asserted email
 status: To Do
 assignee: []
-created_date: '2026-09-10 16:18'
-updated_date: '2026-10-15 17:46'
+created_date: 2026-09-10 16:18
+updated_date: '2026-12-09T21:11:00Z'
 labels:
   - identity
 dependencies:
@@ -15,7 +15,7 @@ dependencies:
   - TASK-64
 references:
   - decisions/people-and-accounts.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1630'
+  - https://github.com/cds-snc/sre-bot/issues/1630
 parent_task_id: TASK-83
 priority: medium
 ordinal: 173000
@@ -44,4 +44,6 @@ Slack users are read through an adapter in app/capabilities/people/adapters/ bui
 - [ ] #5 The job runs behind a setting that defaults to off and makes no writes to Slack
 - [ ] #6 Slack is read only through app/capabilities/people/adapters/ using the Slack client factory; the job registers through register_background_jobs as a Tier-2 job with a lease
 - [ ] #7 Full test suite, ruff and mypy pass
+- [ ] #8 A bot, an app user, a Slack Connect user (is_stranger, is_external, or a team_id or enterprise id that is not a configured workspace) or an account in a workspace configuration does not mark SSO-enforced never gets an sso_email link; the marking carries SRE's dated confirmation that SSO is required for every member and members cannot change their email (people-and-accounts.md, 2026-12-09 review)
+- [ ] #9 Enterprise org id changes are recorded as aliases from migration.exchange, and enterprise_user.id is preferred when present (people-and-accounts.md, 2026-12-09 review)
 <!-- AC:END -->

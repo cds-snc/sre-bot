@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-12-08T21:54:00Z'
+updated_date: '2026-12-09T21:09:00Z'
 labels:
   - migration
   - webhooks
@@ -69,4 +69,6 @@ Change notice: developer notice: management is in the API and Slack is one inter
 2026-12-07 (TASK-37.6.1 plan v2, human-approved): waits TASK-47 (row 22.13), so a create exists for senders that are not SNS once the legacy create is deleted. Named changes gain: the Slack create issues only signed instances (kind b, user announcement); reveal is rebuilt over WebhookAdmin, audited, for the legacy tier (AC #4's reveal half moved here from 37.6.1); the legacy toggle (which writes state and bumps revision since TASK-37.6.1.1) and its TODO(TASK-37.6.2) readers are deleted; state the revert target (a reverted legacy toggle would write state, which readers prefer). Until this task the unpermissioned legacy toggle can re-enable an instance WebhookAdmin disabled (named risk).
 
 2026-12-08 (TASK-37.6.1.1 plan v1, human-approved, Q2): the legacy toggle makes a translated write since TASK-37.6.1.4: it writes state when the record holds it, else active (never both), adds 1 to revision and is guarded on the value it read. This corrects the 2026-12-07 note ("writes state"). This task deletes the toggle and its TODO(TASK-37.6.2) readers; its revert target is the translated toggle, which keeps writing the authoritative attribute.
+
+2026-12-09 (TASK-37.4.1.2, human-approved): records the legacy create writes after TASK-131.2.2 lights /api/v1/webhooks hold no instance_ref, so the API omits them until this task's rerun.
 <!-- SECTION:NOTES:END -->
