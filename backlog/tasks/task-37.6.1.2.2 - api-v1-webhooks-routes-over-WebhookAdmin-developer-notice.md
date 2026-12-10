@@ -1,10 +1,10 @@
 ---
 id: TASK-37.6.1.2.2
 title: /api/v1/webhooks routes over WebhookAdmin (developer notice)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-09T17:17:00Z'
-updated_date: '2026-12-09T20:32:00Z'
+updated_date: '2026-12-09T22:01:00Z'
 labels:
   - migration
   - webhooks
@@ -40,7 +40,7 @@ Production: new authenticated routes, 401 without a token and 403 with one for e
 - [x] #4 No response carries a URL token (test)
 - [x] #5 Ingest is unaffected and the legacy /sre webhooks surface still works (TASK-36 pins)
 - [x] #6 The PR body carries the developer change notice (review)
-- [ ] #7 After deploy, an unauthenticated GET /api/v1/webhooks in production answers 401 application/problem+json with the bare Bearer challenge, from the app and not the WAF (agent curl at the next session start)
+- [x] #7 After deploy, an unauthenticated GET /api/v1/webhooks in production answers 401 application/problem+json with the bare Bearer challenge, from the app and not the WAF (agent curl at the next session start)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -86,4 +86,12 @@ Production: new authenticated routes, 401 without a token, 403 with one for ever
 Gates, final: pytest tests --ignore=tests/smoke: 9832 passed (rerun after the alerting fix).
 
 2026-12-09 review fixes (after #1959 merged and the branch was rebased onto main): CodeQL py/polynomial-redos (2 high, contracts/http/conditional.py, reached from the If-Match header these routes read): IfMatch.parse now reads each list element by hand (whitespace skipped in a loop, the closing quote found with str.find, the tag checked by one character class), same results; tests pin long whitespace runs. Copilot (http_admin.py _fail): a registered NOT_FOUND refusal now keeps its caller-safe message as the 404 detail (no such instance, no such delivery); route tests assert it. AC #7 still waits on the deploy.
+
+2026-12-09 21:57 UTC AC #7 (agent, read-only, after #1961 deployed: /version d92b75b4): an unauthenticated GET /api/v1/webhooks in production answered 401, Content-Type application/problem+json, WWW-Authenticate: Bearer, server uvicorn (the app, not the WAF). Before the merge, 30 days of WAF and app access logs held 0 requests to /api/v1/webhooks.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Eight /api/v1/webhooks routes over WebhookAdmin, mounted by the webhooks plugin, declaring webhooks.admin; every caller gets 401 without a token and 403 with one until a role grants the permission (TASK-131.2.2). If-Match is read without a backtracking pattern; 404s keep their detail. Verified in production after the deploy (AC #7).
+<!-- SECTION:FINAL_SUMMARY:END -->
