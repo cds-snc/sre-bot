@@ -5,8 +5,13 @@ SignatureVersion 1 (RSA with SHA1) and 2 (RSA with SHA256) are accepted and the 
 logged; the signing certificate comes from an SNS host only; a message older than the replay
 bound is refused, so a captured message never outlives its dedupe key (OWASP Webhook Security:
 a signed timestamp with tolerance plus event-id dedupe); a topic outside the instance's
-allowlist is refused. Each refusal is ``UNAUTHENTIC``, which the route answers 403 with a
-generic body. A certificate that could not be fetched is ``UNAVAILABLE`` (503), so SNS retries.
+allowlist is refused. Until an instance's ``topic_arns`` is set, the account inside the
+``TopicArn`` must be on ``[webhooks] sns_sender_accounts``: a subscription or unsubscribe
+confirmation from an unlisted account is refused in every mode, before any SubscribeURL reaches
+the processor; a notification from one is reported and delivered in ``report_only`` and refused in
+``enforce`` (the sender-account floor, INF-039). Each refusal is ``UNAUTHENTIC``, which the route
+answers 403 with a generic body. A certificate that could not be fetched is ``UNAVAILABLE`` (503),
+so SNS retries.
 
 The decoded document holds the signed fields only, with ``Message`` parsed when it is a strict
 JSON object, so sender kinds match ``$.Message.<field>``, and unwrapped when it is a JSON
@@ -35,6 +40,7 @@ from capabilities.webhooks.domain.sns import (
     canonical_string,
     is_sns_host_url,
 )
+from capabilities.webhooks.domain.sns_senders import SenderVerdict
 from capabilities.webhooks.domain.strict_json import StrictJsonError, loads_strict
 from capabilities.webhooks.interfaces import SnsCertificates
 from capabilities.webhooks.schemas import (
@@ -43,6 +49,7 @@ from capabilities.webhooks.schemas import (
     SnsNotification,
     SnsSubscriptionConfirmation,
 )
+from capabilities.webhooks.service import report_sns_sender
 from capabilities.webhooks.settings import WebhooksSettings
 from contracts.operations import OperationStatus
 
@@ -108,6 +115,7 @@ class AwsSnsProtocol:
         self._certificates = certificates
         self._settings = settings
         self._clock = clock
+        self._senders = settings.sns_sender_policy()
 
     @property
     def content_types(self) -> tuple[str, ...]:
@@ -151,6 +159,10 @@ class AwsSnsProtocol:
             return _unauthentic(instance, "signature")
         if instance.topic_arns and message.TopicArn not in instance.topic_arns:
             return _unauthentic(instance, "topic")
+        if not instance.topic_arns:
+            verdict, _ = report_sns_sender(self._senders, message.Type, message.TopicArn, instance.instance_ref)
+            if verdict is SenderVerdict.REFUSED:
+                return _unauthentic(instance, "sender_account")
         logger.info(
             "webhook_sns_verified",
             instance_ref=instance.instance_ref,

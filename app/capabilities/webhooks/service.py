@@ -113,7 +113,7 @@ from capabilities.webhooks.domain.observation import (
     plan_observation,
 )
 from capabilities.webhooks.domain.sns import is_sns_host_url
-from capabilities.webhooks.domain.sns_senders import SenderVerdict
+from capabilities.webhooks.domain.sns_senders import SenderVerdict, SnsSenderPolicy
 from capabilities.webhooks.interfaces import (
     ChannelPoster,
     DeliveryPoster,
@@ -1071,26 +1071,40 @@ def check_sns_sender(message_type: str, topic_arn: object, instance_ref: str | N
     notification from an unlisted account is reported in report_only and refused in enforce. Each
     unlisted sender is one ``webhook_sns_sender_unlisted`` WARNING on the ``security_audit`` logger,
     naming the account and the instance reference, never the topic, the URL token or the SubscribeURL.
-    TODO(TASK-37.5): the legacy route is the only caller; the pipeline applies the floor itself.
+    TODO(TASK-37.5): deleted with the legacy route, its only caller; the pipeline calls report_sns_sender.
     """
     settings = get_webhooks_settings()
-    policy = settings.sns_sender_policy()
-    subscription = message_type in _SNS_SUBSCRIPTION_TYPES
-    verdict = policy.subscription(topic_arn) if subscription else policy.notification(topic_arn)
-    account = policy.account(topic_arn)
+    verdict, account = report_sns_sender(settings.sns_sender_policy(), message_type, topic_arn, instance_ref)
     if verdict is SenderVerdict.LISTED:
         return SnsSenderCheck(verdict, account, first_report=False)
     reference = instance_ref or _UNREFERENCED
-    _security_audit.warning(
-        "webhook_sns_sender_unlisted",
-        verdict=verdict.value,
-        message_class="subscription" if subscription else "notification",
-        account=account,
-        instance_ref=reference,
-        mode=policy.mode.value,
-    )
     first = _reported_senders.first((reference, account), settings.sns_unlisted_sender_memory)
     return SnsSenderCheck(verdict, account, first_report=first)
+
+
+def report_sns_sender(
+    policy: SnsSenderPolicy, message_type: str, topic_arn: object, instance_ref: str | None
+) -> tuple[SenderVerdict, str | None]:
+    """Apply ``policy`` to one verified SNS message and log an unlisted sender; return the verdict and the account.
+
+    A subscription or unsubscribe confirmation passes only from a listed account; a notification
+    follows the policy's mode. Every SNS entry point logs the same ``webhook_sns_sender_unlisted``
+    WARNING on the ``security_audit`` logger, with the verdict, message class, account, instance
+    reference and mode, never the topic, the URL token or the SubscribeURL.
+    """
+    subscription = message_type in _SNS_SUBSCRIPTION_TYPES
+    verdict = policy.subscription(topic_arn) if subscription else policy.notification(topic_arn)
+    account = policy.account(topic_arn)
+    if verdict is not SenderVerdict.LISTED:
+        _security_audit.warning(
+            "webhook_sns_sender_unlisted",
+            verdict=verdict.value,
+            message_class="subscription" if subscription else "notification",
+            account=account,
+            instance_ref=instance_ref or _UNREFERENCED,
+            mode=policy.mode.value,
+        )
+    return verdict, account
 
 
 def sns_sender_listed(topic_arn: object) -> bool:
