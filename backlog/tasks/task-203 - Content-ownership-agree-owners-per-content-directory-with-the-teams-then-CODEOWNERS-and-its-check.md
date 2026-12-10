@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-30T17:15:00Z'
+updated_date: '2026-12-10T16:10:00Z'
 labels:
   - governance
   - content
@@ -30,3 +31,9 @@ Owners of content directories are not defined yet and other teams must be consul
 - [ ] #3 A CODEOWNERS entry exists for each app/content/<owner>/ folder, and a check fails when a folder has none (check)
 - [ ] #4 decisions/provisioned-content.md's tolerance for the missing CODEOWNERS is removed (review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-10 (TASK-210): .github/CODEOWNERS exists with the CI entries (.github/, terraform/, bin/, Dockerfile, @cds-snc/internal-sre); this task adds the app/content entries and decides required vs requested review for them.
+<!-- SECTION:NOTES:END -->

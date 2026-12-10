@@ -3,7 +3,9 @@ FROM python:3.14-slim@sha256:cea0e6040540fb2b965b6e7fb5ffa00871e632eef63719f0ea5
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir uv
+# uv from its published image, pinned by version and digest. Docker Hub's astral/uv carries the
+# same digests as ghcr.io/astral-sh/uv and gives Renovate the release dates its 7-day cooldown needs.
+COPY --from=docker.io/astral/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb /uv /bin/uv
 
 # COPY without glob: missing uv.lock fails the build (AC#1)
 COPY app/pyproject.toml app/uv.lock ./
@@ -40,6 +42,9 @@ RUN tar -xzvf /app/geodb/GeoLite2-City.tar.gz -C /app/geodb \
    && cp /app/geodb/GeoLite2-City_*/GeoLite2-City.mmdb /app/geodb/GeoLite2-City.mmdb \
    && rm -rf /app/geodb/GeoLite2-City_* \
    && rm /app/geodb/GeoLite2-City.tar.gz
+
+# The app runs from its uv-built venv and never installs packages, so the base image's pip goes
+RUN /usr/local/bin/python -m pip uninstall --yes --no-cache-dir --root-user-action=ignore pip
 
 # Run as a non-root, unprivileged user (OWASP Docker Security Cheat Sheet Rule #2),
 # owning the app directory (the venv and geodb assets copied above).

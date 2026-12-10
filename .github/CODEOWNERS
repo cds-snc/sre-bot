@@ -1,0 +1,6 @@
+# Owners of CI, infrastructure and the image build (decisions/toolchain.md, CI credentials).
+# Review by an owner is required once the main ruleset turns on code owner review.
+/.github/   @cds-snc/internal-sre
+/terraform/ @cds-snc/internal-sre
+/bin/       @cds-snc/internal-sre
+/Dockerfile @cds-snc/internal-sre

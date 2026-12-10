@@ -14,15 +14,14 @@ env:
   REGISTRY: 283582579564.dkr.ecr.ca-central-1.amazonaws.com/sre-bot
 
 permissions:
-  id-token: write
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Audit DNS requests
-        uses: cds-snc/dns-proxy-action@7b6ba63b4f045de61c98a3c1b99fdd08f32b0784 # main
+        uses: cds-snc/dns-proxy-action@7b6ba63b4f045de61c98a3c1b99fdd08f32b0784 # v1.2.0
         env:
           DNS_PROXY_FORWARDTOSENTINEL: "true"
           DNS_PROXY_LOGANALYTICSWORKSPACEID: ${{ secrets.LOG_ANALYTICS_WORKSPACE_ID }}
@@ -30,17 +29,16 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3.7.0
-
-      - name: Configure aws credentials using OIDC
-        uses: aws-actions/configure-aws-credentials@ffc08eae7350b1061d7de219e2135c75561fb680 # master
         with:
-          role-to-assume: arn:aws:iam::283582579564:role/sre-bot-plan
-          role-session-name: SREBotGitHubActions
-          aws-region: "ca-central-1"
+          persist-credentials: false
 
-      - name: Download GeoDB from S3
+      # Pull-request code runs here, so the job holds no cloud credential: an empty
+      # archive with the layout the Dockerfile unpacks stands in for the GeoLite database.
+      - name: Placeholder GeoLite database
         run: |
-          aws s3 cp s3://${{ secrets.GEO_DB_BUCKET }}/GeoLite2-City.tar.gz ./GeoLite2-City.tar.gz
+          mkdir GeoLite2-City_ci
+          touch GeoLite2-City_ci/GeoLite2-City.mmdb
+          tar -czf GeoLite2-City.tar.gz GeoLite2-City_ci
 
       - name: Build container
         working-directory: ./

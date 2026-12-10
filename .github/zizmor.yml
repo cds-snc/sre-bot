@@ -1,0 +1,47 @@
+# zizmor configuration: https://docs.zizmor.sh/configuration/
+#
+# Ignores, by reason:
+# - Synced files (labels.yml, backstage-catalog-helper.yml, export_github_data.yml) are
+#   written by the site-reliability-engineering repository's file sync; a local edit is
+#   overwritten, so their fixes are made there.
+# - Production workflows keep their findings until their jobs move into the production
+#   environment, which reworks the same jobs and is verified by a deploy.
+rules:
+  artipacked:
+    ignore:
+      # TODO(TASK-160) set persist-credentials: false on these checkouts
+      - build_and_deploy.yml
+      - tf_apply.yml
+      - export_github_data.yml
+  excessive-permissions:
+    ignore:
+      # TODO(TASK-160) per-job permissions (build and deploy: id-token write, contents read; sbom: contents write)
+      - build_and_deploy.yml
+      - labels.yml
+  template-injection:
+    ignore:
+      # TODO(TASK-160) pass the ECR registry output through env
+      - docker_vulnerability_scan.yml
+  ref-version-mismatch:
+    ignore:
+      # TODO(TASK-160) version comments on the production workflows' pins
+      - build_and_deploy.yml
+      - docker_vulnerability_scan.yml
+      - labels.yml
+      - backstage-catalog-helper.yml
+      # cds-snc/sentinel-forward-data-action publishes no release tags to name
+      - copilot-review-sentinel.yml
+  impostor-commit:
+    ignore:
+      - labels.yml
+  archived-uses:
+    ignore:
+      - backstage-catalog-helper.yml
+  github-app:
+    ignore:
+      - backstage-catalog-helper.yml
+  dangerous-triggers:
+    ignore:
+      # workflow_run here only comments on a failed run's pull request: it checks out no code
+      # and reads no artifact, so the run's own code never executes with this token
+      - log_workflow_error.yml

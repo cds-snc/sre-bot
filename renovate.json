@@ -17,6 +17,12 @@
       "dependencyDashboardApproval": true
     },
     {
+      "description": "uv in the image build (Dockerfile) and in CI (ci_code.yml setup-uv version) moves as one version, in one PR, under the preset's 7-day release age (decisions/toolchain.md)",
+      "matchPackageNames": ["astral-sh/uv", "astral/uv", "docker.io/astral/uv"],
+      "groupName": "uv",
+      "groupSlug": "uv"
+    },
+    {
       "description": "Same cooldown as uv's exclude-newer (app/pyproject.toml), so Renovate proposes no Python release uv would refuse to lock (decisions/toolchain.md)",
       "matchDatasources": ["pypi"],
       "minimumReleaseAge": "7 days"

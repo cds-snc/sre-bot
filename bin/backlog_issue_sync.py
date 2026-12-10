@@ -2,6 +2,8 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
+# [tool.uv]
+# exclude-newer = "7 days"
 # ///
 """One-way, idempotent sync of Backlog.md tasks to GitHub issues.
 
