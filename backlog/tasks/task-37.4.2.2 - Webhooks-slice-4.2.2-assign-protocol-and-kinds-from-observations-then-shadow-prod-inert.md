@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-01T15:42:00Z'
-updated_date: '2026-12-08T21:54:00Z'
+updated_date: '2026-12-10T16:29:00Z'
 labels:
   - migration
   - webhooks
@@ -64,4 +64,6 @@ Planning note: the app has no OpenFeature dependency and configuration.md adds t
 2026-12-07 hand-off from TASK-37.4.2.1 (plan v2 R5, human-approved): AC #10 narrowed to refusal reasons; media types and topics come from the observation attributes on each instance record: observed_<shape>_<media> (shape aws_sns, slack_json, text, access_request; media json, text, form, absent, other; value the first-seen ISO time) and observed_topic_arns (verified topics, capped) with observed_topic_revision. AC #1 reads the set of shapes: exactly one shape seen assigns a protocol, text assigns the upptime kind, aws_sns with another shape is flagged. The first-seen times allow a 'no new fact for N days' gate. Error answers and refusals are not observed. AC #12 (drift tests, row 22.3a hand-off) and AC #13 (body cap, row 22.3b hand-off) added: both guard the route mount (cloud-portability.md: before the route mounts).
 
 2026-12-08 (TASK-37.6.1.1 plan v1, human-approved, Q3): WebhookAdmin may set protocol on a legacy record by PATCH; the assignment is guarded on an absent protocol, so it skips that record and reports it as already assigned.
+
+2026-12-10 (INF-039, TASK-210 plan v2, human-approved): a learned topic becomes a topic_arns entry only after the human review checks its account against [webhooks] sns_sender_accounts; a topic from an unlisted account is never learned into an allowlist. TASK-37.4.2.1 recorded topics on 0 instances in production (2026-12-10 read), so the learning input is verified before this task relies on it.
 <!-- SECTION:NOTES:END -->

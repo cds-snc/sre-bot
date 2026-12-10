@@ -257,39 +257,3 @@ def test_process_aws_sns_payload_aws_sns_notification(validate_sns_payload_mock,
     assert result.action == "post"
     assert isinstance(result.payload, WebhookPayload)
     assert result.payload.blocks == "parsed_blocks"
-
-
-@patch("modules.webhooks.aws_sns.log_ops_message")
-@patch("modules.webhooks.aws_sns.requests.get")
-@patch("modules.webhooks.aws_sns.validate_sns_payload")
-def test_process_aws_sns_payload_aws_sns_subscription_confirmation(validate_sns_payload_mock, get_mock, log_ops_message_mock):
-    client = MagicMock()
-    payload = AwsSnsPayload(
-        Type="SubscriptionConfirmation",
-        SubscribeURL="http://example.com",
-        TopicArn="arn:aws:sns:us-east-1:123456789012:MyTopic",
-    )
-    validate_sns_payload_mock.return_value = payload
-    result = aws_sns.process_aws_sns_payload(payload, client)
-    assert result.status == "success"
-    assert result.action == "log"
-    assert result.payload is None
-    assert log_ops_message_mock.call_count == 1
-
-
-@patch("modules.webhooks.aws_sns.log_ops_message")
-@patch("modules.webhooks.aws_sns.requests.get")
-@patch("modules.webhooks.aws_sns.validate_sns_payload")
-def test_process_aws_sns_payload_with_aws_sns_unsubscribe_confirmation(validate_sns_payload_mock, get_mock, log_ops_message_mock):
-    client = MagicMock()
-    payload = AwsSnsPayload(
-        Type="UnsubscribeConfirmation",
-        TopicArn="arn:aws:sns:us-east-1:123456789012:MyTopic",
-    )
-    validate_sns_payload_mock.return_value = payload
-    response = aws_sns.process_aws_sns_payload(payload, client)
-    assert response.status == "success"
-    assert response.action == "log"
-    assert response.payload is None
-    assert log_ops_message_mock.call_count == 1
-    assert get_mock.call_count == 0

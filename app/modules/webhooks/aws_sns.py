@@ -10,6 +10,12 @@ from sns_message_validator import (
 )
 from structlog import get_logger
 
+from capabilities.webhooks.api import (
+    SenderVerdict,
+    check_sns_sender,
+    sns_confirmation_url_allowed,
+    sns_fetch_timeout_seconds,
+)
 from models.webhooks import AwsSnsPayload, WebhookPayload, WebhookResult
 from modules.ops.notifications import log_ops_message
 from modules.webhooks.aws_sns_notification import process_aws_notification_payload
@@ -18,12 +24,32 @@ logger = get_logger()
 sns_message_validator = SNSMessageValidator()
 
 
-def process_aws_sns_payload(payload: AwsSnsPayload, client: WebClient) -> WebhookResult:
-    """Process the AWS SNS payload and return the blocks to be sent to Slack."""
+def process_aws_sns_payload(payload: AwsSnsPayload, client: WebClient, instance_ref: str | None = None) -> WebhookResult:
+    """Process a verified AWS SNS message under the sender-account floor and return what the route does.
+
+    ``instance_ref`` is the instance's non-secret reference (None before the upgrade job gave it one);
+    logs and ops messages name the instance by it, never by its URL token.
+    TODO(TASK-37.5): deleted with the legacy route; the pipeline's SNS entry point replaces it.
+    """
     aws_sns_payload = validate_sns_payload(
         payload,
         client,
     )
+    reference = instance_ref or "unreferenced"
+    check = check_sns_sender(aws_sns_payload.Type, aws_sns_payload.TopicArn, instance_ref)
+    if check.verdict is SenderVerdict.REFUSED:
+        if check.first_report:
+            log_ops_message(
+                f"Refused an AWS SNS {aws_sns_payload.Type} from unlisted account `{check.account}` "
+                f"on webhook instance `{reference}`"
+            )
+        return WebhookResult(status="error", action="none", message="Sender not allowed", refused=True)
+    if check.verdict is SenderVerdict.REPORTED and check.first_report:
+        log_ops_message(
+            f"AWS SNS notifications from unlisted account `{check.account}` reach webhook instance `{reference}`; "
+            "they will be refused once the sender floor is enforced"
+        )
+
     webhook_result = WebhookResult(
         status="error",
         action="none",
@@ -31,22 +57,12 @@ def process_aws_sns_payload(payload: AwsSnsPayload, client: WebClient) -> Webhoo
         message="Unhandled AWS SNS payload type",
     )
     if aws_sns_payload.Type == "SubscriptionConfirmation":
-        requests.get(aws_sns_payload.SubscribeURL, timeout=60)
-        logger.info(
-            "subscribed_webhook_to_topic",
-            webhook_id=aws_sns_payload.TopicArn,
-            subscribed_topic=aws_sns_payload.TopicArn,
-        )
-        log_ops_message(
-            f"Subscribed webhook {id} to topic `{aws_sns_payload.TopicArn}`",
-        )
-        webhook_result = WebhookResult(status="success", action="log", payload=None)
+        return _confirm_subscription(aws_sns_payload, reference)
 
     if aws_sns_payload.Type == "UnsubscribeConfirmation":
-        log_ops_message(
-            f"`{aws_sns_payload.TopicArn}` unsubscribed from webhook {id}",
-        )
-        webhook_result = WebhookResult(status="success", action="log", payload=None)
+        logger.info("unsubscribed_webhook_from_topic", instance_ref=reference, topic_arn=aws_sns_payload.TopicArn)
+        log_ops_message(f"`{aws_sns_payload.TopicArn}` unsubscribed from webhook instance `{reference}`")
+        webhook_result = WebhookResult(status="success", action="log", payload=None, sns_subscription="unsubscribed")
 
     if aws_sns_payload.Type == "Notification":
         blocks = process_aws_notification_payload(aws_sns_payload, client)
@@ -67,6 +83,25 @@ def process_aws_sns_payload(payload: AwsSnsPayload, client: WebClient) -> Webhoo
             payload=WebhookPayload(blocks=blocks),
         )
     return webhook_result
+
+
+def _confirm_subscription(aws_sns_payload: AwsSnsPayload, reference: str) -> WebhookResult:
+    """Fetch the SubscribeURL of a listed sender: only on an SNS host, without redirects, within the timeout."""
+    log = logger.bind(instance_ref=reference, topic_arn=aws_sns_payload.TopicArn)
+    if not sns_confirmation_url_allowed(aws_sns_payload.SubscribeURL):
+        log.warning("subscription_confirmation_url_refused")
+        return WebhookResult(status="error", action="none", message="Invalid subscription confirmation URL")
+    try:
+        response = requests.get(str(aws_sns_payload.SubscribeURL), timeout=sns_fetch_timeout_seconds(), allow_redirects=False)
+    except requests.RequestException as error:
+        log.warning("subscription_confirmation_failed", error_type=type(error).__name__)
+        return WebhookResult(status="error", action="none", message="Subscription confirmation failed")
+    if response.is_redirect or not 200 <= response.status_code < 300:
+        log.warning("subscription_confirmation_failed", response_code=response.status_code)
+        return WebhookResult(status="error", action="none", message="Subscription confirmation failed")
+    log.info("subscribed_webhook_to_topic")
+    log_ops_message(f"Subscribed webhook instance `{reference}` to topic `{aws_sns_payload.TopicArn}`")
+    return WebhookResult(status="success", action="log", payload=None, sns_subscription="confirmed")
 
 
 def validate_sns_payload(awsSnsPayload: AwsSnsPayload, client):

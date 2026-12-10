@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-10T15:17:00Z'
-updated_date: '2026-12-10T15:25:00Z'
+updated_date: '2026-12-10T18:07:00Z'
 labels:
   - webhooks
   - migration
@@ -54,4 +54,6 @@ Approved 2026-12-10 (human), as the description. PR 1 (this branch): tests/unit/
 2026-12-10 PR 1 (dry run) implemented, TDD: the environment test failed first (production resolved off, 30), then passed with [webhooks] upgrade_mode dry_run and upgrade_interval_minutes 5 in production.toml. README runs so far names the rerun (AC #4). ruff clean; check-import-contracts (19 kept), check-settings-key-ownership, check-package-shape (2 baselined), check-test-seams, check-task-references OK.
 
 Gates (cd app, flock, sequential): mypy Found 28 errors in 8 files (the baseline, untouched legacy files); pytest 9903 passed.
+
+2026-12-10 correction: the 3 unmarked records behind this rerun were read from the devcontainer's local DynamoDB (the count commands lacked env -u AWS_ENDPOINT_URL_DYNAMODB); production had 0, as the 2026-12-09 counts said. Dry-run report 2026-12-10 17:47 UTC after #1970 deployed: scanned 123, already upgraded 123, to upgrade 0, no failures, unreadable none, tenant check success. No apply now: the dry run stays on as the guard for records the legacy Slack create writes until TASK-131.2.2 lights the API; at TASK-131.2.2, apply first only if a report shows records to upgrade, then a pull request sets the mode off. The production.toml [webhooks] table also holds TASK-210's sender keys (merged in #1972).
 <!-- SECTION:NOTES:END -->

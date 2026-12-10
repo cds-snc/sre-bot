@@ -26,6 +26,7 @@ import random
 import re
 import threading
 import uuid
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -36,7 +37,15 @@ from typing import Any
 
 import structlog
 
-from capabilities.audit.api import AuditCaller, AuditEvent, AuditOutcome, AuditTarget, AuditTrail
+from capabilities.audit.api import (
+    AuditCaller,
+    AuditEvent,
+    AuditOutcome,
+    AuditSurface,
+    AuditTarget,
+    AuditTrail,
+    build_audit_trail,
+)
 from capabilities.webhooks.domain.admin import (
     DeliveryView,
     InstanceField,
@@ -103,6 +112,8 @@ from capabilities.webhooks.domain.observation import (
     media_class,
     plan_observation,
 )
+from capabilities.webhooks.domain.sns import is_sns_host_url
+from capabilities.webhooks.domain.sns_senders import SenderVerdict
 from capabilities.webhooks.interfaces import (
     ChannelPoster,
     DeliveryPoster,
@@ -122,6 +133,7 @@ from contracts.operations import OperationResult, OperationStatus
 from contracts.operations.codes import ErrorCode
 from contracts.plugins.extension_points import ExtensionPointContext
 from contracts.records import RecordStore, RecordTable
+from contracts.security import ActorKind, ActorReference
 from contracts.services import ServiceResolver, ServiceScopeOpener
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 
@@ -991,6 +1003,148 @@ def observe_delivery(
         logger.warning("webhook_observation_failed", instance_ref=None, error_type=type(error).__name__)
     finally:
         slots.release()
+
+
+class SnsSubscriptionChange(StrEnum):
+    """A change SNS reports to a webhook: a subscription confirmed by the bot, or ended."""
+
+    CONFIRMED = "confirmed"
+    UNSUBSCRIBED = "unsubscribed"
+
+
+SNS_ACTOR_ISSUER = "aws-sns"
+_SNS_SUBSCRIPTION_ACTIONS = {
+    SnsSubscriptionChange.CONFIRMED: "webhooks.subscription.confirm",
+    SnsSubscriptionChange.UNSUBSCRIBED: "webhooks.subscription.delete",
+}
+_UNREFERENCED = "unreferenced"
+
+
+_SNS_SUBSCRIPTION_TYPES = frozenset({"SubscriptionConfirmation", "UnsubscribeConfirmation"})
+_security_audit = structlog.get_logger("security_audit")
+
+
+@dataclass(frozen=True, slots=True)
+class SnsSenderCheck:
+    """What the sender-account floor says of one verified SNS message.
+
+    ``first_report`` is true when the unlisted (instance, account) pair is not among the pairs this
+    process remembers, so operators are told once per remembered pair, not on every message. The memory
+    holds ``[webhooks] sns_unlisted_sender_memory`` pairs; past it the least recently seen pair is
+    forgotten and reported again when it next sends, which bounds memory and only repeats a report.
+    """
+
+    verdict: SenderVerdict
+    account: str | None
+    first_report: bool
+
+
+class _ReportedSenders:
+    """The (instance, account) pairs already reported, oldest forgotten first past the bound."""
+
+    def __init__(self) -> None:
+        self._pairs: OrderedDict[tuple[str, str | None], None] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def first(self, pair: tuple[str, str | None], bound: int) -> bool:
+        with self._lock:
+            if pair in self._pairs:
+                self._pairs.move_to_end(pair)
+                return False
+            self._pairs[pair] = None
+            while len(self._pairs) > bound:
+                self._pairs.popitem(last=False)
+            return True
+
+    def clear(self) -> None:
+        with self._lock:
+            self._pairs.clear()
+
+
+_reported_senders = _ReportedSenders()
+
+
+def check_sns_sender(message_type: str, topic_arn: object, instance_ref: str | None) -> SnsSenderCheck:
+    """Apply the sender-account floor to one SNS message whose signature verified (decisions/security.md Webhooks).
+
+    A subscription or unsubscribe confirmation passes only from a listed account, in either mode; a
+    notification from an unlisted account is reported in report_only and refused in enforce. Each
+    unlisted sender is one ``webhook_sns_sender_unlisted`` WARNING on the ``security_audit`` logger,
+    naming the account and the instance reference, never the topic, the URL token or the SubscribeURL.
+    TODO(TASK-37.5): the legacy route is the only caller; the pipeline applies the floor itself.
+    """
+    settings = get_webhooks_settings()
+    policy = settings.sns_sender_policy()
+    subscription = message_type in _SNS_SUBSCRIPTION_TYPES
+    verdict = policy.subscription(topic_arn) if subscription else policy.notification(topic_arn)
+    account = policy.account(topic_arn)
+    if verdict is SenderVerdict.LISTED:
+        return SnsSenderCheck(verdict, account, first_report=False)
+    reference = instance_ref or _UNREFERENCED
+    _security_audit.warning(
+        "webhook_sns_sender_unlisted",
+        verdict=verdict.value,
+        message_class="subscription" if subscription else "notification",
+        account=account,
+        instance_ref=reference,
+        mode=policy.mode.value,
+    )
+    first = _reported_senders.first((reference, account), settings.sns_unlisted_sender_memory)
+    return SnsSenderCheck(verdict, account, first_report=first)
+
+
+def sns_sender_listed(topic_arn: object) -> bool:
+    """True when the topic's account is on the sender floor; logs nothing, for a handler re-checking its sender."""
+    return get_webhooks_settings().sns_sender_policy().subscription(topic_arn) is SenderVerdict.LISTED
+
+
+def forget_reported_sns_senders() -> None:
+    """Forget every reported (instance, account) pair; tests start from an empty memory."""
+    _reported_senders.clear()
+
+
+def sns_confirmation_url_allowed(url: object) -> bool:
+    """True when a SubscribeURL may be fetched: https on an SNS regional host, nothing ambiguous."""
+    return isinstance(url, str) and is_sns_host_url(url)
+
+
+def sns_fetch_timeout_seconds() -> float:
+    """Timeout of one SubscribeURL fetch, from the [webhooks] settings."""
+    return get_webhooks_settings().sns_fetch_timeout_seconds
+
+
+def sns_subscription_event(
+    change: SnsSubscriptionChange, topic_arn: str, instance_ref: str | None, occurred_at: datetime
+) -> AuditEvent:
+    """The audit record of an SNS subscription change: the topic, a machine SNS vouched for, acting on the instance.
+
+    The instance is named by its ``instance_ref``, never by the URL token; one without a reference
+    is named ``unreferenced`` (decisions/observability.md, Audit records).
+    """
+    return AuditEvent(
+        actor=ActorReference(kind=ActorKind.MACHINE, issuer=SNS_ACTOR_ISSUER, subject=topic_arn),
+        action=_SNS_SUBSCRIPTION_ACTIONS[change],
+        target=AuditTarget(kind="webhook_instance", id=instance_ref or _UNREFERENCED),
+        outcome=AuditOutcome.APPLIED,
+        surface=AuditSurface.WEBHOOK,
+        occurred_at=occurred_at,
+    )
+
+
+async def record_sns_subscription(
+    services: ServiceResolver, change: SnsSubscriptionChange, topic_arn: str, instance_ref: str | None
+) -> None:
+    """Record one SNS subscription change on the audit trail after the route answered; never raises.
+
+    The trail logs and stores the record, and logs a failed store at ERROR itself; anything else is
+    one ERROR here, since the change already happened.
+    TODO(TASK-37.5): the pipeline records its own confirmations once the legacy route is deleted.
+    """
+    try:
+        trail = build_audit_trail(services)
+        await trail.record(sns_subscription_event(change, topic_arn, instance_ref, datetime.now(UTC)))
+    except Exception as error:  # noqa: BLE001 -- the subscription changed; a failed record is logged, never raised
+        logger.error("webhook_sns_subscription_audit_failed", instance_ref=instance_ref, error_type=type(error).__name__)
 
 
 def _observation_failed(instance_ref: str | None, result: OperationResult[Any]) -> None:

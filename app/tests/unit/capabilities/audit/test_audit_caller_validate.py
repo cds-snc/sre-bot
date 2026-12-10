@@ -19,7 +19,7 @@ def test_an_api_caller_keeps_its_source_address() -> None:
     assert (caller.actor, caller.surface, caller.source_address) == (ACTOR, AuditSurface.API, "192.0.2.1")
 
 
-@pytest.mark.parametrize("surface", [AuditSurface.CHAT, AuditSurface.JOB])
+@pytest.mark.parametrize("surface", [AuditSurface.CHAT, AuditSurface.JOB, AuditSurface.WEBHOOK])
 def test_a_source_address_off_the_http_api_is_refused(surface: AuditSurface) -> None:
     """The audit record keeps a source address for the HTTP API only."""
     with pytest.raises(ValueError, match="source_address"):

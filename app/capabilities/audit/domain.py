@@ -31,11 +31,12 @@ class AuditOutcome(StrEnum):
 
 
 class AuditSurface(StrEnum):
-    """Where the action came from: the HTTP API, a chat surface or a scheduled job."""
+    """Where the action came from: the HTTP API, a chat surface, a scheduled job or an inbound webhook sender."""
 
     API = "api"
     CHAT = "chat"
     JOB = "job"
+    WEBHOOK = "webhook"
 
 
 @dataclass(frozen=True, slots=True)
