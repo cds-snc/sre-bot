@@ -7,7 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-18 16:51
-updated_date: '2026-12-08T18:53:00Z'
+updated_date: '2026-12-10T16:30:00Z'
 labels:
   - clients
   - phase-3
@@ -54,6 +54,12 @@ TARGET. The vendor package exports a factory for the signed HTTP client (explici
 - [ ] #3 Classification tests cover each mapped failure family plus one unmapped exception propagating; the signature construction keeps its existing test coverage
 - [ ] #4 ruff, mypy, pytest tests --ignore=tests/smoke and make check-vendor-package-contract pass, with output recorded in notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-10 (INF-039, TASK-210 plan v2, human-approved): the Sentinel adapter of the audit sink, row 22.0f (Lane B), after TASK-171 (22.0e): sends audit records to SREBot_Audit_CL, security_audit events to SREBot_SecurityEvents_CL and the legacy envelope to SREBot_LegacyEvents_CL with the shapes in observability.md, plus a conformance test that every row has exactly the documented columns.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

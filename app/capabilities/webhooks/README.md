@@ -83,6 +83,32 @@ transitional writer outside `WebhookAdmin`, deleted with the legacy route.
   `aws dynamodb scan --region ca-central-1 --table-name webhooks --output json | jq '[.Items[] | {instance_ref: .instance_ref.S, name: .name.S, observed: with_entries(select(.key | startswith("observed_")))}]'`.
   An instance with no `observed_*` attribute has sent nothing since the observation shipped.
 
+## SNS sender accounts
+
+AWS SNS subscriptions and notifications are accepted only from the organisation's AWS accounts
+(decisions/security.md Webhooks, INF-039). The list is `[webhooks] sns_sender_accounts` in the
+environment's configuration file (`app/config/production.toml`); ci and local list none, so they
+refuse every subscription.
+
+- **What it does.** A `SubscriptionConfirmation` or `UnsubscribeConfirmation` whose `TopicArn` names an
+  unlisted account answers 403 and fetches nothing, in either mode. A notification from one is
+  delivered and reported under `sns_sender_account_mode = "report_only"` and answers 403 under
+  `"enforce"`. The Notify leaked-key handler revokes only for a listed account, in either mode.
+- **Signals.** Each unlisted message logs `webhook_sns_sender_unlisted` (WARNING, logger
+  `security_audit`: `verdict`, `message_class`, `account`, `instance_ref`, `mode`); the ops channel hears
+  of each (instance, account) pair once per process. A confirmed or ended subscription is an audit
+  record (`webhooks.subscription.confirm` or `.delete`, surface `webhook`) in the audit table.
+- **Listing an account.** An owner asks in the SRE channel, naming the account and the topic. Check the
+  account belongs to the organisation (AWS Organizations, or the account's owner team), then open a pull
+  request adding the 12 digits to `sns_sender_accounts` in `app/config/production.toml`; the list is
+  sorted, an account id is not secret (decisions/configuration.md). Once it deploys, the owner
+  re-requests the subscription confirmation from the SNS console (Subscriptions, Request confirmation),
+  since the refused one was never fetched. Personal sandbox accounts are listed only when their owner asks.
+- **Finding refusals.** CloudWatch Logs Insights on `/ecs/sre-bot-app`:
+  `fields @timestamp, verdict, message_class, account, instance_ref | filter event = "webhook_sns_sender_unlisted" | stats count() by account, instance_ref, verdict`.
+- **Enforcing.** Once the report shows no unlisted notification for a soak the owner agrees, a pull
+  request sets `sns_sender_account_mode = "enforce"` in `production.toml`.
+
 ## Classification
 
 generic

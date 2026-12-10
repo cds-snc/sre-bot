@@ -4,6 +4,7 @@ title: Create pipeline-served instances and change destinations (developer notic
 status: To Do
 assignee: []
 created_date: '2026-12-07T16:36:00Z'
+updated_date: '2026-12-10T16:29:00Z'
 labels:
   - migration
   - webhooks
@@ -37,3 +38,9 @@ Production: prod. Revert: one revert. Change notice: developer notice.
 - [ ] #3 Destination changes are validated against ConfiguredSystems and refused for a legacy-served instance (tests)
 - [ ] #4 security.md Migration wording is updated (review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-10 (INF-039, TASK-210 plan v2, human-approved): an update cannot clear topic_arns on an aws_sns instance (as create already requires it); each entry's account must be in [webhooks] sns_sender_accounts.
+<!-- SECTION:NOTES:END -->

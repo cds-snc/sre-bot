@@ -4,7 +4,7 @@ title: 'Webhooks slice 2.2: async ingest and inbox (dark)'
 status: Done
 assignee: []
 created_date: '2026-11-25T20:48:00Z'
-updated_date: '2026-12-01T15:20:00Z'
+updated_date: '2026-12-10T16:30:00Z'
 labels:
   - migration
   - webhooks
@@ -166,6 +166,8 @@ Production: dark. Revert: one git revert. Change notice: none (dark layer; row 2
 - #12 per-target progress: a retry after a 429 posts only the failed destination; a failed consumer is retried without reposting.
 Course-corrections found during implementation: (a) TASK-37.2.4 also adds a sparse by_instance_ref index on the webhooks table, since the sweeper reloads an item's instance by instance_ref and the URL token is never stored; (b) webhooks.md 503 row now covers an unavailable instance store or SNS certificate host (a 4xx makes SNS drop a valid message); (c) the bug the processor test caught: one DeliveryPoster per item per system (dict.setdefault would have built one per destination and lost the shared mention cache). cryptography is a direct dependency at the locked 50.0.2 (uv.lock metadata only).
 Gates: ruff clean; make check-import-contracts, check-settings-key-ownership, check-package-shape, check-test-seams, check-vendor-package-contract, check-fake-coverage, check-sdk-typing, check-runtime-imports, check-aws-platform-seam, check-content-schemas green; full mypy 33 errors in 11 files, all pre-existing in untouched files, none in W3 code; full pytest 8667 passed. Size: about 2,060 production lines in 24 files, under the approved size-gate exception (dark).
+
+2026-12-10 (INF-039, TASK-210 plan v2, human-approved): D10 is superseded: an empty topic_arns is no longer open; the sender-account floor applies until it is set (security.md and webhooks.md amended in TASK-210; the pipeline change is row 22.0a.2).
 <!-- SECTION:NOTES:END -->
 
 ## Comments

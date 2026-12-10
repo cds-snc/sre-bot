@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -71,6 +72,8 @@ class WebhookResult(BaseModel):
     payload: WebhookPayload | None = None
     message: str | None = None
     matched_payload_type: str | None = None
+    refused: bool = False
+    sns_subscription: Literal["confirmed", "unsubscribed"] | None = None
 
     model_config = {
         "extra": "forbid",

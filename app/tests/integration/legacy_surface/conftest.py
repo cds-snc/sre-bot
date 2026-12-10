@@ -65,6 +65,8 @@ import features.incident.scribe as incident_scribe_module
 import packages.access.sync as access_sync_module
 import packages.geolocate as geolocate_module
 import packages.rant as rant_module
+from capabilities.webhooks.api import forget_reported_sns_senders
+from capabilities.webhooks.settings import get_webhooks_settings
 from contracts.plugins.hookspecs import FeatureLifecycleSpecs
 from contracts.plugins.namespace import PLUGIN_NAMESPACE
 from contracts.workplace import WorkplaceSystem
@@ -1290,16 +1292,23 @@ class SnsEdges:
 
 
 @pytest.fixture
-def sns(requests_mock: requests_mock_module.Mocker) -> SnsEdges:
+def sns(requests_mock: requests_mock_module.Mocker, monkeypatch: pytest.MonkeyPatch) -> Iterator[SnsEdges]:
     """Real SNS signing over a faked HTTP edge: the signing certificate URL and the ``SubscribeURL``.
 
     The route's signature validation runs unmodified against a test key; only the two
     SNS hosts it fetches are answered. Any other outbound ``requests`` call is an error.
+    The test topic's account is the one listed on the SNS sender floor ([webhooks]
+    ``sns_sender_accounts``), and the per-process memory of reported senders starts empty.
     """
     _, certificate = _sns_signing_material()
     requests_mock.get(SNS_CERT_URL, content=certificate)
     requests_mock.get(SNS_SUBSCRIBE_URL, text="confirmed")
-    return SnsEdges(signer=SnsSigner(), http=requests_mock)
+    monkeypatch.setenv("WEBHOOKS__SNS_SENDER_ACCOUNTS", json.dumps([SNS_TOPIC_ARN.split(":")[4]]))
+    get_webhooks_settings.cache_clear()
+    forget_reported_sns_senders()
+    yield SnsEdges(signer=SnsSigner(), http=requests_mock)
+    get_webhooks_settings.cache_clear()
+    forget_reported_sns_senders()
 
 
 def mount_webhook_routes(app: FastAPI) -> None:

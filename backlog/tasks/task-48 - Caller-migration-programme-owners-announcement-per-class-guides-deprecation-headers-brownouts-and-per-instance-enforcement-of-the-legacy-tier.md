@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-24 13:59
-updated_date: '2026-12-07T16:37:00Z'
+updated_date: '2026-12-10T16:30:00Z'
 labels:
   - security
   - webhooks
@@ -69,6 +69,8 @@ Change notice: a series: the announcement with the sunset date, per-class guides
 2026-12-01 (human-approved): an unclaimed instance has no owner attribute; AC #1 ends when every instance has one, set through WebhookAdmin.
 
 2026-12-07 (TASK-37.6.1 plan v2, human-approved): AC #1's legacy-tier population excludes provider-signed instances (auth_tier enforce). sunset_at and expires_at are added by this task (and the inactivity rule), not by TASK-37.6.1, which stores nothing no one reads.
+
+2026-12-10 (INF-039, TASK-210 plan v2, human-approved): legacy webhook URLs (the URL token) were logged by the legacy route in CloudWatch (30 days) and sent to Sentinel until row 22.0c; treat them as exposed: the migration's per-instance move to a signed tier rotates them.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

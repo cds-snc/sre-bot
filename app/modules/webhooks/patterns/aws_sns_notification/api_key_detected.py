@@ -6,6 +6,7 @@ import httpx
 from slack_sdk import WebClient
 from structlog import get_logger
 
+from capabilities.webhooks.api import sns_sender_listed
 from contracts.operations.codes import ErrorCode
 from contracts.operations.status import OperationStatus
 from features.notify_key_leak.settings import get_notify_api_key_leak_settings
@@ -81,6 +82,9 @@ def handle_api_key_detected(payload: AwsSnsPayload, client: WebClient) -> list[d
     """
     Handle API key detection notifications from AWS SNS.
 
+    Only a topic in a listed sender account may trigger a revoke, in either mode of the sender
+    floor (decisions/security.md Webhooks); any other report is dropped with no post.
+
     Args:
         payload: The AwsSnsPayload containing the API key detection information
         client: The Slack WebClient instance
@@ -88,6 +92,11 @@ def handle_api_key_detected(payload: AwsSnsPayload, client: WebClient) -> list[d
     Returns:
         List of Slack blocks formatted for the API key detection notification
     """
+    if not sns_sender_listed(payload.TopicArn):
+        # The route already logged the unlisted sender on security_audit; a revoke is never run for one.
+        logger.warning("api_key_revoke_skipped_unlisted_sender")
+        return []
+
     msg = payload.Message or ""
 
     # Extract API key details using regex

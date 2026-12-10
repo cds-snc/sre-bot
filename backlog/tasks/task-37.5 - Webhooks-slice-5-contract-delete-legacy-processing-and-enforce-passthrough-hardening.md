@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-28 18:40
-updated_date: '2026-12-01T15:42:00Z'
+updated_date: '2026-12-10T16:29:00Z'
 labels:
   - migration
   - webhooks
@@ -62,6 +62,8 @@ Change notice: developer notice, action needed by a date: the dropped passthroug
 2026-12-01 (TASK-37.4.1 evidence, human-approved): no AccessRequest payload was seen in the export, so the legacy AccessRequest model is expected to be deleted with the legacy processing here and not ported; TASK-37.4.1's plan confirms it.
 
 2026-12-01 (human-approved): also removes TASK-37.4.2.1's observation writes with the legacy processing.
+
+2026-12-10 (INF-039, TASK-210 plan v2, human-approved): add a check: no aws_sns instance without topic_arns remains (report, totals) before the legacy route is deleted.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

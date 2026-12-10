@@ -159,7 +159,7 @@ def test_handle_webhook_payload_with_sns_payload(
     assert isinstance(response.payload, WebhookPayload)
     assert response.payload.text == "Processed SNS message"
     assert response.matched_payload_type == "AwsSnsPayload"
-    process_aws_sns_payload_mock.assert_called_once_with(ANY, request.app.state.bot.client)  # Ensure the client is passed
+    process_aws_sns_payload_mock.assert_called_once_with(ANY, request.app.state.bot.client, None)  # Ensure the client is passed
 
 
 @patch("modules.webhooks.base.validate_payload")

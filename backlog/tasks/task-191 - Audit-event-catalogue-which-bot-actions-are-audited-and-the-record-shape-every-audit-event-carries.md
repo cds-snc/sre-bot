@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T22:05:00Z'
-updated_date: '2026-12-08T18:53:00Z'
+updated_date: '2026-12-10T16:30:00Z'
 labels:
   - audit
   - observability
@@ -45,6 +45,8 @@ Sources: https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
 2026-12-07 (TASK-37.6.1 plan v2, human-approved): the record shape is carved out as TASK-191.1 (row 22.6d, no wait on TASK-171); the emitter catalogue (which bot actions are audited, and the Sentinel sink) stays here behind TASK-171.
 
 2026-12-08 (TASK-131.1): authorization decisions log as authorization_decision on the security_audit logger (observability.md). Decide whether denials join the audit record catalogue; per-request grants should not.
+
+2026-12-10 (INF-039, TASK-210 plan v2, human-approved): webhook security events for the catalogue: SNS subscription confirmed and unsubscribed (audit records, surface webhook), SNS sender refused (security_audit event), instance create, enable and disable (legacy Slack admin, row 22.0d; WebhookAdmin already audits its writes), the API-key revoke handler's revocation.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

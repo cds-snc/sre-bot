@@ -2,6 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from capabilities.webhooks.settings import get_webhooks_settings
 from contracts.configuration import HostInfo, install_host_info
 from features.notify_key_leak.settings import NotifyApiKeyLeakSettings
 from modules.webhooks.patterns.aws_sns_notification import api_key_detected
@@ -18,6 +19,15 @@ def _use_settings(monkeypatch, channel_id="C0123456789", oncall_group_id="S01234
 def configured_notify_settings(monkeypatch):
     """Provide the Notify channel and Slack user-group ID for handler tests."""
     return _use_settings(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
+def listed_sender(monkeypatch):
+    """List the test topic's account on the SNS sender floor, which gates the revoke."""
+    monkeypatch.setenv("WEBHOOKS__SNS_SENDER_ACCOUNTS", '["412578375350"]')
+    get_webhooks_settings.cache_clear()
+    yield
+    get_webhooks_settings.cache_clear()
 
 
 def mock_api_key_detected():
@@ -139,3 +149,17 @@ def test_send_message_requires_channel_id(monkeypatch):
         api_key_detected.send_message_to_notify_channel(client, [])
 
     client.chat_postMessage.assert_not_called()
+
+
+@patch("modules.webhooks.patterns.aws_sns_notification.api_key_detected.send_message_to_notify_channel")
+@patch("modules.webhooks.patterns.aws_sns_notification.api_key_detected.revoke_api_key")
+def test_api_key_detected_handler_never_revokes_for_an_unlisted_sender(revoke_api_key_mock, send_mock, monkeypatch):
+    """A report from a topic outside the sender floor neither revokes nor posts, in either mode."""
+    monkeypatch.setenv("WEBHOOKS__SNS_SENDER_ACCOUNTS", '["111111111111"]')
+    get_webhooks_settings.cache_clear()
+
+    blocks = api_key_detected.handle_api_key_detected(mock_api_key_detected(), MagicMock())
+
+    assert blocks == []
+    revoke_api_key_mock.assert_not_called()
+    send_mock.assert_not_called()
