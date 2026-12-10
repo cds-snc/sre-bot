@@ -87,6 +87,7 @@ from features.incident.postmortem.entrypoints.texts import DOMAIN, CatalogueSche
 from features.incident.postmortem.service.meeting import (
     Invitees,
     MeetingState,
+    MeetingView,
     RescheduleOutcome,
     RescheduleRequest,
     RescheduleState,
@@ -443,7 +444,7 @@ def handle_reschedule_submission(
     user_id = str((body.get("user") or {}).get("id", ""))
     log = logger.bind(operation="postmortem_reschedule_submission", user_id=user_id, channel_id=channel_id)
     roles: Collection[IncidentRole] = ()
-    beneath: ScheduledMeeting | None = None
+    beneath: MeetingView | None = None
     # The working view is up from here: anything that raises ends on the failure view, never on it.
     try:
         settings = get_incident_postmortem_settings()
@@ -485,8 +486,7 @@ def handle_reschedule_submission(
     root_view_id = str(view.get("root_view_id") or "")
     if beneath is not None and root_view_id:
         refreshed = reply.update_view(
-            view_id=root_view_id,
-            view=build_scheduled_view(beneath, languages=languages, channel_id=channel_id, policy=policy),
+            view_id=root_view_id, view=_beneath_view(beneath, languages=languages, channel_id=channel_id, policy=policy)
         )
         if not refreshed.is_success:
             log.warning("postmortem_scheduled_view_not_refreshed", error_code=refreshed.error_code)
@@ -501,20 +501,38 @@ async def _reschedule_and_read(
     holiday_failure: HolidayLookupFailure,
     texts: CatalogueScheduleTexts,
     roles: Collection[IncidentRole],
-) -> tuple[OperationResult[RescheduleOutcome], ScheduledMeeting | None]:
-    """Reschedule, then the meeting to show beneath: the moved one, or after a ``CHANGED`` the one as it now stands."""
+) -> tuple[OperationResult[RescheduleOutcome], MeetingView | None]:
+    """Reschedule, then the meeting to show beneath, or ``None`` to leave the view beneath as it is.
+
+    The moved meeting after ``RESCHEDULED``; after ``ENDED`` or ``MISSING`` that state; after ``CHANGED`` the meeting as it now
+    stands, read again (an unreadable one leaves the view beneath, logged at warning). Other outcomes moved nothing.
+    """
     result = await reschedule(
         ports, scope.conversation, request, policy=policy, holiday_failure=holiday_failure, texts=texts, roles=roles
     )
     if not result.is_success or result.data is None:
         return result, None
-    if result.data.state is RescheduleState.RESCHEDULED:
-        return result, result.data.meeting
-    if result.data.state is RescheduleState.CHANGED:
-        current = await current_meeting(ports, scope.conversation, now=request.now)
-        if current.is_success and current.data is not None and current.data.state is MeetingState.UPCOMING:
-            return result, current.data.meeting
+    match result.data.state:
+        case RescheduleState.RESCHEDULED:
+            return result, MeetingView(MeetingState.UPCOMING, result.data.meeting)
+        case RescheduleState.ENDED:
+            return result, MeetingView(MeetingState.ENDED)
+        case RescheduleState.MISSING:
+            return result, MeetingView(MeetingState.MISSING)
+        case RescheduleState.CHANGED:
+            current = await current_meeting(ports, scope.conversation, now=request.now)
+            if current.is_success and current.data is not None:
+                return result, current.data
+            logger.warning("postmortem_changed_meeting_unreadable", error_code=current.error_code)
     return result, None
+
+
+def _beneath_view(beneath: MeetingView, *, languages: Sequence[str], channel_id: str, policy: SlotPolicy) -> dict[str, Any]:
+    """The scheduled view of an upcoming meeting; otherwise why it can no longer be rescheduled, without the button."""
+    if beneath.state is MeetingState.UPCOMING and beneath.meeting is not None:
+        return build_scheduled_view(beneath.meeting, languages=languages, channel_id=channel_id, policy=policy)
+    key = "error.meeting_ended" if beneath.state is MeetingState.ENDED else "error.meeting_missing"
+    return build_error_view(key, languages=languages, channel_id=channel_id)
 
 
 def _reschedule_error(key: str, languages: Sequence[str], channel_id: str, roles: Collection[IncidentRole]) -> dict[str, Any]:

@@ -681,6 +681,59 @@ def test_a_meeting_changed_meanwhile_says_so_and_shows_it_as_it_now_is_beneath(
     assert surface.scheduler.changes == []
 
 
+_ENDED_TEXT = "This retro has already taken place, so it cannot be changed."
+_MISSING_TEXT = "This retro is no longer on the calendar."
+_PAST = {"start": datetime(2020, 5, 4, 15, 0, tzinfo=UTC), "end": datetime(2020, 5, 4, 16, 0, tzinfo=UTC)}
+
+
+@pytest.mark.parametrize(("deleted", "expected"), [(False, _ENDED_TEXT), (True, _MISSING_TEXT)])
+def test_a_meeting_changed_meanwhile_into_one_that_cannot_be_rescheduled_replaces_the_view_beneath(
+    surface: _Surface, monkeypatch: pytest.MonkeyPatch, deleted: bool, expected: str
+) -> None:
+    """A hand edit lands just before the patch (a conflict) and leaves the meeting ended, or then deleted.
+
+    The view beneath says what the meeting now is instead of keeping the old time and its Reschedule button.
+    """
+    surface.book()
+    original_patch = surface.scheduler.patch
+
+    async def racing_patch(meeting_id: str, change: Any, *, if_version: str | None = None) -> Any:
+        surface.scheduler.edit_by_hand(meeting_id, **_PAST)
+        conflict = await original_patch(meeting_id, change, if_version=if_version)
+        if deleted:
+            await surface.scheduler.delete(meeting_id)
+        return conflict
+
+    monkeypatch.setattr(surface.scheduler, "patch", racing_patch)
+
+    surface.submit_reschedule()
+
+    assert "The retro changed while you were choosing" in _text(surface.updated_view("VPUSH"))
+    root = surface.updated_view("VROOT")
+    assert root["callback_id"] != SCHEDULED_CALLBACK_ID
+    assert expected in _text(root)
+
+
+@pytest.mark.parametrize(("deleted", "expected"), [(False, _ENDED_TEXT), (True, _MISSING_TEXT)])
+def test_a_meeting_ended_or_deleted_since_the_view_opened_replaces_the_view_beneath(
+    surface: _Surface, deleted: bool, expected: str
+) -> None:
+    """The meeting ends or is deleted between opening the scheduled view and submitting; both views say so."""
+    surface.book()
+    meeting_id = surface.meeting().id
+    if deleted:
+        asyncio.run(surface.scheduler.delete(meeting_id))
+    else:
+        surface.scheduler.edit_by_hand(meeting_id, **_PAST)
+
+    surface.submit_reschedule()
+
+    assert expected in _text(surface.updated_view("VPUSH"))
+    root = surface.updated_view("VROOT")
+    assert root["callback_id"] != SCHEDULED_CALLBACK_ID
+    assert expected in _text(root)
+
+
 def test_a_crash_after_the_working_view_ends_on_the_failure(surface: _Surface, monkeypatch: pytest.MonkeyPatch) -> None:
     surface.book()
 
