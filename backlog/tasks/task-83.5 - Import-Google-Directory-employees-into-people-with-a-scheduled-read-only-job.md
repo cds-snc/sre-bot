@@ -5,8 +5,8 @@ title: >-
   scheduled, read-only job
 status: To Do
 assignee: []
-created_date: '2026-09-10 16:18'
-updated_date: '2026-10-15 17:46'
+created_date: 2026-09-10 16:18
+updated_date: '2026-12-09T21:11:00Z'
 labels:
   - identity
 dependencies:
@@ -17,7 +17,7 @@ references:
   - decisions/people-and-accounts.md
   - app/infrastructure/directory/provider.py
   - decisions/observability.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1629'
+  - https://github.com/cds-snc/sre-bot/issues/1629
 parent_task_id: TASK-83
 priority: medium
 ordinal: 172000
@@ -40,6 +40,7 @@ It reads Google through the directory capability (app/capabilities/directory/api
 - [ ] #5 The job registers through the register_background_jobs hookspec from app/capabilities/people/ as a Tier-2 job with a lease; its body is idempotent when run twice
 - [ ] #6 Full test suite, ruff and mypy pass
 - [ ] #7 The job runs hourly by default, with the interval set in the people capability's settings slice
+- [ ] #8 Directory users in the organisational units configuration marks as non-human (shared mailboxes, the bot's delegated user) never become people, and the import reads only the profile attributes people-and-accounts.md names (display name, email, manager) (people-and-accounts.md, 2026-12-09 review)
 <!-- AC:END -->
 
 ## Implementation Notes

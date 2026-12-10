@@ -5,8 +5,8 @@ title: >-
   application consumer
 status: To Do
 assignee: []
-created_date: '2026-09-10 16:18'
-updated_date: '2026-10-15 17:46'
+created_date: 2026-09-10 16:18
+updated_date: '2026-12-09T19:06:00Z'
 labels:
   - identity
   - storage
@@ -16,7 +16,7 @@ references:
   - terraform/dynamodb.tf
   - terraform/iam.tf
   - .devcontainer/dynamodb-create.sh
-  - 'https://github.com/cds-snc/sre-bot/issues/1627'
+  - https://github.com/cds-snc/sre-bot/issues/1627
 parent_task_id: TASK-83
 priority: medium
 ordinal: 170000
@@ -35,4 +35,5 @@ Option A in decisions/people-and-accounts.md stores people, accounts and links i
 - [ ] #3 The application role gets least-privilege access limited to the new table
 - [ ] #4 The devcontainer creates the table locally
 - [ ] #5 No application code reads or writes the table yet
+- [ ] #6 The key design also supports getting an identity by (idp, tenant, subject) and claiming an identity for exactly one person in the same atomic write as its link, as people-and-accounts.md Records requires (AC #2 lists accounts only; added 2026-12-09, program-scope people review)
 <!-- AC:END -->
