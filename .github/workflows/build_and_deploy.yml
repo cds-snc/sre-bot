@@ -33,8 +33,6 @@ jobs:
   build:
     if: github.event_name == 'push' || (inputs.image_tag == '' && !inputs.rehearse_rollback)
     runs-on: ubuntu-latest
-    # The sre-bot-apply role trusts only this environment's OIDC subject, and the environment deploys only from main
-    environment: production
     permissions:
       id-token: write
       contents: read
@@ -139,7 +137,6 @@ jobs:
     needs: build
     if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
-    environment: production
     permissions:
       id-token: write
       contents: read
@@ -303,7 +300,6 @@ jobs:
     needs: build
     if: needs.build.outputs.built == 'true'
     runs-on: ubuntu-latest
-    environment: production
     # contents: write submits the SBOM to the dependency graph
     permissions:
       id-token: write

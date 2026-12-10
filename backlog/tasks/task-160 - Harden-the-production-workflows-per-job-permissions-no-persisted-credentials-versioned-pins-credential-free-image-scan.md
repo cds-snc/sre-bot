@@ -1,12 +1,12 @@
 ---
 id: TASK-160
 title: >-
-  Gate production deploys with a GitHub environment and an environment-scoped
-  OIDC trust
+  Harden the production workflows: per-job permissions, no persisted
+  credentials, versioned pins, credential-free image scan
 status: In Progress
 assignee: []
 created_date: '2026-10-22T15:15:00Z'
-updated_date: '2026-12-10T20:51:00Z'
+updated_date: '2026-12-10T21:08:00Z'
 labels:
   - configuration
 dependencies:
@@ -24,12 +24,10 @@ TASK-111.16 limits manual runs and re-runs of build_and_deploy.yml to repository
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The sre-bot-apply trust policy accepts the environment subject before any job references the environment
-- [ ] #2 Deployment branches for the environment are limited to main
-- [x] #3 Every job that assumes sre-bot-apply references the production environment, with no required reviewers so merge deploys run on their own; manual runs and re-runs stay admin-only through require-admin.sh; recorded in decisions/deployment.md
-- [x] #4 zizmor reports no finding on the production workflows without their TODO(TASK-160) ignores (per-job permissions, persist-credentials false, versioned pins)
-- [x] #5 docker_vulnerability_scan.yml is deleted and a weekly scheduled ci_container.yml run scans main's image with no credential
-- [ ] #6 One terraform apply and one deploy ran through the environment, then sre-bot-apply trusts only the environment subject (H44)
+- [x] #1 zizmor reports no finding on the production workflows without their TODO(TASK-160) ignores (per-job permissions, persist-credentials false, versioned pins)
+- [x] #2 docker_vulnerability_scan.yml is deleted; a weekly scheduled ci_container.yml run scans main's image with no credential and uploads every finding to code scanning from a job that runs no repository code
+- [x] #3 decisions/toolchain.md and deployment.md record that sre-bot-apply and sre-bot-plan are organisation-wide AFT roles that keep their main-only trust, and that the production environment (created: main only, no reviewers) is for a repository-owned deploy role in SEC.3; manual runs stay admin-only
+- [ ] #4 The merge's terraform apply and the next deploy run green with the per-job permissions
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -53,4 +51,6 @@ Rollout: H43 (environment + expanded trust) before the merge; H44 (trust contrac
 Implemented 2026-12-10: build, deploy and sbom (build_and_deploy.yml) and terragrunt-apply (tf_apply.yml) reference the production environment; top-level permissions {} with per-job permissions; persist-credentials false; dns-proxy-action v1.2.2 and configure-aws-credentials v4.3.1 pins; the sentinel-forward-data-action pin keeps # main with an inline zizmor ignore (no release tags). docker_vulnerability_scan.yml deleted (never run; AdministratorAccess to pull from ECR; Trivy 0.65.0 via security-tools docker-scan v3.2.1 and trivy-action b6643a29, an original pre-compromise commit); ci_container.yml runs weekly on main. zizmor 1.33.1: no findings. Open: AC #1 and #2 are H43 (environment and expanded trust, before the merge); AC #6 is H44 after one apply (this PR's merge runs tf_apply) and one deploy (the next app merge) went through the environment.
 
 2026-12-10 (human): the weekly run also uploads every finding as SARIF to code scanning (category trivy-image). The build job only writes the file and keeps it as an artifact, since it runs pull-request code; a separate security-report job (security-events: write, no checkout, no cloud credential) uploads it on main's scheduled or manual run. Pins past the 7-day cooldown: codeql-action upload-sarif v4.39.5, upload-artifact v7.0.2, download-artifact v8.0.2. Local check: Trivy 0.69.3 SARIF of the pinned base image is valid 2.1.0 with 193 results.
+
+2026-12-10 (human, option a): sre-bot-apply and sre-bot-plan are organisation-wide roles from the AFT global customizations bootstrap, so an environment claim on them is an org template change for every account. The environment references are removed from the workflows; the production environment exists (branch policy main, no reviewers) and is kept for SEC.3's repository-owned deploy role in terraform/oidc_roles.tf (least privilege, trusts only environment:production). No trust change is needed before this merge (H43 step 2 dropped). Former ACs on the environment-scoped trust move to SEC.3.
 <!-- SECTION:NOTES:END -->
