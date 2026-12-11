@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T22:05:00Z'
-updated_date: '2026-12-10T16:30:00Z'
+updated_date: '2026-12-11T00:07:00Z'
 labels:
   - audit
   - observability
@@ -35,8 +35,8 @@ Sources: https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 observability.md records the audit event catalogue (event names per auditable action) and the record shape (actor, action, target, outcome, occurred-at, request_id, source; no bodies or secrets)
-- [ ] #2 TASK-122's AuditEvent and TASK-25.7's sink are re-scoped against the catalogue (comments on both)
-- [ ] #3 Every existing emitter (legacy log_to_sentinel callers, response/ and postmortem/ Sentinel adapters) is mapped to a catalogue entry or marked for removal
+- [ ] #2 Every existing emitter (legacy log_to_sentinel callers, response/ and postmortem/ Sentinel adapters) is mapped to a catalogue entry or marked for removal
+- [ ] #3 A new audit or legacy-event field reaches Sentinel in order: its column in the Sentinel repository, then observability.md's column sources, then the mapping in tests/integration/infrastructure/logging/test_logging_sentinel_tables_line_fields.py
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -47,6 +47,8 @@ Sources: https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
 2026-12-08 (TASK-131.1): authorization decisions log as authorization_decision on the security_audit logger (observability.md). Decide whether denials join the audit record catalogue; per-request grants should not.
 
 2026-12-10 (INF-039, TASK-210 plan v2, human-approved): webhook security events for the catalogue: SNS subscription confirmed and unsubscribed (audit records, surface webhook), SNS sender refused (security_audit event), instance create, enable and disable (legacy Slack admin, row 22.0d; WebhookAdmin already audits its writes), the API-key revoke handler's revocation.
+
+2026-12-11 (TASK-25.7, row 22.0f): since TASK-171 plan v3 the bot sends nothing to Sentinel itself and TASK-25.7 is a line conformance test, not a sink; the former AC (re-scope TASK-122's AuditEvent and TASK-25.7's sink) is replaced by the column order AC. The conformance test fails on any audit_event or sentinel_legacy field without a column, so a catalogue field lands with its Sentinel column and ADR line in the same change. SREBot_LegacyEvents_CL gained RequestId (observability.md 2026-12-11).
 <!-- SECTION:NOTES:END -->
 
 ## Comments
