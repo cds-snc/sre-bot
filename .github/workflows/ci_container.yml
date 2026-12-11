@@ -2,11 +2,19 @@ name: Build containers CI
 
 on:
   workflow_dispatch:
-  # Weekly on main: a new critical CVE with a fix in the image now shipping fails this run, with no
-  # credential, and every finding goes to code scanning (decisions/dependency-scanning.md); GitHub mails
-  # the run's failure to the cron's last editor
-  schedule:
-    - cron: "17 10 * * 1"
+  # The weekly scan of main (image_scan_weekly.yml) calls this build with report set; a pull-request
+  # run has only this one job, so no skipped job reads as a failure in the run's checks
+  workflow_call:
+    inputs:
+      report:
+        description: Also write every finding as SARIF, kept as the trivy-image-sarif artifact.
+        type: boolean
+        default: false
+    secrets:
+      LOG_ANALYTICS_WORKSPACE_ID:
+        required: false
+      LOG_ANALYTICS_WORKSPACE_KEY:
+        required: false
   pull_request:
       paths-ignore:
       - ".devcontainer/**"
@@ -67,10 +75,10 @@ jobs:
           echo "${TRIVY_SHA256}  ${RUNNER_TEMP}/${asset}" | sha256sum --check --strict
           tar --extract --file "${RUNNER_TEMP}/${asset}" --directory "${RUNNER_TEMP}" trivy
 
-      # On main's weekly or manual run only: every severity, fixed or not, as SARIF for code scanning.
-      # This job runs pull-request code, so it holds no write token; the security-report job uploads it
+      # On the weekly scan's call only: every severity, fixed or not, as SARIF for code scanning.
+      # This job runs pull-request code, so it holds no write token; the caller's own job uploads it
       - name: Report every finding
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+        if: inputs.report
         env:
           DB_REPOSITORY: ${{ vars.TRIVY_DB_REPOSITORY }}
         run: |
@@ -79,7 +87,7 @@ jobs:
             --output "${RUNNER_TEMP}/trivy-image.sarif" --skip-java-db-update --no-progress sre-bot:latest
 
       - name: Keep the report for the upload job
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+        if: inputs.report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trivy-image-sarif
@@ -96,24 +104,3 @@ jobs:
           if [ -n "${DB_REPOSITORY}" ]; then export TRIVY_DB_REPOSITORY="${DB_REPOSITORY}"; fi
           "${RUNNER_TEMP}/trivy" image --scanners vuln --pkg-types os,library --severity CRITICAL \
             --ignore-unfixed --exit-code 1 --skip-java-db-update --no-progress sre-bot:latest
-
-  # Uploads the build job's report to code scanning on main's weekly or manual run; it checks out and runs
-  # no repository code, and holds no cloud credential
-  security-report:
-    needs: build
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
-    runs-on: ubuntu-latest
-    permissions:
-      security-events: write
-    steps:
-      - name: Fetch the report
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: trivy-image-sarif
-          path: ${{ runner.temp }}/report
-
-      - name: Upload to code scanning
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-        with:
-          sarif_file: ${{ runner.temp }}/report/trivy-image.sarif
-          category: trivy-image
