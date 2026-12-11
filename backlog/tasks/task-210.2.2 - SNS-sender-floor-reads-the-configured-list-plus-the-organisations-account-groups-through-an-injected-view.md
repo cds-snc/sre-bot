@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-11T14:33:00Z'
-updated_date: '2026-12-11T14:41:00Z'
+updated_date: '2026-12-11T15:01:00Z'
 labels:
   - webhooks
   - security
@@ -43,4 +43,6 @@ Plan (TASK-210.2 plan v2, approved 2026-12-11).
 4. ADR lines and the TASK-37.6.1.3 note. Production configuration unchanged; the configuration PR lists the groups after the organisations-role check.
 
 5. Package shape: the capability README rule (bin/check_package_shape.py, feature-packages.md) accepts a capability consumer reached through its api.py (contract s), listed as - capabilities.<name>; capabilities/cloud_accounts lists capabilities.webhooks and its baseline entry is removed.
+
+6. The refresh outcome line carries what the configuration PR's post-deploy evidence reads: outcome (ok, unauthorized, failed, stale), the account count and the error code, never an id.
 <!-- SECTION:PLAN:END -->

@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-10T19:05:00Z'
-updated_date: '2026-12-11T14:53:00Z'
+updated_date: '2026-12-11T15:01:00Z'
 labels:
   - webhooks
   - security
@@ -53,4 +53,6 @@ Order: TASK-210.2.1 (dark, no consumer), TASK-210.2.2 (the floor reads the effec
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-11 planning: the description's contracts/ Protocol registered as a plugin is superseded by D2 (plan v2); AC #2 and #4 reworded accordingly (tag filter dropped, account groups configurable). Notes on TASK-88 and TASK-37.6.1.3.
+
+2026-12-11 (human-approved): no manual organisations-role check before the configuration PR. The bot's task role already assumes the organisation role, and the floor fails safe, so the configuration PR lists the account groups while sns_sender_account_mode stays report_only. Its evidence is the refresh log line after the deploy: an account count above 0 and no UNAUTHORIZED. A denial logs a WARNING, the floor keeps the configured list, and the grant goes to the organisation account's own repository.
 <!-- SECTION:NOTES:END -->
