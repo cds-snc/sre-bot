@@ -71,3 +71,12 @@ class TestLoggingSettingsRedactedRouteTemplates:
         """A template is a path prefix ending in a slash, then one ``{name}`` placeholder as its last segment."""
         with pytest.raises(ConfigurationError, match="redacted_route_templates"):
             LoggingSettings(_env_file=None, redacted_route_templates=(template,))
+
+
+def test_a_malformed_template_error_names_its_position_never_its_value():
+    """The validation error says which entry is malformed by position, without echoing the configured text."""
+    with pytest.raises(ConfigurationError) as raised:
+        LoggingSettings(_env_file=None, redacted_route_templates=("/hook/{webhook_id}", "/leaky-secret-text/"))
+
+    assert "positions [1]" in str(raised.value)
+    assert "leaky-secret-text" not in str(raised.value)

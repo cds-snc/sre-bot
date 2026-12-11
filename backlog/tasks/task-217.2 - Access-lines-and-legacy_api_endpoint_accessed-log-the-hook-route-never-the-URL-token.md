@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-11T18:18:00Z'
-updated_date: '2026-12-11T20:14:00Z'
+updated_date: '2026-12-11T20:29:00Z'
 labels:
   - webhooks
   - security
@@ -54,6 +54,8 @@ Tests: unit redact_path (prefixes by kwargs; query keys; collapsed slashes; perc
 2026-12-11 source check: ASVS 4.0 8.3.1 covers query parameters (CWE-319 in the ASVS table), not URLs in general; observability.md cites it for the query half and CWE-598's reasoning (a URL is logged by every hop) for the path.
 
 2026-12-11 implemented, TDD (new tests failed first at import: paths module and filter missing; the settings validator tests failed until '/{id}' was refused). infrastructure/logging/paths.py: ROUTE_TEMPLATE (a prefix of at least one segment, then one final {name}), template_prefix, redact_path (collapsed slashes, query keys kept with empty values). filters.py RedactedPathAccessFilter rewrites args[2] of the 5-tuple access record, never drops; setup.py installs it first on uvicorn.access and replaces it on each configure_logging, so the loaded slice wins over the bootstrap defaults. LoggingSettings.redacted_route_templates (default /hook/{webhook_id}, /api/v1/hook/{webhook_id}; validator), base.toml key. Refinement over the plan: route templates instead of bare prefixes, so each route carries its own placeholder and the logging code holds no webhook name; AC reworded through the CLI (a mistaken removal of the observability AC was restored as AC #6). api/router.py log_legacy_calls logs route (FastAPI's scope route path_format) and sorted query_keys. The TODO(TASK-217.2) exclusion is gone: the token sweep covers legacy_api_endpoint_accessed. ADRs: observability.md rule, Checks line, Changes entry; security.md identity rule says 'nor logged', the WAF log named as TASK-217.3's, Changes entry. Tests: test_logging_paths_redact.py, test_logging_filters_redacted_path_access.py, test_settings.py class, test_setup.py (webhook access line renders the template; templates replaced on reconfigure; the JSON-rendering pin moved to a /geolocate path), test_webhook_route_log_lines_surface.py legacy-line test. Gates (cd app, flock, sequential): ruff and format clean; lint-imports 20 kept; check_settings_key_ownership, check_package_shape, check_test_seams, check_task_references OK; check_deploy_configuration production (ssm) and local (codespaces) passed; mypy Found 28 errors in 8 files (baseline); pytest 10497 passed, 8 skipped. The worktree venv was re-synced from the lock after the switch (#1986's cloud_accounts entry point). No change notice: team-only logs; saved Logs Insights queries matching a /hook path in the access line now see the template.
+
+2026-12-11 Copilot review on #1994 (2 threads, both real): (1) legacy_api_endpoint_accessed still logged the raw Referer, which can hold /hook/<token>: it now logs referer_origin (scheme and host, userinfo dropped) via _referer_origin in api/router.py; test_webhook_route_legacy_call_line_logs_the_referrer_origin_only. (2) the redacted_route_templates validator echoed the malformed values, bypassing describe_validation_error's no-value rule: it now names positions only; test_a_malformed_template_error_names_its_position_never_its_value. ruff, format, targeted tests (514 passed), mypy on the changed files clean; no terraform query reads the referer field.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

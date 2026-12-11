@@ -28,9 +28,10 @@ class LoggingSettings(ConfigurationSlice):
     @classmethod
     def _templates_end_in_one_placeholder(cls, templates: tuple[str, ...]) -> tuple[str, ...]:
         """Each template is a path prefix ending in a slash, then one ``{name}`` placeholder as its last segment."""
-        malformed = [template for template in templates if ROUTE_TEMPLATE.match(template) is None]
+        malformed = [index for index, template in enumerate(templates) if ROUTE_TEMPLATE.match(template) is None]
         if malformed:
-            raise ValueError(f"redacted_route_templates entries need a '/prefix/{{name}}' form: {malformed}")
+            # Positions only: a configuration error never echoes a configured value (contracts/configuration.py).
+            raise ValueError(f"redacted_route_templates entries at positions {malformed} need a '/prefix/{{name}}' form")
         return templates
 
 

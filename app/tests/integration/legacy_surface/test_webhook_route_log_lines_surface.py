@@ -266,3 +266,18 @@ def test_webhook_route_legacy_call_line_names_the_route_and_query_keys(webhook_s
     assert "query_params" not in line
     assert "r-1" not in repr(line)
     assert WEBHOOK_ID not in repr(line)
+
+
+def test_webhook_route_legacy_call_line_logs_the_referrer_origin_only(webhook_surface: WebhookSurface) -> None:
+    """A ``Referer`` holding a webhook URL is logged as its scheme and host, never its path, query or credentials."""
+    webhook_surface.records.seed(upgraded=True, hook_type="info")
+    referer = f"https://user:pw@tools.example:8443/hook/{WEBHOOK_ID}?k=v"
+
+    with capture_logs(processors=[merge_contextvars]) as entries:
+        webhook_surface.post(TEXT_PAYLOAD, headers={"referer": referer})
+
+    (line,) = [entry for entry in entries if entry.get("event") == "legacy_api_endpoint_accessed"]
+    assert line["referer_origin"] == "https://tools.example:8443"
+    assert "referer" not in line
+    assert all(WEBHOOK_ID not in repr(entry) for entry in entries)
+    assert all("pw@" not in repr(entry) for entry in entries)
