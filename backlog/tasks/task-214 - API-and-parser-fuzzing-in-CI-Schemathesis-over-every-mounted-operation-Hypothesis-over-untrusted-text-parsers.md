@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-10T22:25:00Z'
-updated_date: '2026-12-11T00:48:00Z'
+updated_date: '2026-12-11T00:59:00Z'
 labels:
   - security
   - testing
@@ -116,4 +116,6 @@ Profiles in tests/conftest.py: fuzz-ci (derandomized, 100 examples, no database;
 AC #4 budget: generated tests under fuzz-ci take about 33 s locally (API suite 29 s, property tests 3 s); full pytest tests --ignore=tests/smoke took 6 min 7 s locally (10248 passed). The weekly profile took 5 min 27 s locally, green.
 Gates: ruff check . clean; mypy 28 errors in 8 files (main's baseline; tests/ is excluded from mypy; touched schemas clean); make check-import-contracts, check-settings-key-ownership, check-package-shape, check-test-seams, check-task-references, check-fake-coverage, check-runtime-imports ok; full pytest 10248 passed. zizmor not run locally (it runs on the PR).
 AC #6 open: the workflow exists; its first run on main (H69, after merge: Actions > Weekly fuzz run > Run workflow) proves the run and the issue path. The task stays In Progress until the human confirms H69.
+
+2026-12-11 CI fix (#1982 run 48685165573): POST /hook/{webhook_id} answered 503 in CI. The ingress looks ids up in DynamoDB through the legacy webhook store, which no fake replaces. Locally the devcontainer's AWS_ENDPOINT_URL_DYNAMODB (dynamodb-local) answered 404 and hid the call. Both ingress operations are now excluded, as the plan specified, with TODO(TASK-37.4). The fixture unsets AWS_ENDPOINT_URL_DYNAMODB and points AWS_ENDPOINT_URL at 127.0.0.1:9 with one attempt, so any AWS call fails the same way locally and in CI. With that pin, only the two ingress operations failed. Now 20 of 25 operations run, green with and without the devcontainer endpoint.
 <!-- SECTION:NOTES:END -->

@@ -18,7 +18,8 @@ the weekly run.
 
 The access plugin is off everywhere and its handlers build real AWS and Google clients, so
 its operations run in negative mode only: their authentication and input validation are
-fuzzed, and no valid request reaches a handler.
+fuzzed, and no valid request reaches a handler. Every AWS endpoint points at a closed local
+port, so a call that would leave the process fails at once, the same way locally and in CI.
 """
 
 from collections.abc import AsyncIterator, Iterator
@@ -60,6 +61,18 @@ EXCLUDED_GET_PATHS = [
     "/api/v1/access/requests/{request_id}",
 ]
 
+# The webhook ingress looks its id up in DynamoDB through the legacy webhook store, which no fake
+# replaces, so a generated request would leave the process. Its parsers and signature checks have
+# their own adversarial tests. TODO(TASK-37.4) fuzzes it once the cutover serves it from the
+# capability's store.
+EXCLUDED_POST_PATHS = [
+    "/hook/{webhook_id}",
+    "/api/v1/hook/{webhook_id}",
+]
+
+# Port 9 (discard) is closed on the runner and the devcontainer; one attempt, so a stray call fails fast.
+UNREACHABLE_AWS_ENDPOINT = "http://127.0.0.1:9"
+
 
 def _fake_services() -> svcs.Registry:
     registry = build_fake_service_registry()
@@ -91,6 +104,9 @@ def _build_app() -> FastAPI:
 def api_schema(monkeypatch: pytest.MonkeyPatch, static_aws_credentials: None) -> Iterator[BaseSchema]:
     """The OpenAPI schema of the application with every plugin's routes, loaded in-process."""
     del static_aws_credentials
+    monkeypatch.delenv("AWS_ENDPOINT_URL_DYNAMODB", raising=False)
+    monkeypatch.setenv("AWS_ENDPOINT_URL", UNREACHABLE_AWS_ENDPOINT)
+    monkeypatch.setenv("AWS_MAX_ATTEMPTS", "1")
     monkeypatch.setenv("SECURITY__DEV_BYPASS_ENABLED", "true")
     monkeypatch.setenv("SECURITY__DEV_BYPASS_TOKEN", FAKE_USER_TOKEN)
     get_security_settings.cache_clear()
@@ -101,7 +117,11 @@ def api_schema(monkeypatch: pytest.MonkeyPatch, static_aws_credentials: None) ->
     get_security_settings.cache_clear()
 
 
-schema = schemathesis.pytest.from_fixture("api_schema").exclude(method="GET", path=EXCLUDED_GET_PATHS)
+schema = (
+    schemathesis.pytest.from_fixture("api_schema")
+    .exclude(method="GET", path=EXCLUDED_GET_PATHS)
+    .exclude(method="POST", path=EXCLUDED_POST_PATHS)
+)
 
 
 @schema.auth()
