@@ -53,6 +53,7 @@ oncall = "capabilities.oncall.plugin"
 ai_writing = "capabilities.ai_writing.plugin"
 webhooks = "capabilities.webhooks.plugin"
 audit = "capabilities.audit.plugin"
+cloud_accounts = "capabilities.cloud_accounts.plugin"
 notify_key_leak = "features.notify_key_leak.plugin"
 
 # Dependency cooldown (decisions/toolchain.md). A security fix inside the window:
@@ -467,6 +468,7 @@ protected_modules = [
     "capabilities.ai_writing.plugin",
     "capabilities.webhooks.plugin",
     "capabilities.audit.plugin",
+    "capabilities.cloud_accounts.plugin",
     "features.notify_key_leak.plugin",
 ]
 allowed_importers = []
@@ -537,6 +539,7 @@ type = "layers"
 containers = ["capabilities"]
 layers = [
     "ai_writing | oncall | webhooks",
+    "cloud_accounts",
     "audit",
 ]
 
@@ -551,8 +554,21 @@ forbidden_modules = [
     "capabilities.audit.providers",
     "capabilities.audit.settings",
     "capabilities.audit.store",
+    "capabilities.cloud_accounts.adapters",
+    "capabilities.cloud_accounts.domain",
+    "capabilities.cloud_accounts.providers",
+    "capabilities.cloud_accounts.settings",
 ]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "cloud-accounts-adapters-inside"
+name = "(t) The cloud accounts adapters are imported only inside the cloud accounts capability"
+# decisions/plugin-architecture.md: a consumer reads organisation accounts through the capability's
+# api.py, so a second directory binding (Azure management groups, GCP folders) touches only adapters/.
+type = "protected"
+protected_modules = ["capabilities.cloud_accounts.adapters"]
+allowed_importers = ["capabilities.cloud_accounts"]
 
 [[tool.importlinter.contracts]]
 id = "no-group-membership-outside-the-host"

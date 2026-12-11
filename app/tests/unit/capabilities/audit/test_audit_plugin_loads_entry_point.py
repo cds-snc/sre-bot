@@ -27,7 +27,7 @@ def test_the_entry_point_names_the_plugin_module() -> None:
 def test_the_enablement_key_sits_in_the_shared_table_only() -> None:
     plugins = tomllib.loads((CONFIG_DIR / "base.toml").read_text(encoding="utf-8"))["plugins"]
 
-    assert plugins["shared"] == {"audit": True}
+    assert plugins["shared"]["audit"] is True
     assert [area for area, keys in plugins.items() if "audit" in keys] == ["shared"]
 
 

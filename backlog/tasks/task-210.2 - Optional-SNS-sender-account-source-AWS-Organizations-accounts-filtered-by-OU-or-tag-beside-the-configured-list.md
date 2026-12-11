@@ -3,9 +3,10 @@ id: TASK-210.2
 title: >-
   Optional SNS sender-account source: AWS Organizations accounts filtered by OU
   or tag, beside the configured list
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-10T19:05:00Z'
+updated_date: '2026-12-11T14:53:00Z'
 labels:
   - webhooks
   - security
@@ -25,9 +26,31 @@ Today the SNS sender-account floor reads one static list, [webhooks] sns_sender_
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 With no source registered, the effective list is the configured list and behaviour is unchanged (tests)
-- [ ] #2 With the Organizations source registered, the effective list adds only accounts that pass the configured OU or tag filter; a sandbox account outside the filter stays refused (tests)
-- [ ] #3 A source failure or timeout keeps the last good read within its cache bound, then the configured list alone; the floor never accepts an account neither list holds (tests)
-- [ ] #4 The webhooks capability reads the source only through its contract; the AWS implementation is registered at startup, never imported by the capability (import contracts)
-- [ ] #5 security.md states the filter rule and the sandbox rule; plugin-architecture.md or cloud-portability.md records the optional binding; the managed-content assessment of per-instance topic_arns is recorded (review)
+- [ ] #1 With no account source available, the effective list is the configured list and behaviour is unchanged (tests)
+- [ ] #2 With the source available, the effective list adds only ACTIVE accounts under the configured included account groups and outside the configured excluded groups; a sandbox account stays refused (tests)
+- [ ] #3 A source failure or timeout keeps the last good read within its maximum age, then the configured list alone; the floor never accepts an account neither list holds (tests)
+- [ ] #4 The webhooks capability reads organisation accounts only through the cloud_accounts capability's api.py; the AWS Organizations adapter lives in that capability and nothing outside it imports it (import contracts, fake coverage)
+- [ ] #5 security.md states the account-group filter and the sandbox rule; reliability.md the per-replica read cache rule; dependency-injection.md the refreshed-view rule; managed-content.md and webhooks.md the per-instance topic_arns ruling (review)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Plan v2, approved 2026-12-11 (human) after a program-scope assessment. Coordinator of TASK-210.2.1 and TASK-210.2.2; a configuration PR then lists production's account groups.
+
+Decisions
+D1 Filter by account group (an AWS organisational unit; an Azure management group or a GCP folder in another binding), never by tag: OUs group accounts by function and controls, tags serve attribution and cost (AWS Organizations best practices). Two settings, both group ids in the environment's configuration file only: the included groups (each and every group under it, recursive) and the excluded groups (excluded wins, with their subtrees; production excludes the sandbox group). Accounts in State ACTIVE only (Status was retired 2026-09). Ids, never names: a group can be renamed.
+D2 A capability, capabilities/cloud_accounts, not a contracts/ Protocol registered by the host: plugin-architecture.md says an optional backing is a capability whose provider resolves to a no-op answering is_available() false; TASK-88 dissolves packages/aws_platform and promotes Organizations reads to a capability on a second consumer, which the webhooks floor is. Vendor-neutral vocabulary in api.py (account groups, accounts); the AWS Organizations adapter in the capability's adapters/; an in-memory fake (cloud-portability.md contract 4).
+D3 The adapter walks list_organizational_units_for_parent and list_accounts_for_parent, paginated, through the organisations role.
+D4 Each replica keeps its own snapshot, refreshed by a Tier-1 interval job; a failed read keeps the last good snapshot until its maximum age (default 6 h), then the configured list alone (static stability). A per-replica cache of an external read is not shared state when each replica converges alone and its age is bounded (reliability.md gains the rule; precedents: the SNS certificate cache, the webhook secret TTL).
+D5 A value refreshed at runtime reaches a service as an injected read-only view read at each use, never captured at construction (dependency-injection.md gains the rule; the .NET IOptionsMonitor.CurrentValue pattern); configuration files stay unreloaded.
+D6 An instance's topic_arns cannot name a topic in an account outside the effective list (security.md: an account is added by a pull request; the TASK-37.6.1.3 write-time check reads the effective list). The pull request is the owner's ask and its review the approval; no approval mechanism is added.
+
+Order: TASK-210.2.1 (dark, no consumer), TASK-210.2.2 (the floor reads the effective list; behaviour unchanged while no group is listed), then the configuration PR after the organisations role is shown to allow the two listings. Wanted before sns_sender_account_mode moves to enforce.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-11 planning: the description's contracts/ Protocol registered as a plugin is superseded by D2 (plan v2); AC #2 and #4 reworded accordingly (tag filter dropped, account groups configurable). Notes on TASK-88 and TASK-37.6.1.3.
+<!-- SECTION:NOTES:END -->

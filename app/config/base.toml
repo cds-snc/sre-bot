@@ -157,6 +157,13 @@ timeout_seconds = 180.0
 # it fails boot naming ai_writing.model. Each caller passes its own output budget.
 model = ""
 
+[cloud_accounts]
+# Bounds of one read of the organisation's accounts by account group. Past either the read fails
+# whole, never cut short. With no organisations role ([aws.tenant] org_role_arn) the capability
+# reports unavailable.
+max_groups = 200
+max_accounts = 1000
+
 [directory]
 # Which directory answers a lookup is data (the IdP in a group reference, available when its tenant
 # entry is configured), never a setting; Google is the only adapter today. true fails startup when
@@ -381,6 +388,7 @@ sheet_id = ""
 # Capabilities consumed by two or more product areas (decisions/plugins.md): no area switch turns
 # them off. A key switches only what the capability's plugin module registers, never its api.py.
 audit = true
+cloud_accounts = true
 
 [plugins.incident_response]
 "incident.comms" = true

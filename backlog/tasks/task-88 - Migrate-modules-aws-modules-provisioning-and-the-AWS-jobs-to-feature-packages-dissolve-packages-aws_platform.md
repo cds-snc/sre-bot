@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-11 15:36
-updated_date: '2026-12-08T16:14:00Z'
+updated_date: '2026-12-11T14:33:00Z'
 labels:
   - phase-5
 dependencies:
@@ -73,6 +73,8 @@ This task decides the feature boundaries per decisions/feature-packages.md and d
 2026-11-06 (TASK-36.1.2 OQ1/OQ6, human-approved): legacy pin and cutover rules apply: decisions/migration.md recipe steps 2 and 4, decisions/transport-slack.md (legacy ids), decisions/testing.md (seams during the legacy migration); checklist in the implementation-planning skill (Legacy Surfaces). Rebuild/cutover task: pins pass with assertions unchanged; fixtures rewired to the target Protocol fakes and their seam-baseline entries removed; legacy_only_* tests for behaviour it ends deleted; modal-internal ids take the plugin prefix, ids on posted messages stay as legacy aliases; new tests in the strict zone (make check-test-seams, TASK-187).
 
 2026-12-08 (TASK-28.5, human-approved Q1): see TASK-131's note: the access domain refusals stay PERMANENT_ERROR until their routes move to permissions; that move decides whether they become PERMISSION_DENIED (403).
+
+2026-12-11 (TASK-210.2 plan v2, human-approved): Organizations reads by account group are promoted to a capability, capabilities/cloud_accounts (TASK-210.2.1); the second consumer is the webhooks SNS sender floor (TASK-210.2.2). When account health and spending move into features, they read accounts through that capability instead of a Path B Organizations adapter, and its adapter absorbs the operations they need.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
