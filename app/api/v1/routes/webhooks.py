@@ -44,28 +44,30 @@ def _get_bot_client(request: Request) -> WebClient | None:
 
 
 # TODO(TASK-37.5): delete with this route and the classic Sentinel post it feeds.
+_CLASSIC_MASK = "***REDACTED***"
+
+
 def _classic_message(webhook: dict[str, Any], payload: dict[str, Any], webhook_id: str) -> dict[str, Any]:
     """The classic table's ``webhook_sent`` message without the URL token.
 
-    The stored record loses its ``id`` and an attachment button whose value is the token (the
-    incident "ignore" button) loses its value; the rest is what the classic alert rules read.
+    The stored record loses its ``id``; every other occurrence of the token, in a key or a
+    string value at any depth (the incident "ignore" button's value, or a sender that put its
+    own URL in the payload), becomes the log pipeline's redaction mask. The rest is what the
+    classic alert rules read; the payload posted to Slack is not changed.
     """
-    classic_payload = dict(payload)
-    if isinstance(payload.get("attachments"), list):
-        classic_payload["attachments"] = [
-            {**attachment, "actions": [_without_token_value(action, webhook_id) for action in attachment["actions"]]}
-            if isinstance(attachment, dict) and isinstance(attachment.get("actions"), list)
-            else attachment
-            for attachment in payload["attachments"]
-        ]
-    return {"webhook": {name: value for name, value in webhook.items() if name != "id"}, "payload": classic_payload}
+    record = {name: value for name, value in webhook.items() if name != "id"}
+    return {"webhook": _without_token(record, webhook_id), "payload": _without_token(payload, webhook_id)}
 
 
-def _without_token_value(action: Any, webhook_id: str) -> Any:
-    """An attachment action without its value when that value is the URL token."""
-    if isinstance(action, dict) and action.get("value") == webhook_id:
-        return {name: value for name, value in action.items() if name != "value"}
-    return action
+def _without_token(value: Any, webhook_id: str) -> Any:
+    """A copy of ``value`` with the URL token masked in every string, dictionary key and list item."""
+    if isinstance(value, str):
+        return value.replace(webhook_id, _CLASSIC_MASK)
+    if isinstance(value, dict):
+        return {_without_token(key, webhook_id): _without_token(item, webhook_id) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_without_token(item, webhook_id) for item in value]
+    return value
 
 
 # TODO(TASK-37.5): delete with this route; the pipeline's entry point logs its own mount.

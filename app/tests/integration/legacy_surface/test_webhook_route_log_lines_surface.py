@@ -210,7 +210,8 @@ def test_webhook_route_classic_sentinel_event_keeps_the_record_without_its_id(we
     """The classic event keeps the stored record and the posted payload its alert rules read, without the token.
 
     The record copy loses its ``id``; the posted payload's incident "ignore" button, whose value
-    is the token, loses its value in the copy only, while the message posted to Slack keeps it.
+    is the token, carries the redaction mask in the copy only, while the message posted to Slack
+    keeps it.
     """
     webhook_surface.records.seed(upgraded=True, hook_type="alert")
 
@@ -223,7 +224,34 @@ def test_webhook_route_classic_sentinel_event_keeps_the_record_without_its_id(we
     payload = classic["message"]["payload"]
     assert payload["channel"] == WEBHOOK_CHANNEL
     actions = {action["name"]: action for action in payload["attachments"][-1]["actions"]}
-    assert "value" not in actions["ignore-incident"]
+    assert actions["ignore-incident"]["value"] == "***REDACTED***"
     assert actions["call-incident"]["value"] == TEXT_PAYLOAD["text"]
     (posted,) = webhook_surface.webhook_posts
     assert WEBHOOK_ID in repr(posted["attachments"])
+
+
+def test_webhook_route_classic_sentinel_event_masks_a_token_the_sender_put_in_its_payload(
+    webhook_surface: WebhookSurface,
+) -> None:
+    """A sender that puts its own URL in the payload has it masked in the classic copy, at any depth, and posted unchanged.
+
+    The token appears in the text and inside a block's text object, the places a sender's
+    message carries free text; the classic copy holds the redaction mask in both.
+    """
+    webhook_surface.records.seed(upgraded=True, hook_type="info")
+    url = f"https://bot.example/hook/{WEBHOOK_ID}"
+    body = {
+        "text": f"posted through {url}",
+        "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": f"sender {WEBHOOK_ID}"}}],
+    }
+
+    response = webhook_surface.post(body)
+
+    assert response.status_code == 200
+    (classic,) = webhook_surface.sentinel_events
+    assert WEBHOOK_ID not in repr(classic)
+    payload = classic["message"]["payload"]
+    assert payload["text"] == "posted through https://bot.example/hook/***REDACTED***"
+    assert payload["blocks"][0]["text"]["text"] == "sender ***REDACTED***"
+    (posted,) = webhook_surface.webhook_posts
+    assert posted["text"] == body["text"]
