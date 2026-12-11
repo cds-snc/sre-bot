@@ -49,7 +49,7 @@ def _aws_adapter(monkeypatch: pytest.MonkeyPatch) -> AwsOrganizationsAccounts:
 
     monkeypatch.setattr(client, "list_accounts_for_parent", list_accounts_for_parent)
     monkeypatch.setattr(client, "list_organizational_units_for_parent", list_organizational_units_for_parent)
-    return AwsOrganizationsAccounts(client, max_groups=10, max_accounts=10)
+    return AwsOrganizationsAccounts(lambda: client, max_groups=10, max_accounts=10)
 
 
 @pytest.fixture(params=["aws_organizations", "in_memory"])

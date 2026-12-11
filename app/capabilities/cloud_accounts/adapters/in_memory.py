@@ -51,8 +51,8 @@ class InMemoryCloudAccounts(CloudAccounts):
         return collect_active_accounts(
             included,
             excluded,
-            child_groups=lambda group: OperationResult.success(data=self._children.get(group, ())),
-            member_accounts=lambda group: OperationResult.success(data=self._members.get(group, ())),
+            child_groups=lambda group, limit: OperationResult.success(data=self._children.get(group, ())[:limit]),
+            member_accounts=lambda group, limit: OperationResult.success(data=self._members.get(group, ())[:limit]),
             max_groups=self._max_groups,
             max_accounts=self._max_accounts,
         )

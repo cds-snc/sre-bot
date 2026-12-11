@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-11T14:33:00Z'
-updated_date: '2026-12-11T14:58:00Z'
+updated_date: '2026-12-11T15:19:00Z'
 labels:
   - webhooks
   - security
@@ -49,6 +49,8 @@ Plan (TASK-210.2 plan v2, approved 2026-12-11).
 2026-12-11 implementation. AC1: api.py CloudAccounts and MemberAccount; domain.collect_active_accounts walks breadth first, reads a group once, an excluded subtree is never read, ACTIVE only, past max_groups or max_accounts CLOUD_ACCOUNTS_LIMIT_EXCEEDED, a lister failure returned with its status (test_cloud_accounts_group_walk_collect.py). AC2: AwsOrganizationsAccounts over the list_accounts_for_parent and list_organizational_units_for_parent paginators; denied UNAUTHORIZED, throttled TRANSIENT_ERROR, network TRANSIENT_ERROR, unclassified service error PERMANENT_ERROR, never raising (test_cloud_accounts_aws_organizations_read.py, botocore Stubber). AC3: no organisations role, or no AWS tenant at all, selects UnconfiguredCloudAccounts and builds no client (test_cloud_accounts_provider_select.py; the no-tenant case was a real bug mypy found). AC4: one conformance suite over the AWS adapter, the fake and the unconfigured source with the enrolment tests; import contract (t) cloud-accounts-adapters-inside, layer below webhooks in (r), internals forbidden in (s); make check-fake-coverage, check-import-contracts, check-package-shape (baseline entry capabilities/cloud_accounts:readme-consumers until TASK-210.2.2), check-settings-key-ownership, check-test-seams, check-task-references OK. AC5: note on TASK-88; no consumer. Other: [cloud_accounts] in base.toml, plugin enabled under [plugins.shared]; the lifespan plugin list and the audit shared-table test updated for the new shared key. Gates: ruff clean; mypy 28 errors in 8 untouched files (baseline); pytest: see the next note.
 
 Full gates 2026-12-11: mypy . 28 errors in 8 untouched files (baseline; the first run's 29th was the no-tenant bug, fixed); pytest tests --ignore=tests/smoke 10247 passed. Done in the closing commands; no change notice (dark).
+
+2026-12-11 Copilot review on #1986 (6 threads, all real, fixed on the branch): the settings test constructs the slice through its normal path; each lister is asked for at most one item more than the remaining budget, so paging stops once the bound is passed; transient errors keep the shared AWS retry hint; the client is built per read, so a refused or failed role assumption is a classified result and assumed credentials never outlive one read (a long-lived client would have expired after an hour); the host configuration phase validates [cloud_accounts] at boot (test_lifespan_vendor_slice_validation.py). Gates after the fixes: ruff clean, six make checks OK, mypy 28 errors in 8 untouched files, pytest 10253 passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

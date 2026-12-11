@@ -3,7 +3,8 @@
 The walk runs over two in-test listers backed by a dictionary tree (group to child groups, group to
 member accounts), so each case states the organisation shape it reads. Assertions are on the
 returned account set or the failed result's status and code; a lister's failure must surface
-unchanged and a bound must fail the whole read rather than truncate it.
+unchanged and a bound must fail the whole read rather than truncate it. Each lister is asked for
+at most one item more than the walk's remaining budget, which the last test records.
 """
 
 from collections.abc import Mapping
@@ -34,12 +35,12 @@ _MEMBERS: Mapping[str, tuple[MemberAccount, ...]] = {
 }
 
 
-def _children(group: str) -> OperationResult[tuple[str, ...]]:
-    return OperationResult.success(data=_CHILDREN[group])
+def _children(group: str, limit: int) -> OperationResult[tuple[str, ...]]:
+    return OperationResult.success(data=_CHILDREN[group][:limit])
 
 
-def _members(group: str) -> OperationResult[tuple[MemberAccount, ...]]:
-    return OperationResult.success(data=_MEMBERS[group])
+def _members(group: str, limit: int) -> OperationResult[tuple[MemberAccount, ...]]:
+    return OperationResult.success(data=_MEMBERS[group][:limit])
 
 
 def _collect(
@@ -82,9 +83,9 @@ def test_a_group_both_included_and_excluded_is_excluded() -> None:
 def test_a_group_included_twice_or_nested_in_another_is_read_once() -> None:
     reads: list[str] = []
 
-    def counting_members(group: str) -> OperationResult[tuple[MemberAccount, ...]]:
+    def counting_members(group: str, limit: int) -> OperationResult[tuple[MemberAccount, ...]]:
         reads.append(group)
-        return _members(group)
+        return _members(group, limit)
 
     collect_active_accounts(
         ("workloads", "team-a", "workloads"),
@@ -122,7 +123,7 @@ def test_more_accounts_than_the_bound_fail_the_whole_read() -> None:
 
 
 def test_a_lister_failure_is_returned_unchanged() -> None:
-    def throttled(group: str) -> OperationResult[tuple[str, ...]]:
+    def throttled(group: str, limit: int) -> OperationResult[tuple[str, ...]]:
         return OperationResult.transient_error(message="slow down", error_code=ErrorCode.RATE_LIMITED, retry_after=2)
 
     result = collect_active_accounts(
@@ -135,3 +136,15 @@ def test_a_lister_failure_is_returned_unchanged() -> None:
         2,
         None,
     )
+
+
+def test_each_account_listing_asks_for_one_more_than_the_remaining_budget() -> None:
+    limits: list[tuple[str, int]] = []
+
+    def recording(group: str, limit: int) -> OperationResult[tuple[MemberAccount, ...]]:
+        limits.append((group, limit))
+        return _members(group, limit)
+
+    collect_active_accounts(("team-a",), (), child_groups=_children, member_accounts=recording, max_groups=50, max_accounts=5)
+
+    assert limits == [("team-a", 6), ("team-a-nested", 4)]

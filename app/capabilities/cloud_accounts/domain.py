@@ -3,7 +3,9 @@
 Vendor-neutral: an account group is an AWS organisational unit, an Azure management group or a
 GCP folder, named by its id. The walk reads each group's member accounts, then its child groups,
 breadth first, and reads a group once however often it is reached. A read past either bound fails
-whole, never as a truncated success, because a caller would act on a list silently cut short.
+whole, never as a truncated success, because a caller would act on a list silently cut short. Each
+lister is asked for at most one item more than the remaining budget, so it stops paging as soon as
+the bound is passed.
 """
 
 from collections import deque
@@ -22,8 +24,10 @@ class MemberAccount:
     active: bool
 
 
-type GroupLister = Callable[[str], OperationResult[tuple[str, ...]]]
-type AccountLister = Callable[[str], OperationResult[tuple[MemberAccount, ...]]]
+type GroupLister = Callable[[str, int], OperationResult[tuple[str, ...]]]
+"""Lists a group's child groups, at most the given number."""
+type AccountLister = Callable[[str, int], OperationResult[tuple[MemberAccount, ...]]]
+"""Lists a group's member accounts, at most the given number."""
 
 
 def collect_active_accounts(
@@ -52,7 +56,7 @@ def collect_active_accounts(
         seen.add(group)
         if len(seen) > max_groups:
             return _limit_exceeded(f"more than {max_groups} account groups")
-        accounts = member_accounts(group)
+        accounts = member_accounts(group, max_accounts - listed + 1)
         if not accounts.is_success:
             return _failed(accounts)
         members = accounts.data or ()
@@ -60,7 +64,7 @@ def collect_active_accounts(
         if listed > max_accounts:
             return _limit_exceeded(f"more than {max_accounts} accounts")
         active.update(account.account_id for account in members if account.active)
-        children = child_groups(group)
+        children = child_groups(group, max_groups + 1)
         if not children.is_success:
             return _failed(children)
         pending.extend(child for child in children.data or () if child not in skipped)
