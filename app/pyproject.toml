@@ -24,6 +24,7 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "python-i18n>=0.3.9",
     "requests>=2.34.2",
+    "limits[async-valkey]>=5.8.0",
     "slowapi>=0.1.10",
     "schedule>=1.2.2",
     "slack-bolt>=1.30.0",
@@ -428,7 +429,7 @@ type = "forbidden"
 # infrastructure siblings are listed one by one: "infrastructure" as a source would
 # flag a family importing its own modules. Direct imports only.
 source_modules = ["packages", "features", "api", "jobs", "models", "utils", "modules", "integrations", "contracts", "infrastructure.configuration", "infrastructure.directory", "infrastructure.drive", "infrastructure.events", "infrastructure.i18n", "infrastructure.logging", "infrastructure.security", "infrastructure.spreadsheets", "capabilities"]
-forbidden_modules = ["infrastructure.records", "infrastructure.coordination", "infrastructure.content"]
+forbidden_modules = ["infrastructure.records", "infrastructure.coordination", "infrastructure.content", "infrastructure.rate_limit"]
 allow_indirect_imports = true
 unmatched_ignore_imports_alerting = "error"
 ignore_imports = [

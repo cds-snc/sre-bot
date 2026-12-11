@@ -181,6 +181,23 @@ table_name = "sre_bot_idempotency"
 record_ttl_seconds = 3600
 in_progress_ttl_seconds = 300
 
+[rate_limit_store]
+# The store behind the rate limiter (contracts.security.RateLimiter), shared by every replica.
+# async+memory:// counts in one process; production names the ElastiCache serverless cache and
+# signs IAM tokens for its user. An acquisition waits at most timeout_seconds on the store, then
+# is allowed and marked degraded (fail open), with one ERROR rate_limit_store_unavailable per
+# instance per report interval. Every counter key starts with key_prefix, the only prefix the
+# store user's ACL admits.
+uri = "async+memory://"
+tls = false
+identity = "none"
+user_id = ""
+cache_name = ""
+timeout_seconds = 0.25
+probe_timeout_seconds = 5.0
+key_prefix = "sre-bot-rl"
+unavailable_report_interval_seconds = 60
+
 [notify]
 # The GC Notify per-attempt timeout and the retries of a connection that never opened (a sent
 # revocation is never repeated). The API host is the [notify.tenant] entry (api_url), named in the
