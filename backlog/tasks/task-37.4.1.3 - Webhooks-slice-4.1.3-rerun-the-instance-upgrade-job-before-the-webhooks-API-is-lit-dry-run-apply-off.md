@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-10T15:17:00Z'
-updated_date: '2026-12-11T16:34:00Z'
+updated_date: '2026-12-11T17:17:00Z'
 labels:
   - webhooks
   - migration
@@ -38,8 +38,8 @@ Rollback: one revert, or the off PR. Change notice: none.
 <!-- AC:BEGIN -->
 - [ ] #1 The dry-run report is recorded as counts in the notes, with no unreadable record and the tenant check succeeded (human run)
 - [ ] #2 The apply report is recorded as counts: upgraded equals to_upgrade, pending 0, no failures, and the recount reads 0 records without record_version (human run)
-- [ ] #3 Production resolves the upgrade job off with the default interval after TASK-131.2.2 deploys (third configuration PR; review and make check-deploy-configuration, no test)
-- [x] #4 The README's runs so far names the rerun (review)
+- [x] #3 The README's runs so far names the rerun (review)
+- [ ] #4 Production resolves the upgrade job off with the default interval after TASK-131.2.2 deploys (third configuration PR; review and make check-deploy-configuration, no test)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -59,5 +59,5 @@ Gates (cd app, flock, sequential): mypy Found 28 errors in 8 files (the baseline
 
 2026-12-11 (TASK-37.6.4): once TASK-37.6.4 deploys, the legacy create writes the upgraded shape, so the dry run's to_upgrade stays 0 for new records; the apply-first branch at TASK-131.2.2 covers only records created before that deploy.
 
-2026-12-11 (human rule, decisions/testing.md): no test reads production.toml or pins its values. The production row of test_webhooks_settings_environments.py added by PR 1 is deleted by the PR 'Tests read no deployment's configuration file'; PRs 2 and 3 are configuration-only: production.toml lines, ruff, review, and the CI step make check-deploy-configuration (it validates the file without asserting values). AC #3 reworded in place (the CLI cannot reword an AC).
+2026-12-11 (human rule, decisions/testing.md): no test reads production.toml or pins its values. The production row of test_webhooks_settings_environments.py added by PR 1 is deleted by the PR 'Tests read no deployment's configuration file'; PRs 2 and 3 are configuration-only: production.toml lines, ruff, review, and the CI step make check-deploy-configuration (it validates the file without asserting values). The production criterion was replaced through the CLI (remove, then add): it is now AC #4 and the README criterion is AC #3; the plan and the earlier notes keep the old numbers (production AC #3, README AC #4).
 <!-- SECTION:NOTES:END -->
