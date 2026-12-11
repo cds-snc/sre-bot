@@ -64,7 +64,7 @@ A record never holds a secret, a token, a payload or an email. Each is logged on
 | --- | --- | --- |
 | `SREBot_Audit_CL` | one row per audit record (the table above) | `ActorKind`, `ActorIssuer`, `ActorSubject`, `Action`, `TargetKind`, `TargetId`, `TargetRevision` (long), `Outcome`, `ErrorCode`, `Surface`, `SourceAddress`, `RequestId`, `Reason` |
 | `SREBot_SecurityEvents_CL` | one row per `security_audit` event other than `audit_event` (authorization decisions, unlisted webhook senders, authentication failures) | `Event`, `Level`, `RequestId`, `Fields` (dynamic: the event's own fields, redacted as every log line is) |
-| `SREBot_LegacyEvents_CL` | the legacy `{event, message}` envelope, until each event retires under TASK-191 | `Event`, `Message` (dynamic) |
+| `SREBot_LegacyEvents_CL` | the legacy `{event, message}` envelope, until each event retires under TASK-191 | `Event`, `RequestId`, `Message` (dynamic) |
 
 A new event or action reuses its table's shape: an audit record or a security event never needs a Sentinel change. A new column or a new shape is a pull request to the Sentinel repository first, merged before the bot sends it, and only ever adds: a column is never renamed, retyped or removed while the bot sends to it (the rule rejects rows that do not match its stream). The classic `SREBot_CL` table keeps its history and receives nothing once TASK-171.3 removes the Data Collector post (until then a revert can resume it); which events a surface sends is TASK-191's.
 
