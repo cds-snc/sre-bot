@@ -65,11 +65,15 @@ import features.incident.scribe as incident_scribe_module
 import packages.access.sync as access_sync_module
 import packages.geolocate as geolocate_module
 import packages.rant as rant_module
+from capabilities.audit.settings import get_audit_settings
+from capabilities.audit.store import audit_table
 from capabilities.webhooks.api import forget_reported_sns_senders
 from capabilities.webhooks.settings import get_webhooks_settings
+from contracts.operations import OperationResult, OperationStatus
 from contracts.plugins.hookspecs import FeatureLifecycleSpecs
 from contracts.plugins.namespace import PLUGIN_NAMESPACE
-from contracts.workplace import WorkplaceSystem
+from contracts.records import RecordStore
+from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.adapters.slack import SlackIncidentTranscriptReader
 from features.incident.response import providers as incident_response_providers
@@ -90,10 +94,12 @@ from modules.sre.platforms import slack as sre_slack
 from packages.aws_platform.adapters import dynamodb as dynamodb_adapter
 from packages.rant.adapters.slack import SlackUserIdentityLookup
 from packages.rant.platforms import slack as rant_slack
+from server.configured_systems import StaticConfiguredSystems
 from server.lifespan import _register_legacy_handlers, _register_legacy_slack_commands
 from server.server import create_app
 from server.slack.settings import get_slack_transport_settings
 from tests.factories.incident import GOOGLE_TENANT, SLACK_TENANT, incident_scopes, seed_legacy_incident
+from tests.factories.services import FakeServiceScopeOpener
 from tests.factories.slack_bolt import FakeSlackClient, InlineExecutor, authorize_single_workspace, unpatched_app_init
 
 SLACK_COMMAND_HOOKIMPLS: tuple[ModuleType, ...] = (
@@ -281,6 +287,18 @@ class LegacyHandlerHarness:
     sentinel_events: list[dict[str, Any]] = field(default_factory=list)
     responses: list[dict[str, Any]] = field(default_factory=list)
     event_ids: Iterator[int] = field(default_factory=lambda: count(1))
+    scopes: FakeServiceScopeOpener = field(default_factory=lambda: legacy_handler_scopes(InMemoryRecordStore()))
+
+    def audit_records(self, instance_ref: str | None = None) -> list[dict[str, Any]]:
+        """The audit records the legacy handlers stored, all of them or those of one webhook instance."""
+        stored = self.scopes.services[RecordStore].read_all(audit_table(get_audit_settings().table_name), max_items=100)
+        assert stored.is_success
+        items = list(stored.data or [])
+        return [item for item in items if instance_ref is None or item["target_id"] == instance_ref]
+
+    def fail_audit_store(self) -> None:
+        """Make every later audit write fail, the way an unavailable table answers."""
+        self.scopes.services[RecordStore] = _FailingPutRecordStore()
 
     def command(self, command: str, text: str = "", **fields: str) -> BoltResponse:
         """Send one slash command through ``App.dispatch`` as Slack would; ``fields`` add form fields such as ``channel_name``."""
@@ -301,7 +319,7 @@ class LegacyHandlerHarness:
 
     def interaction(self, payload: dict[str, Any]) -> BoltResponse:
         """Send a block_actions, interactive_message or view_submission payload as Slack would."""
-        user = {"id": USER_ID, "username": USER_NAME}
+        user = {"id": USER_ID, "username": USER_NAME, "team_id": TEAM_ID}
         body = urlencode({"payload": json.dumps({"team": {"id": TEAM_ID}, "user": user, **payload})})
         request = BoltRequest(body=body, headers={"content-type": ["application/x-www-form-urlencoded"]})
         return self.app.dispatch(request)
@@ -312,6 +330,19 @@ class LegacyHandlerHarness:
         body = json.dumps({"type": "event_callback", "team_id": TEAM_ID, "event_id": event_id, "event": event})
         request = BoltRequest(body=body, headers={"content-type": ["application/json"]})
         return self.app.dispatch(request)
+
+
+class _FailingPutRecordStore(InMemoryRecordStore):
+    """An in-memory store whose writes fail as a throttled table does."""
+
+    def put(self, table: Any, item: dict[str, Any]) -> OperationResult:
+        return OperationResult.error(OperationStatus.TRANSIENT_ERROR, message="throttled", error_code="ThrottlingException")
+
+
+def legacy_handler_scopes(records: InMemoryRecordStore) -> FakeServiceScopeOpener:
+    """The service scope the legacy handlers open: the records contract and the configured Slack tenant."""
+    systems: ConfiguredSystems = StaticConfiguredSystems({WorkplaceSystem.SLACK: SLACK_TENANT})
+    return FakeServiceScopeOpener({RecordStore: records, ConfiguredSystems: systems})
 
 
 @pytest.fixture
@@ -347,7 +378,7 @@ def legacy_handler_harness(monkeypatch: pytest.MonkeyPatch) -> Iterator[LegacyHa
     capture_response_url_posts(monkeypatch, harness.responses)
     monkeypatch.setattr(sentinel_client, "send_event", record_sentinel_event)
 
-    _register_legacy_handlers(app, structlog.get_logger())
+    _register_legacy_handlers(app, structlog.get_logger(), harness.scopes)
     locale, fallback = i18n.get("locale"), i18n.get("fallback")
     yield harness
     i18n.set("locale", locale)
@@ -1061,6 +1092,7 @@ class FakeWebhooksDynamoDbClient:
         self.read_error: ClientError | None = None
         self.write_error: ClientError | None = None
         self.counter_error: ClientError | None = None
+        self.bump_after_gets: int | None = None
 
     def get_item(self, **kwargs: Any) -> dict[str, Any]:
         assert kwargs["TableName"] == "webhooks"
@@ -1068,7 +1100,13 @@ class FakeWebhooksDynamoDbClient:
         if self.read_error is not None:
             raise self.read_error
         item = self.items.get(kwargs["Key"]["id"]["S"])
-        return {"Item": dict(item)} if item is not None else {}
+        read = {"Item": dict(item)} if item is not None else {}
+        if item is not None and self.bump_after_gets is not None:
+            self.bump_after_gets -= 1
+        if item is not None and self.bump_after_gets == 0:
+            self.bump_after_gets = None
+            item["revision"] = {"N": str(int(item.get("revision", {"N": "0"})["N"]) + 1)}
+        return read
 
     def get_paginator(self, operation: str) -> FakeWebhooksDynamoDbClient:
         assert operation == "scan"
@@ -1136,6 +1174,7 @@ class WebhookRecords:
         acknowledgements: int = 0,
         upgraded: bool = False,
         state: str | None = None,
+        revision: int | None = None,
     ) -> None:
         """Add one webhook; ``hook_type=None`` stores a record without the attribute, as older webhooks are.
 
@@ -1164,7 +1203,17 @@ class WebhookRecords:
             }
         if state is not None:
             item["state"] = {"S": state}
+        if revision is not None:
+            item["revision"] = {"N": str(revision)}
         self._client.items[webhook_id] = item
+
+    def item(self, webhook_id: str) -> dict[str, Any]:
+        """The stored record of ``webhook_id``, as DynamoDB attribute values."""
+        return dict(self._client.items[webhook_id])
+
+    def bump_revision_after_gets(self, gets: int) -> None:
+        """Have another writer add 1 to a record's revision right after the ``gets``-th read of it by id."""
+        self._client.bump_after_gets = gets
 
     def invocation_count(self, webhook_id: str = WEBHOOK_ID) -> int:
         """How many times the route counted an invocation of ``webhook_id``."""

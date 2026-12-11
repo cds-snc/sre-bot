@@ -29,9 +29,10 @@ def test_lifespan_does_not_configure_logging():
 
 @pytest.mark.integration
 def test_lifespan_register_legacy_handlers_calls_register(mock_bot):
-    """Test that _register_legacy_handlers calls register on all modules."""
+    """Test that _register_legacy_handlers calls register on all modules; the webhook admin also gets the scope opener."""
     # Arrange
     mock_logger = MagicMock()
+    scopes = MagicMock()
 
     with (
         patch("server.lifespan.role") as mock_role,
@@ -42,14 +43,14 @@ def test_lifespan_register_legacy_handlers_calls_register(mock_bot):
         patch("server.lifespan.incident_helper") as mock_incident_helper,
     ):
         # Act
-        _register_legacy_handlers(mock_bot, mock_logger)
+        _register_legacy_handlers(mock_bot, mock_logger, scopes)
 
         # Assert
         mock_role.register.assert_called_once_with(mock_bot)
         mock_atip.register.assert_called_once_with(mock_bot)
         mock_aws.register.assert_called_once_with(mock_bot)
         mock_secret.register.assert_called_once_with(mock_bot)
-        mock_webhook.register.assert_called_once_with(mock_bot)
+        mock_webhook.register.assert_called_once_with(mock_bot, scopes)
         mock_incident_helper.register.assert_called_once_with(mock_bot)
 
 

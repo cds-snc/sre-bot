@@ -57,5 +57,7 @@ Gates (cd app, flock, sequential): mypy Found 28 errors in 8 files (the baseline
 
 2026-12-10 correction: the 3 unmarked records behind this rerun were read from the devcontainer's local DynamoDB (the count commands lacked env -u AWS_ENDPOINT_URL_DYNAMODB); production had 0, as the 2026-12-09 counts said. Dry-run report 2026-12-10 17:47 UTC after #1970 deployed: scanned 123, already upgraded 123, to upgrade 0, no failures, unreadable none, tenant check success. No apply now: the dry run stays on as the guard for records the legacy Slack create writes until TASK-131.2.2 lights the API; at TASK-131.2.2, apply first only if a report shows records to upgrade, then a pull request sets the mode off. The production.toml [webhooks] table also holds TASK-210's sender keys (merged in #1972).
 
+2026-12-11 (TASK-37.6.4): once TASK-37.6.4 deploys, the legacy create writes the upgraded shape, so the dry run's to_upgrade stays 0 for new records; the apply-first branch at TASK-131.2.2 covers only records created before that deploy.
+
 2026-12-11 (human rule, decisions/testing.md): no test reads production.toml or pins its values. The production row of test_webhooks_settings_environments.py added by PR 1 is deleted by the PR 'Tests read no deployment's configuration file'; PRs 2 and 3 are configuration-only: production.toml lines, ruff, review, and the CI step make check-deploy-configuration (it validates the file without asserting values). AC #3 reworded in place (the CLI cannot reword an AC).
 <!-- SECTION:NOTES:END -->

@@ -1,5 +1,6 @@
 """Webhook helper functions for the SRE Bot."""
 
+from contracts.services import ServiceScopeOpener
 from modules.slack import webhooks, webhooks_create, webhooks_list
 
 help_text = """
@@ -22,9 +23,16 @@ help_text = """
 MAX_BLOCK_SIZE = 16
 
 
-def register(bot):
-    bot.view("create_webhooks_view")(webhooks_create.handle_create_webhook_action)
-    bot.action("toggle_webhook")(webhooks_list.toggle_webhook)
+def register(bot, scopes: ServiceScopeOpener):
+    # Bolt passes listener arguments by name, so the scope opener is bound here.
+    def create_webhook_submitted(ack, view, body, client, say):
+        webhooks_create.handle_create_webhook_action(ack, view, body, client, say, scopes)
+
+    def toggle_webhook_pressed(ack, body, client):
+        webhooks_list.toggle_webhook(ack, body, client, scopes)
+
+    bot.view("create_webhooks_view")(create_webhook_submitted)
+    bot.action("toggle_webhook")(toggle_webhook_pressed)
     bot.action("reveal_webhook")(webhooks_list.reveal_webhook)
     bot.action("next_page")(webhooks_list.next_page)
     bot.action("channel")(ack_action)

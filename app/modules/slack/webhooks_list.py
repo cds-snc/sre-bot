@@ -3,6 +3,8 @@ import json
 from slack_sdk.web import WebClient
 from structlog import get_logger
 
+from capabilities.webhooks.api import record_legacy_admin_change, toggle_action
+from contracts.services import ServiceScopeOpener
 from modules.slack import webhooks
 
 logger = get_logger()
@@ -246,7 +248,7 @@ def reveal_webhook(ack, body, client: WebClient):
     )
 
 
-def toggle_webhook(ack, body, client):
+def toggle_webhook(ack, body, client, scopes: ServiceScopeOpener):
     ack()
     username = body["user"]["username"]
     user_id = body["user"]["id"]
@@ -271,9 +273,11 @@ def toggle_webhook(ack, body, client):
     except webhooks.WebhookStoreUnavailableError:
         client.views_update(view_id=body["view"]["id"], view=_store_unavailable_view())
         return
-    # Nothing was written (unreadable, or changed meanwhile): no announcement; the refreshed list shows the record.
+    # Nothing was written (unreadable, or changed meanwhile): no record or announcement; the refreshed list shows it.
     if toggled is not None:
-        message = f"Webhook {name} has been {'enabled' if toggled else 'disabled'} by <@{username}>"
+        action = toggle_action(toggled.enabled)
+        record_legacy_admin_change(scopes, body, action, toggled.instance_ref, toggled.revision)
+        message = f"Webhook {name} has been {'enabled' if toggled.enabled else 'disabled'} by <@{username}>"
         client.chat_postMessage(
             channel=channel,
             user=user_id,
