@@ -31,14 +31,6 @@ INSTANCE_REF = "ref-of-pinned webhook"
 TEXT_PAYLOAD = {"text": "disk usage at 91 percent on the batch host"}
 UNLISTED_TOPIC = SNS_TOPIC_ARN.replace(SNS_TOPIC_ARN.split(":")[4], "2" * 12)
 
-# TODO(TASK-217.2): drop this exclusion once legacy_api_endpoint_accessed logs the route, not the path.
-_PATH_LOGGED_ELSEWHERE = frozenset({"legacy_api_endpoint_accessed"})
-
-
-def _request_lines(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The captured lines this change covers: every line but the legacy-call line, whose path is redacted separately."""
-    return [entry for entry in entries if entry.get("event") not in _PATH_LOGGED_ELSEWHERE]
-
 
 def _invocation(entries: list[dict[str, Any]]) -> dict[str, Any]:
     (event,) = [entry for entry in entries if entry.get("event") == "webhook_invocation"]
@@ -111,9 +103,8 @@ def test_webhook_route_no_log_line_or_sentinel_event_names_the_url_token(
         token, answered = outcome(webhook_surface, sns)
 
     assert answered == status
-    lines = _request_lines(entries)
-    assert lines
-    assert all(token not in repr(line) for line in lines)
+    assert entries
+    assert all(token not in repr(line) for line in entries)
     assert all(token not in repr(event) for event in webhook_surface.sentinel_events)
 
 
@@ -255,3 +246,38 @@ def test_webhook_route_classic_sentinel_event_masks_a_token_the_sender_put_in_it
     assert payload["blocks"][0]["text"]["text"] == "sender ***REDACTED***"
     (posted,) = webhook_surface.webhook_posts
     assert posted["text"] == body["text"]
+
+
+def test_webhook_route_legacy_call_line_names_the_route_and_query_keys(webhook_surface: WebhookSurface) -> None:
+    """The legacy-endpoint line on the bare mount names the matched route template and the query keys, never the path or a value.
+
+    The route template is FastAPI's own (the OpenTelemetry ``http.route`` value), so the line
+    needs no list of credential-bearing paths.
+    """
+    webhook_surface.records.seed(upgraded=True, hook_type="info")
+
+    with capture_logs(processors=[merge_contextvars]) as entries:
+        webhook_surface.client.post(f"/hook/{WEBHOOK_ID}?source=alarm&ref=r-1", json=TEXT_PAYLOAD)
+
+    (line,) = [entry for entry in entries if entry.get("event") == "legacy_api_endpoint_accessed"]
+    assert line["route"] == "/hook/{webhook_id}"
+    assert line["query_keys"] == ["ref", "source"]
+    assert "path" not in line
+    assert "query_params" not in line
+    assert "r-1" not in repr(line)
+    assert WEBHOOK_ID not in repr(line)
+
+
+def test_webhook_route_legacy_call_line_logs_the_referrer_origin_only(webhook_surface: WebhookSurface) -> None:
+    """A ``Referer`` holding a webhook URL is logged as its scheme and host, never its path, query or credentials."""
+    webhook_surface.records.seed(upgraded=True, hook_type="info")
+    referer = f"https://user:pw@tools.example:8443/hook/{WEBHOOK_ID}?k=v"
+
+    with capture_logs(processors=[merge_contextvars]) as entries:
+        webhook_surface.post(TEXT_PAYLOAD, headers={"referer": referer})
+
+    (line,) = [entry for entry in entries if entry.get("event") == "legacy_api_endpoint_accessed"]
+    assert line["referer_origin"] == "https://tools.example:8443"
+    assert "referer" not in line
+    assert all(WEBHOOK_ID not in repr(entry) for entry in entries)
+    assert all("pw@" not in repr(entry) for entry in entries)

@@ -5,6 +5,9 @@ logger as DEBUG without ever dropping them (decisions/health-checks.md).
 """
 
 import logging
+from collections.abc import Iterable
+
+from infrastructure.logging.paths import redact_path
 
 LIVENESS_PATHS = frozenset({"/version", "/health"})
 _ACCESS_ARGS_LENGTH = 5  # client, method, path (with query), http version, status
@@ -32,3 +35,22 @@ class LivenessAccessFilter(logging.Filter):
         record.levelno = logging.DEBUG
         record.levelname = logging.getLevelName(logging.DEBUG)
         return logging.getLogger(record.name).isEnabledFor(logging.DEBUG)
+
+
+class RedactedPathAccessFilter(logging.Filter):
+    """Rewrite an access record's path to its route template when the route's last segment is a credential.
+
+    uvicorn passes the path with its query string as the third of five arguments; a record of
+    any other shape passes untouched, and no record is ever dropped. Attach it to the logger
+    before LivenessAccessFilter, so every handler sees the rewritten path (decisions/observability.md).
+    """
+
+    def __init__(self, templates: Iterable[str]) -> None:
+        super().__init__()
+        self.templates = tuple(templates)
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) == _ACCESS_ARGS_LENGTH and isinstance(args[2], str):
+            record.args = (args[0], args[1], redact_path(args[2], self.templates), args[3], args[4])
+        return True
