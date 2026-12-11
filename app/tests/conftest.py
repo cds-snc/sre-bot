@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import hypothesis
 import pytest
 import slack_bolt
 import svcs
@@ -40,6 +41,13 @@ from tests.factories.google import (  # noqa: E402
     make_google_users,
 )
 from tests.fixtures.service_registry import build_fake_service_registry  # noqa: E402
+
+# Generated tests (decisions/testing.md): the pull-request suite runs derandomized, so every run
+# draws the same cases; the weekly job picks the randomized profile with --hypothesis-profile=fuzz-weekly.
+# Neither keeps an example database: a found case is pinned as an @example in the fixing change.
+hypothesis.settings.register_profile("fuzz-ci", derandomize=True, database=None, deadline=None, max_examples=100)
+hypothesis.settings.register_profile("fuzz-weekly", derandomize=False, database=None, deadline=None, max_examples=1000)
+hypothesis.settings.load_profile("fuzz-ci")
 
 # Ensure the application package root is on sys.path so importing application
 # modules (e.g. `core.config`) works during pytest collection. Pytest may

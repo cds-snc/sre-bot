@@ -137,7 +137,8 @@ markers = [
     "unit: Pure unit tests with no external dependencies",
     "integration: Integration tests combining multiple components",
     "legacy: Legacy test structure maintained for transition period",
-    "smoke: Smoke tests that exercise live or sandbox external systems; excluded from default runs"
+    "smoke: Smoke tests that exercise live or sandbox external systems; excluded from default runs",
+    "generated: Property-based and API fuzz tests (Hypothesis, Schemathesis); derandomized in every run, randomized in the weekly job",
 ]
 env = [
     # Feature warmups must not depend on the developer's .env: tests that need a
@@ -240,6 +241,8 @@ dev = [
     "google-api-python-client-stubs>=1.40.0",
     "import-linter>=2.15",
     "tomlkit>=0.15.2",
+    "schemathesis==4.34.4",
+    "hypothesis==6.170.28",
 ]
 
 [tool.hatch.build.targets.wheel]

@@ -47,6 +47,7 @@ The `pluggy` allowance and a platform's model types are then the same kind of de
 - **Proof on real features.** Build the Slack conventions for one or two rebuilt features first (for example `incident/comms`, whose status-update modal is the first registered view, and the on-call capability's rotation commands), and decide from what they actually needed. With native listeners in entry points, documented conventions plus lint checks are the leading option.
 - **Staying thin over time.** How the no-wrapper rule is enforced in review once the toolkit has several consumers.
 - **Teams.** Whether a Teams toolkit is needed at all, decided when the first Teams feature exists.
+- **Typed view state.** The toolkit's typed `private_metadata` state would replace five hand-written decoders: `_parse_metadata` in `features/incident/comms/entrypoints/slack.py` and `response/entrypoints/slack_roles.py`, `_parse` in `response/entrypoints/slack_show.py` and `slack_declare.py`, and `read_metadata` in `postmortem/entrypoints/slack_views.py`. Each has a property test today (TASK-214).
 
 ## Consequences
 

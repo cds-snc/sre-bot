@@ -1,0 +1,78 @@
+name: Weekly fuzz run
+
+# Weekly on main: the generated tests (pytest marker "generated") run randomized with the deeper
+# fuzz-weekly budget (decisions/testing.md Generated tests). The pull-request suite runs the same tests
+# derandomized. A failure opens an issue, or comments on the one still open, with the run's link; the
+# fixing change pins the failing case as an @example. No cloud credential. A manual run tests main only.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "47 10 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Audit DNS requests
+        uses: cds-snc/dns-proxy-action@db1dcfd7d049041985df926671cae9d356738008 # v1.2.2
+        env:
+          DNS_PROXY_FORWARDTOSENTINEL: "true"
+          DNS_PROXY_LOGANALYTICSWORKSPACEID: ${{ secrets.LOG_ANALYTICS_WORKSPACE_ID }}
+          DNS_PROXY_LOGANALYTICSSHAREDKEY: ${{ secrets.LOG_ANALYTICS_WORKSPACE_KEY }}
+
+      - name: Checkout
+        uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3.7.0
+        with:
+          persist-credentials: false
+
+      - name: Setup python
+        uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c # v4.9.1
+        with:
+          python-version: "3.14"
+
+      # uv pinned to the image build's version; setup-uv verifies the download's SHA-256
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.12"
+          enable-cache: false
+
+      - name: Install dev dependencies
+        working-directory: ./app
+        run: make install-ci
+
+      - name: Generated tests, randomized
+        working-directory: ./app
+        run: make test-generated-weekly
+        env:
+          ENVIRONMENT: ci
+
+  # Runs only when the fuzz job failed; it checks out no code and can only write issues.
+  report-failure:
+    needs: fuzz
+    if: ${{ failure() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Weekly fuzz run failed"
+          body="The weekly randomized run of the generated tests failed: ${RUN_URL}. The job log prints the falsifying example; pin it as an @example in the fixing change (decisions/testing.md Generated tests)."
+          open=$(gh issue list --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')
+          if [ -n "${open}" ]; then
+            gh issue comment "${open}" --body "${body}"
+          else
+            gh issue create --title "${title}" --body "${body}"
+          fi
