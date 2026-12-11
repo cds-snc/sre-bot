@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-10-27T11:44:00Z'
-updated_date: '2026-12-10T23:05:00Z'
+updated_date: '2026-12-11T18:29:00Z'
 labels:
   - integrations
   - security
@@ -89,6 +89,8 @@ Blast radius: 171.1 adds log lines only; 171.2 adds a Lambda and a subscription 
 2026-12-10 (row 22.0e, program-scope assessment, human-approved): plan v2's in-app sender conflicted with cloud-portability.md rule 2 and reliability.md; plan v3 routes the audit stream through a CloudWatch subscription filter and the organisation's sentinel_forwarder (hub sign-in) into one rule with three data flows. Human: the bot uses the organisation's Sentinel features as advertised; their delivery is their owners'. TASK-25.7 shrinks to the line conformance test. Subtasks TASK-171.1 to 171.3 created.
 
 2026-12-10 (TASK-171.1 human check): 5 Sentinel alert rules read SREBot_CL (4 provisioning, 1 fire drill). They keep working until TASK-171.3 because the classic table keeps its content; their replacements on SREBot_LegacyEvents_CL are created beside them by the rule owners and must be seen matching during TASK-171.2's 24 h window (AC #6). Human: more detections should follow on the new tables.
+
+2026-12-11 (TASK-217 planning, human read-only): the classic Data Collector API still accepts the bot's posts after the announced 2026-09-14 retirement (24 h: 1298 sentinel_event_sent lines, no sentinel_event_error; two lines per post). Microsoft's docs say the endpoint stops working without a fixed stop date in force, so the classic rules can go blind at any time: one more reason to land TASK-171.2. TASK-217.1 drops the stored record's id (the URL token) from the classic webhook_sent copy; the fire-drill rule reads message_payload_channel_s and message_payload_blocks_s, so no rule changes.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

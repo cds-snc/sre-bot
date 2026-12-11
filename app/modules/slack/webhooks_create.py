@@ -49,12 +49,10 @@ def handle_create_webhook_action(ack, view, body, client, say, scopes: ServiceSc
     )
     client.conversations_join(channel=channel)
     if id:
-        webhook_url = f"https://sre-bot.cdssandbox.xyz/hook/{id}"
         message = f"Webhook created with url: https://sre-bot.cdssandbox.xyz/hook/{id}"
         log.info(
             "webhook_creation_success",
-            webhook_id=id,
-            webhook_url=webhook_url,
+            instance_ref=creation.instance_ref,
             webhook_type=hook_type,
             channel=channel,
             user=user,

@@ -1,5 +1,7 @@
+import contextvars
 import json
 import math
+from collections.abc import Mapping
 from typing import Any
 
 import structlog
@@ -39,6 +41,39 @@ def _get_bot_client(request: Request) -> WebClient | None:
     if bot is None:
         return None
     return getattr(bot, "client", None)
+
+
+# TODO(TASK-37.5): delete with this route and the classic Sentinel post it feeds.
+_CLASSIC_MASK = "***REDACTED***"
+
+
+def _classic_message(webhook: dict[str, Any], payload: dict[str, Any], webhook_id: str) -> dict[str, Any]:
+    """The classic table's ``webhook_sent`` message without the URL token.
+
+    The stored record loses its ``id``; every other occurrence of the token, in a key or a
+    string value at any depth (the incident "ignore" button's value, or a sender that put its
+    own URL in the payload), becomes the log pipeline's redaction mask. The rest is what the
+    classic alert rules read; the payload posted to Slack is not changed.
+    """
+    record = {name: value for name, value in webhook.items() if name != "id"}
+    return {"webhook": _without_token(record, webhook_id), "payload": _without_token(payload, webhook_id)}
+
+
+def _without_token(value: Any, webhook_id: str) -> Any:
+    """A copy of ``value`` with the URL token masked in every string, dictionary key and list item."""
+    if isinstance(value, str):
+        return value.replace(webhook_id, _CLASSIC_MASK)
+    if isinstance(value, dict):
+        return {_without_token(key, webhook_id): _without_token(item, webhook_id) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_without_token(item, webhook_id) for item in value]
+    return value
+
+
+# TODO(TASK-37.5): delete with this route; the pipeline's entry point logs its own mount.
+def _mount(path: str) -> str:
+    """Name the mount a request arrived on: the durable bare ``/hook`` or the versioned ``/api/v1/hook``."""
+    return "api_v1" if path.startswith("/api/v1/") else "bare"
 
 
 def _signing_indicator_present(request: Request) -> bool:
@@ -85,14 +120,18 @@ def handle_webhook(
     """Handle incoming webhook requests and post to Slack channel.
 
     Emits a `webhook_invocation` event with request-origin fingerprint metadata
-    to seed sender inventory analysis per webhook_id and matched payload type.
+    to seed sender inventory analysis per instance and matched payload type.
     This supports migration from legacy unsigned webhook senders toward signed
     authentication tiers while keeping request handling behavior unchanged.
 
+    The URL ``webhook_id`` is the legacy credential and is never logged: once the record
+    is read, ``instance_ref`` and ``mount`` are bound for every log line of the request,
+    and the fingerprint names the instance, its name and channel (decisions/security.md).
+
     Query example (CloudWatch Logs Insights):
-    fields @timestamp, webhook_id, matched_payload_type, signing_indicator_present
+    fields @timestamp, instance_ref, webhook_name, mount, matched_payload_type, signing_indicator_present
     | filter event = "webhook_invocation"
-    | stats count() by webhook_id, matched_payload_type
+    | stats count() by instance_ref, webhook_name, matched_payload_type
 
     Args:
         webhook_id (str): The ID of the webhook to handle.
@@ -106,20 +145,23 @@ def handle_webhook(
     Returns:
         dict: A dictionary indicating success if the message was posted successfully.
     """
+    mount = _mount(request.url.path)
+    source_address = request.client.host if request.client else "unknown"
     log = logger.bind(
-        webhook_id=webhook_id,
-        path=request.url.path,
+        mount=mount,
         user_agent=request.headers.get("user-agent"),
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=source_address,
     )
 
-    fingerprint = {
-        "webhook_id": webhook_id,
-        "ip_address": request.client.host if request.client else "unknown",
+    fingerprint: dict[str, Any] = {
+        "instance_ref": None,
+        "mount": mount,
+        "ip_address": source_address,
         "user_agent": request.headers.get("user-agent"),
         "signing_indicator_present": _signing_indicator_present(request),
         "matched_payload_type": None,
     }
+    bound: Mapping[str, contextvars.Token[Any]] = {}
 
     try:
         if isinstance(payload, dict):
@@ -128,7 +170,7 @@ def handle_webhook(
             try:
                 payload_dict = json.loads(payload)
             except json.JSONDecodeError as e:
-                log.error("payload_validation_error", error=str(e), payload=str(payload))
+                log.error("payload_validation_error", error=str(e), body_length=len(payload))
                 raise HTTPException(status_code=400, detail=str(e)) from e
 
         try:
@@ -142,6 +184,14 @@ def handle_webhook(
         if not webhook:
             raise HTTPException(status_code=404, detail="Webhook not found")
 
+        instance_ref = webhook.get("instance_ref", {}).get("S")
+        fingerprint |= {
+            "instance_ref": instance_ref,
+            "webhook_name": webhook.get("name", {}).get("S"),
+            "channel": webhook.get("channel", {}).get("S"),
+        }
+        bound = structlog.contextvars.bind_contextvars(instance_ref=instance_ref, mount=mount)
+
         # state, once written, decides over the legacy flag; an unreadable value is not active.
         # TODO(TASK-37.5): delete with the legacy route.
         if webhooks.webhook_enabled(webhook) is not True:
@@ -149,7 +199,6 @@ def handle_webhook(
             raise HTTPException(status_code=404, detail="Webhook not active")
         webhooks.increment_invocation_count(webhook_id)
 
-        instance_ref = webhook.get("instance_ref", {}).get("S")
         webhook_result = handle_webhook_payload(payload_dict, request, instance_ref)
         fingerprint["matched_payload_type"] = webhook_result.matched_payload_type
 
@@ -208,8 +257,11 @@ def handle_webhook(
                 line_message = {"instance_ref": instance_ref} if instance_ref else {}
                 log_to_sentinel(
                     "webhook_sent",
-                    line_message | {"channel": webhook_payload.channel},
-                    classic_payload={"event": "webhook_sent", "message": {"webhook": webhook, "payload": webhook_payload_parsed}},
+                    line_message | {"channel": webhook_payload.channel, "source_address": source_address},
+                    classic_payload={
+                        "event": "webhook_sent",
+                        "message": _classic_message(webhook, webhook_payload_parsed, webhook_id),
+                    },
                 )
 
             except Exception as e:
@@ -222,6 +274,7 @@ def handle_webhook(
         return {"ok": True}
     finally:
         log.info("webhook_invocation", **fingerprint)
+        structlog.contextvars.reset_contextvars(**bound)
 
 
 def append_incident_buttons(payload: WebhookPayload, webhook_id) -> WebhookPayload:

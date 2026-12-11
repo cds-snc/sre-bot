@@ -174,7 +174,7 @@ The bare `/hook/{webhook_id}` is a **durable contract**: its URLs never change a
 
 - Events carry `instance_ref`, the kind id, the protocol and the outcome. No full record and no payload reach Sentinel; `webhook_sent` sends ids, kind and outcome, after a check that no SIEM rule reads the payload fields.
 - **Counters are metrics, not read-modify-write.** Invocation and acknowledgement counts are metrics; the stored `invocation_count` and `acknowledged_count` are not updated by the pipeline. **`acknowledged_count` is approximate.** The incident feature's interim adapter that increments it (`AlertAcknowledgements`, TASK-145.7.10) is tolerated until TASK-37.6.2 replaces the legacy admin surface that displays it.
-- Never logged: the URL token, `Authorization` and signature headers, request bodies.
+- Never logged: the URL token, `Authorization` and signature headers, request bodies. The legacy route meets this rule too: once the record is read it binds `instance_ref` and the mount for every line of the request, and an unknown token's lines name no instance (TASK-217.1); its request path in the access line is TASK-217.2's.
 - Alerts on signature-failure spikes, unknown-id sprays, sustained 4xx or 5xx, and dead-lettered items.
 - Events named here: `webhook_unmatched`, `webhook_render_failed`, `webhook_dead_lettered`, `webhook_shadow_result`.
 
@@ -302,3 +302,4 @@ Tolerated until each closes:
 - 2026-12-10: per-team scope is an owner-scoped permission plus `WebhookAdmin`'s object-level check beside the global `webhooks.admin`, built by TASK-37.6.3; TASK-37.6.2 deletes the legacy Slack create, today's self-service, only after it (human-approved; closes the gap TASK-37.6.1 plan v2 R11 deferred).
 - 2026-12-10: INF-039: an unset `topic_arns` no longer means any topic; the sender-account floor applies until it is set, on the legacy route now (TASK-210) and in the pipeline entry point next, dark; a confirmed or ended SNS subscription is an audit record (surface `webhook`, actor the topic), a refused sender a `security_audit` event (human).
 - 2026-12-11: the legacy Slack create writes the instance shape and the legacy create and toggle are audited, the toggle also guarded on the revision it read; replaces the 2026-12-09 acceptance that records created after the upgrade lack an `instance_ref` until TASK-37.6.2 (TASK-37.6.4, human).
+- 2026-12-11: the legacy route, store and Slack admin stop logging the URL token; their lines name `instance_ref`, and the classic Sentinel copy drops it (TASK-217.1, INF-039 Q7, human).

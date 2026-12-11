@@ -73,10 +73,10 @@ def _get_item(adapter: DynamoDBAdapter, id: str) -> dict[str, Any] | None:
         result = adapter.get_item(TableName=table, Key={"id": {"S": id}})
     except ClientError as exc:
         fields = _unclassified_fields(exc)
-        logger.error("webhook_get_failed", webhook_id=id, **fields)
+        logger.error("webhook_get_failed", **fields)
         raise WebhookStoreUnavailableError(OperationStatus.PERMANENT_ERROR, error_code=fields["error_code"]) from exc
     if not result.is_success:
-        logger.error("webhook_get_failed", webhook_id=id, **_failure_fields(result))
+        logger.error("webhook_get_failed", **_failure_fields(result))
         raise _unavailable(result)
     return result.data
 
@@ -144,10 +144,10 @@ def _increment_counter(id: str, attribute: str, failure_event: str) -> None:
             ExpressionAttributeValues={":inc": {"N": "1"}, ":zero": {"N": "0"}},
         )
     except ClientError as exc:
-        logger.error(failure_event, webhook_id=id, **_unclassified_fields(exc))
+        logger.error(failure_event, **_unclassified_fields(exc))
         return
     if not result.is_success:
-        logger.error(failure_event, webhook_id=id, **_failure_fields(result))
+        logger.error(failure_event, **_failure_fields(result))
 
 
 def increment_acknowledged_count(id: str) -> None:
@@ -245,27 +245,27 @@ def toggle_webhook(id: str) -> WebhookToggle | None:
     adapter = build_dynamodb_adapter()
     webhook = _get_item(adapter, id)
     if webhook is None:
-        logger.warning("webhook_toggle_not_found", webhook_id=id)
+        logger.warning("webhook_toggle_not_found")
         return None
+    stored_ref = webhook.get(_INSTANCE_REF)
+    instance_ref = stored_ref.get("S") if isinstance(stored_ref, dict) else None
     enabled = webhook_enabled(webhook)
     revision = _read_revision(webhook)
     if enabled is None or revision is None:
-        logger.warning("webhook_toggle_unreadable", webhook_id=id)
+        logger.warning("webhook_toggle_unreadable", instance_ref=instance_ref)
         return None
     try:
         result = adapter.update_item(TableName=table, Key={"id": {"S": id}}, **_toggle_write(webhook, enabled))
     except ClientError as exc:
         fields = _unclassified_fields(exc)
-        logger.error("webhook_toggle_failed", webhook_id=id, **fields)
+        logger.error("webhook_toggle_failed", instance_ref=instance_ref, **fields)
         raise WebhookStoreUnavailableError(OperationStatus.PERMANENT_ERROR, error_code=fields["error_code"]) from exc
     if result.error_code == _GUARD_LOST:
-        logger.warning("webhook_toggle_conflict", webhook_id=id)
+        logger.warning("webhook_toggle_conflict", instance_ref=instance_ref)
         return None
     if not result.is_success:
-        logger.error("webhook_toggle_failed", webhook_id=id, **_failure_fields(result))
+        logger.error("webhook_toggle_failed", instance_ref=instance_ref, **_failure_fields(result))
         raise _unavailable(result)
-    stored_ref = webhook.get(_INSTANCE_REF)
-    instance_ref = stored_ref.get("S") if isinstance(stored_ref, dict) else None
     return WebhookToggle(enabled=not enabled, instance_ref=instance_ref, revision=revision + 1)
 
 

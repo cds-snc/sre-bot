@@ -285,15 +285,20 @@ def test_webhook_route_successful_post_is_recorded_in_sentinel(webhook_surface: 
 
 @pytest.mark.parametrize(
     ("upgraded", "line_message"),
-    [(True, {"instance_ref": "ref-of-pinned webhook", "channel": WEBHOOK_CHANNEL}), (False, {"channel": WEBHOOK_CHANNEL})],
+    [
+        (True, {"instance_ref": "ref-of-pinned webhook", "channel": WEBHOOK_CHANNEL, "source_address": WEBHOOK_SENDER_IP}),
+        (False, {"channel": WEBHOOK_CHANNEL, "source_address": WEBHOOK_SENDER_IP}),
+    ],
 )
-def test_webhook_route_sentinel_line_carries_the_instance_ref_and_channel_only(
+def test_webhook_route_sentinel_line_carries_the_instance_ref_channel_and_source_address_only(
     webhook_surface: WebhookSurface, upgraded: bool, line_message: dict[str, str]
 ) -> None:
-    """The ``sentinel_legacy`` line names the instance and the channel, never the URL ``webhook_id`` or the payload.
+    """The ``sentinel_legacy`` line names the instance, the channel and the sender's address, never the URL ``webhook_id`` or the payload.
 
-    The classic Data Collector event keeps its content (the stored record and the posted
-    payload), because existing alert rules on the classic table read it.
+    The sender's address is on the line so the security-event store, which keeps rows longer
+    than the application log, shows where a delivery came from. The classic Data Collector event
+    keeps the stored record and the posted payload, which existing alert rules read, without the
+    URL token (pinned in test_webhook_route_log_lines_surface.py).
     """
     webhook_surface.records.seed(upgraded=upgraded)
 
@@ -411,14 +416,19 @@ def test_webhook_route_request_without_a_signature_header_has_no_signing_indicat
 
 
 def test_webhook_route_delivered_request_logs_one_fingerprint_without_the_body(webhook_surface: WebhookSurface) -> None:
-    """A delivered request logs one ``webhook_invocation`` event naming the webhook, sender address and agent, never the body."""
-    webhook_surface.records.seed(hook_type="info")
+    """A delivered request logs one ``webhook_invocation`` event naming the instance, sender address and agent, never the body.
+
+    The instance is named by ``instance_ref``, never by the URL ``webhook_id``, which is the
+    legacy credential (decisions/security.md).
+    """
+    webhook_surface.records.seed(hook_type="info", upgraded=True)
 
     with capture_logs() as entries:
         webhook_surface.post(TEXT_PAYLOAD, headers={"user-agent": "fingerprint-agent/1.0"})
 
     [event] = invocation_events(entries)
-    assert event["webhook_id"] == WEBHOOK_ID
+    assert "webhook_id" not in event
+    assert event["instance_ref"] == "ref-of-pinned webhook"
     assert event["ip_address"] == WEBHOOK_SENDER_IP
     assert event["user_agent"] == "fingerprint-agent/1.0"
     assert "payload" not in event
@@ -432,7 +442,11 @@ def test_webhook_route_delivered_request_logs_one_fingerprint_without_the_body(w
 def test_webhook_route_refused_request_still_logs_the_fingerprint(
     webhook_surface: WebhookSurface, setup: str, status: int
 ) -> None:
-    """Every refusal path logs one ``webhook_invocation`` event for the webhook id the sender used."""
+    """Every refusal path logs one ``webhook_invocation`` event for the request, without the URL ``webhook_id`` the sender used.
+
+    The id is the legacy credential, so the event names the mount and, when the record was
+    read, the ``instance_ref`` (decisions/security.md).
+    """
     webhook_surface.records.seed(active=setup != "inactive")
     if setup == "store-down":
         webhook_surface.records.fail_reads("ValidationException")
@@ -444,7 +458,9 @@ def test_webhook_route_refused_request_still_logs_the_fingerprint(
 
     assert response.status_code == status
     [event] = invocation_events(entries)
-    assert event["webhook_id"] == webhook_id
+    assert "webhook_id" not in event
+    assert webhook_id not in repr(event)
+    assert event["mount"] == "bare"
     assert "payload" not in event
     assert "body" not in event
 
