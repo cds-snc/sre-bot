@@ -6,10 +6,13 @@ Entry points resolve services from a container; services receive their
 dependencies through their constructors.
 """
 
+import asyncio
+import contextlib
 import threading
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from typing import Any
 
 import structlog
 import svcs
@@ -19,10 +22,14 @@ from contracts.configuration import host_info
 from contracts.coordination import ConditionalWriteStore
 from contracts.languages import LanguagePolicy
 from contracts.records import RecordStore
-from contracts.security import Authenticator
+from contracts.security import Authenticator, RateLimiter
 from contracts.services import ServiceResolver
 from contracts.workplace import ConfiguredSystems, TenantVerifier
 from infrastructure.coordination import DynamoDBConditionalWriteStore, get_conditional_write_settings
+from infrastructure.rate_limit.aws_iam import ambient_credential_provider
+from infrastructure.rate_limit.in_memory import InMemoryRateLimiter
+from infrastructure.rate_limit.settings import IN_PROCESS_SCHEME, get_rate_limit_store_settings, uri_scheme
+from infrastructure.rate_limit.valkey import ValkeyRateLimiter
 from infrastructure.records.service import DynamoDBRecordStore
 from infrastructure.security.jwks import get_jwks_manager
 from infrastructure.security.settings import get_security_settings
@@ -41,11 +48,13 @@ class CoreService:
     """One registration: the contract it is resolved by and how to build it.
 
     build does no network I/O: it constructs the service and validates its
-    settings only.
+    settings only. close, when given, releases a built instance when the
+    registry closes.
     """
 
     contract: type
     build: Callable[[], object]
+    close: Callable[[Any], Awaitable[None]] | None = None
 
 
 def _build_record_store() -> RecordStore:
@@ -78,6 +87,21 @@ def _build_authenticator() -> Authenticator:
     return JwtAuthenticator(get_jwks_manager(), get_security_settings(), host_info().environment)
 
 
+def _build_rate_limiter() -> RateLimiter:
+    # The configuration phase already refused an unauthenticated network store outside local and ci.
+    settings = get_rate_limit_store_settings()
+    if uri_scheme(settings.uri) == IN_PROCESS_SCHEME:
+        return InMemoryRateLimiter()
+    credentials = None
+    if settings.identity == "aws_iam":
+        credentials = ambient_credential_provider(user_id=settings.user_id, cache_name=settings.cache_name)
+    return ValkeyRateLimiter(settings, credential_provider=credentials)
+
+
+async def _close_rate_limiter(limiter: RateLimiter) -> None:
+    await limiter.aclose()
+
+
 def _build_tenant_verifier() -> TenantVerifier:
     # Reads no settings and builds no client: both are read per verification call.
     return HostTenantVerifier()
@@ -90,33 +114,73 @@ CORE_SERVICES: tuple[CoreService, ...] = (
     CoreService(TenantVerifier, _build_tenant_verifier),
     CoreService(LanguagePolicy, _build_language_policy),
     CoreService(Authenticator, _build_authenticator),
+    CoreService(RateLimiter, _build_rate_limiter, close=_close_rate_limiter),
 )
 
 
-def _once(build: Callable[[], object]) -> Callable[[], object]:
-    """Return a factory that builds on its first call and returns that instance afterwards."""
-    lock = threading.Lock()
-    instances: list[object] = []
+@dataclass(frozen=True)
+class RateLimitStoreProbe:
+    """The boot probe of the rate-limit store, registered so the registry's close ends it."""
 
-    def factory() -> object:
-        with lock:
-            if not instances:
-                instances.append(build())
-            return instances[0]
+    task: asyncio.Task[None]
 
-    return factory
+    async def cancel(self) -> None:
+        """Cancel the probe if it is still running and wait for it to end."""
+        self.task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await self.task
+
+
+class _Once:
+    """A factory that builds on its first call and returns that instance afterwards."""
+
+    def __init__(self, build: Callable[[], object]) -> None:
+        self._build = build
+        self._lock = threading.Lock()
+        self._instances: list[object] = []
+
+    def __call__(self) -> object:
+        with self._lock:
+            if not self._instances:
+                self._instances.append(self._build())
+            return self._instances[0]
+
+    def built(self) -> tuple[object, ...]:
+        """The instance, once built."""
+        with self._lock:
+            return tuple(self._instances)
+
+
+def _closer(once: _Once, close: Callable[[Any], Awaitable[None]]) -> Callable[[], Coroutine[Any, Any, None]]:
+    async def on_registry_close() -> None:
+        for instance in once.built():
+            await close(instance)
+
+    return on_registry_close
 
 
 def register_core_services(registry: svcs.Registry) -> None:
-    """Register every core service; each registry builds its own instances, once."""
+    """Register every core service; each registry builds its own instances, once, and closes them with it."""
     for service in CORE_SERVICES:
-        registry.register_factory(service.contract, _once(service.build))
+        once = _Once(service.build)
+        on_close = None if service.close is None else _closer(once, service.close)
+        registry.register_factory(service.contract, once, on_registry_close=on_close)
+
+
+async def probe_rate_limit_store(limiter: RateLimiter, logger: BoundLogger) -> None:
+    """Probe the rate-limit store once and log rate_limit_store_ready when it answered.
+
+    A failed probe is reported by the limiter itself as rate_limit_store_unavailable.
+    """
+    if await limiter.probe():
+        logger.info("rate_limit_store_ready")
 
 
 async def initialize_core_services(registry: svcs.Registry, logger: BoundLogger) -> None:
-    """Lifecycle phase 2: register the core services and resolve each one once.
+    """Lifecycle phase 2: register the core services, resolve each one once, and start the store probe.
 
-    A factory that raises propagates, so startup stops before the app serves.
+    A factory that raises propagates, so startup stops before the app serves. The
+    rate-limit store probe runs in the background and never holds startup.
     """
     log = logger.bind(phase="core_services")
     register_core_services(registry)
@@ -124,7 +188,12 @@ async def initialize_core_services(registry: svcs.Registry, logger: BoundLogger)
         for service in CORE_SERVICES:
             await container.aget(service.contract)
             log.debug("core_service_resolved", contract=service.contract.__name__)
+        limiter = await container.aget(RateLimiter)
     log.info("core_services_initialized", count=len(CORE_SERVICES))
+    # Boot never waits on the store: the probe runs beside startup and only logs.
+    # Registered after the limiter, so the registry's close (in reverse order) ends the probe before closing the limiter.
+    probe = RateLimitStoreProbe(asyncio.create_task(probe_rate_limit_store(limiter, logger.bind(phase="rate_limit_store_probe"))))
+    registry.register_value(RateLimitStoreProbe, probe, on_registry_close=probe.cancel)
 
 
 class SvcsServiceScopeOpener:

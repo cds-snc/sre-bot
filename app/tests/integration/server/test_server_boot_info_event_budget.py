@@ -23,7 +23,8 @@ pytestmark = pytest.mark.integration
 
 APP_DIR = Path(__file__).resolve().parents[3]
 BOOT_TIMEOUT_SECONDS = 120
-MAX_INFO_EVENTS_BESIDE_CONFIGURATION_SLICES = 11
+# The rate-limit store probe runs beside startup in its own phase and logs rate_limit_store_ready once it answers.
+MAX_INFO_EVENTS_BESIDE_CONFIGURATION_SLICES = 12
 PHASE_EVENTS = {
     "application_startup",
     "core_services_initialized",

@@ -22,13 +22,16 @@
 #               source each uses (aws_federation, key or application_default, read from which tenant fields are set:
 #               names only), and no google_token_refused since the rollout (counted by cause). google:federation also
 #               requires aws_federation on every task, after the cutover. TASK-180 and TASK-180.1; TASK-183 deletes it
+#   ratelimit   post: every running task logged rate_limit_store_ready since the rollout (its boot probe reached the
+#               rate-limit store), and no task logged rate_limit_store_unavailable (counted by error type: names only).
+#               TASK-31.2; deleted when TASK-31 is Done (or moved to CI by TASK-164)
 # Output: tmp/deploy-checks/<phase>-<UTC timestamp>.txt (gitignored, never commit it)
 # Rollback: docs/runbooks/roll-back-a-deployment.md, with the image_tag printed by pre.
 
 setopt no_unset
 unsetopt xtrace verbose
 
-TASK_CHECKS=(summary edge google google:federation)
+TASK_CHECKS=(summary edge google google:federation ratelimit)
 PRE_CHECKS=()  # task checks with a pre part
 phase=${1:-}
 [[ $phase == pre || $phase == post ]] || { print -u2 "usage: $0 pre | post [${(j:|:)TASK_CHECKS} ...]"; exit 2 }
@@ -190,6 +193,18 @@ if [[ $phase == post ]]; then
     print "security_setting_weakened lines since the rollout (informational): $(li_count $since 'filter event = "security_setting_weakened"')"
     leaked=$(li_count $since 'filter @message like /(xox[abpersu]-|xapp-)[A-Za-z0-9-]+|-----BEGIN/' $boot_end)
     [[ $leaked == 0 ]] && result summary_no_token_in_boot PASS || result summary_no_token_in_boot "FAIL ($leaked boot lines carry a token-shaped value; rerun the query by hand)"
+  fi
+
+  if (( ${checks[(Ie)ratelimit]} )); then  # TASK-31.2
+    section "Rate-limit store (TASK-31.2: the boot probe per task; event counts and error types only)"
+    rows=$(li $since 'filter event = "rate_limit_store_ready" | stats count() as n by @logStream')
+    streams=$(print -r -- $rows | jq -s 'length')
+    print "tasks running=$tasks; log streams with rate_limit_store_ready since the rollout=$streams"
+    (( streams >= tasks && streams > 0 )) && result ratelimit_ready PASS || result ratelimit_ready "FAIL ($streams of $tasks tasks)"
+    unavailable=$(li_count $since 'filter event = "rate_limit_store_unavailable"')
+    li $since 'filter event = "rate_limit_store_unavailable" | stats count() as n by error_type'
+    [[ $unavailable == 0 ]] && result ratelimit_no_unavailable PASS \
+      || result ratelimit_no_unavailable "FAIL ($unavailable lines; error types above: IAM, TLS, cluster mode or the user's ACL)"
   fi
 
   section "HTTP"
