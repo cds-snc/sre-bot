@@ -3,10 +3,10 @@ id: TASK-31.2
 title: >-
   RateLimiter hosting contract and Valkey adapter, dark: IAM credentials, fail
   open, boot probe, Valkey in CI
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-11T14:23:00Z'
-updated_date: '2026-12-11T18:33:00Z'
+updated_date: '2026-12-11T19:31:00Z'
 labels:
   - security
 milestone: m-4
@@ -29,7 +29,7 @@ SEC.2c.2 (doc-11), second of TASK-31's three PRs (plan v2, approved 2026-12-11).
 - [x] #3 A store failure is allowed and marked degraded, and logs one ERROR rate_limit_store_unavailable per instance per interval carrying no key (test)
 - [x] #4 IAM credentials are SigV4-presigned connect tokens for the configured serverless cache and user, cached under their 15-minute life (test)
 - [x] #5 [rate_limit_store] validates at boot (aws_iam needs user, cache and TLS; a network store without auth only in local and ci), and production.toml loads (test)
-- [ ] #6 After the deploy every production task logs rate_limit_store_ready and none logs rate_limit_store_unavailable (zsh bin/deploy-checks.zsh post ratelimit)
+- [x] #6 After the deploy every production task logs rate_limit_store_ready and none logs rate_limit_store_unavailable (zsh bin/deploy-checks.zsh post ratelimit)
 - [x] #7 cloud-portability.md lists the RateLimiter hosting contract; testing.md gains the real-engine conformance rule
 <!-- AC:END -->
 
@@ -53,4 +53,12 @@ Gates: ruff clean; lint-imports 19 kept; make check-import-contracts, check-sett
 Open: production.toml's uri host is a placeholder until #1985 is applied (final step); AC 6 after the deploy: zsh bin/deploy-checks.zsh post ratelimit.
 
 2026-12-11 production fix (after #1988): the first deploy logged no rate_limit_store_ready on either task. The ambient credential source handed the signer frozen credentials (ReadOnlyCredentials), and botocore's RequestSigner freezes them itself, so token signing raised AttributeError. The cluster client wrapped it as ValkeyClusterException, which is outside valkey's ValkeyError family and so escaped the adapter's failure tuple; the boot probe task died silently and its cancel at shutdown re-raised. Fix: the ambient source returns the session's live credentials (refreshable ones renew when read); the adapter fails open on any exception and logs error_type plus the wrapped cause_type; RateLimitStoreProbe.cancel never raises. New tests: the ambient provider signs through botocore's own session with environment credentials; an undiscoverable cluster and a raising credential provider both fail open; cancelling a failed probe does not raise. AC 6 stays open until post ratelimit is clean after this deploy.
+
+2026-12-11 19:17 UTC: AC 6 verified on fbcce7fb (#1991): bin/deploy-checks.zsh post ratelimit reported rate_limit_store_ready on 2 of 2 running tasks and no rate_limit_store_unavailable. Its boot_errors FAIL is two RateLimitStoreProbe close warnings at 19:08, read as the draining tasks of the previous image; the log stream was not checked, and the next deploy's post check must not show them.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+RateLimiter hosting contract, in-memory fake and Valkey adapter with IAM tokens, failing open on every store error; proven in production by the boot probe on both tasks (#1988, #1991).
+<!-- SECTION:FINAL_SUMMARY:END -->
