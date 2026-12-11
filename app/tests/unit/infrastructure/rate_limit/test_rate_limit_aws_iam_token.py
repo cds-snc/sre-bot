@@ -6,7 +6,9 @@ what ElastiCache checks: the connect action for the configured user on a
 serverless cache, the cache name as the host, the elasticache service in the
 signing scope, and a 900-second life. A token is reused for ten minutes, then a
 new one is signed. The credentials returned to the client are (user, token), with
-no scheme on the token.
+no scheme on the token. The ambient provider is also built on botocore's own session,
+with credentials and region from the environment and no config file, so the
+object the SDK chain returns reaches the signer as it does on a task.
 """
 
 from urllib.parse import parse_qs, urlsplit
@@ -15,7 +17,7 @@ import pytest
 from botocore.credentials import Credentials
 from freezegun import freeze_time
 
-from infrastructure.rate_limit.aws_iam import ElastiCacheIamCredentialProvider
+from infrastructure.rate_limit.aws_iam import ElastiCacheIamCredentialProvider, ambient_credential_provider
 
 pytestmark = pytest.mark.unit
 
@@ -68,3 +70,25 @@ def test_token_is_reused_for_ten_minutes_then_signed_again():
     assert reused == first
     assert renewed != first
     assert _query(renewed[1])["X-Amz-Date"] == "20261211T151000Z"
+
+
+@freeze_time("2026-12-11 15:00:00")
+def test_the_ambient_provider_signs_with_the_sdk_chain_credentials_and_region(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    for name, value in {
+        "AWS_ACCESS_KEY_ID": "AKIDAMBIENT",
+        "AWS_SECRET_ACCESS_KEY": "ambient-secret",
+        "AWS_SESSION_TOKEN": "ambient-session",
+        "AWS_DEFAULT_REGION": REGION,
+        "AWS_CONFIG_FILE": str(tmp_path / "config"),
+        "AWS_SHARED_CREDENTIALS_FILE": str(tmp_path / "credentials"),
+        "AWS_EC2_METADATA_DISABLED": "true",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+
+    user, token = ambient_credential_provider(user_id=USER_ID, cache_name=CACHE_NAME).get_credentials()
+
+    query = _query(token)
+    assert user == USER_ID
+    assert query["X-Amz-Credential"] == f"AKIDAMBIENT/20261211/{REGION}/elasticache/aws4_request"
+    assert query["X-Amz-Security-Token"] == "ambient-session"

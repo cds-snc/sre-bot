@@ -125,9 +125,9 @@ class RateLimitStoreProbe:
     task: asyncio.Task[None]
 
     async def cancel(self) -> None:
-        """Cancel the probe if it is still running and wait for it to end."""
+        """Cancel the probe if it is still running and wait for it to end; its own failure is not raised."""
         self.task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
+        with contextlib.suppress(asyncio.CancelledError, Exception):
             await self.task
 
 

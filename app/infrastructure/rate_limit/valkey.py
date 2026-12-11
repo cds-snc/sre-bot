@@ -1,10 +1,11 @@
 """RateLimiter on a Valkey store through the limits library's asyncio moving window.
 
 The storage is built on the first call, so building the limiter does no I/O.
-Every store call is bounded by the configured timeout. A store that fails or does
-not answer in time fails open: the acquisition is allowed and marked degraded, and
-one ERROR event rate_limit_store_unavailable per report interval names the error
-type only, never the key or the exception text (decisions/security.md).
+Every store call is bounded by the configured timeout. A store call that raises
+anything, or does not answer in time, fails open: the acquisition is allowed and
+marked degraded, and one ERROR event rate_limit_store_unavailable per report
+interval names the error type and, when the error wraps one, its cause's type;
+never the key or the exception text (decisions/security.md).
 """
 
 import asyncio
@@ -18,10 +19,8 @@ from limits import RateLimitItemPerSecond
 from limits.aio.storage import MovingWindowSupport, Storage
 from limits.aio.strategies import MovingWindowRateLimiter
 from limits.errors import ConfigurationError as LimitsConfigurationError
-from limits.errors import StorageError
 from limits.storage import storage_from_string
 from valkey.credentials import CredentialProvider
-from valkey.exceptions import ValkeyError
 
 from contracts.security import RateDecision, RateLimiter, RatePolicy
 from infrastructure.rate_limit.settings import CLUSTER_SCHEME, RateLimitStoreSettings, uri_scheme
@@ -31,7 +30,6 @@ logger = structlog.get_logger(__name__)
 # The probe counts under this scope and key with an amount no probe reaches.
 PROBE_POLICY = RatePolicy(amount=1_000_000, per_seconds=1, scope="probe")
 PROBE_KEY = ("probe",)
-_STORE_FAILURES = (StorageError, TimeoutError, ValkeyError, LimitsConfigurationError, OSError)
 
 
 def _identifier(part: str) -> str:
@@ -87,7 +85,7 @@ class ValkeyRateLimiter(RateLimiter):
                 if await strategy.hit(item, *identifiers):
                     return RateDecision(allowed=True)
                 stats = await strategy.get_window_stats(item, *identifiers)
-        except _STORE_FAILURES as error:
+        except Exception as error:  # noqa: BLE001 - every store failure fails open
             self._report_unavailable(error)
             return RateDecision(allowed=True, degraded=True)
         return RateDecision(allowed=False, retry_after_seconds=max(1, math.ceil(stats.reset_time - time.time())))
@@ -98,7 +96,7 @@ class ValkeyRateLimiter(RateLimiter):
         try:
             async with asyncio.timeout(self._settings.probe_timeout_seconds):
                 await self._build().hit(item, PROBE_POLICY.scope, *PROBE_KEY)
-        except _STORE_FAILURES as error:
+        except Exception as error:  # noqa: BLE001 - every store failure fails open
             self._report_unavailable(error)
             return False
         return True
@@ -115,4 +113,8 @@ class ValkeyRateLimiter(RateLimiter):
         if self._last_report is not None and now - self._last_report < self._settings.unavailable_report_interval_seconds:
             return
         self._last_report = now
-        logger.error("rate_limit_store_unavailable", error_type=type(error).__name__)
+        cause = error.__cause__ or error.__context__
+        if cause is None:
+            logger.error("rate_limit_store_unavailable", error_type=type(error).__name__)
+        else:
+            logger.error("rate_limit_store_unavailable", error_type=type(error).__name__, cause_type=type(cause).__name__)

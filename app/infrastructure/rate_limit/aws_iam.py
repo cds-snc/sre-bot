@@ -14,7 +14,7 @@ from collections.abc import Callable
 from urllib.parse import urlencode, urlunsplit
 
 import botocore.session
-from botocore.credentials import Credentials, ReadOnlyCredentials
+from botocore.credentials import Credentials
 from botocore.hooks import HierarchicalEmitter
 from botocore.model import ServiceId
 from botocore.signers import RequestSigner
@@ -33,7 +33,7 @@ class ElastiCacheIamCredentialProvider(CredentialProvider):
         user_id: str,
         cache_name: str,
         region: str,
-        credentials: Callable[[], Credentials | ReadOnlyCredentials],
+        credentials: Callable[[], Credentials],
     ) -> None:
         self._user_id = user_id
         self._cache_name = cache_name
@@ -74,11 +74,11 @@ def ambient_credential_provider(*, user_id: str, cache_name: str) -> ElastiCache
     if not region:
         raise RuntimeError("no AWS region configured for signing ElastiCache IAM tokens (AWS_DEFAULT_REGION)")
 
-    def credentials() -> Credentials | ReadOnlyCredentials:
+    def credentials() -> Credentials:
         found = session.get_credentials()
         if found is None:
             raise RuntimeError("no AWS credentials found for signing ElastiCache IAM tokens")
-        # Refreshable credentials renew themselves when read near expiry.
-        return found.get_frozen_credentials()
+        # The signer freezes the credentials itself; refreshable ones renew when read near expiry.
+        return found
 
     return ElastiCacheIamCredentialProvider(user_id=user_id, cache_name=cache_name, region=region, credentials=credentials)
