@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-11T14:23:00Z'
-updated_date: '2026-12-11T21:12:00Z'
+updated_date: '2026-12-11T21:58:00Z'
 labels:
   - security
 milestone: m-4
@@ -49,6 +49,8 @@ Gates: ruff clean; lint-imports 20 kept; settings-key-ownership, package-shape, 
 Open: AC 7 after the deploy; TASK-31 closes with it.
 
 2026-12-11 21:11 UTC: AC 7 verified on 99cb38ef (#1993): bin/deploy-checks.zsh post ratelimit edge passed; rate_limit_store_ready on 2 of 2 tasks, no rate_limit_store_unavailable, no boot or runtime error line, and the RateLimitStoreProbe close warning is gone. Anonymous volume over the 14 days before the cutover: at most 4 requests a minute from one address on the legacy public routes.
+
+2026-12-11 (TASK-215): the ratelimit check AC #7 names passed on 99cb38ef and was then deleted from bin/deploy-checks.zsh, since TASK-31 is Done; the command in that AC is the record of what ran and no longer exists. Use deploy-checks post edge.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

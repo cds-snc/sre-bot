@@ -211,7 +211,7 @@ resource "aws_wafv2_web_acl" "sre-bot" {
               not_statement {
                 statement {
                   byte_match_statement {
-                    search_string = "/api/v1/"
+                    search_string = local.api_path_prefix
                     field_to_match {
                       uri_path {}
                     }
@@ -226,7 +226,7 @@ resource "aws_wafv2_web_acl" "sre-bot" {
             }
             statement {
               byte_match_statement {
-                search_string = "/api/v1/hook/"
+                search_string = local.api_webhook_path_prefix
                 field_to_match {
                   uri_path {}
                 }
@@ -296,7 +296,9 @@ resource "aws_wafv2_web_acl" "sre-bot" {
     }
   }
 
-  # Runs after the Common Rule Set, whose label it reads.
+  # Runs after the Common Rule Set, whose label it reads. Labels are case-sensitive, and AWS spells this one
+  # SizeRestrictions_Body although the rule is SizeRestrictions_BODY:
+  # https://docs.aws.amazon.com/waf/latest/developerguide/aws-managed-rule-groups-baseline.html
   rule {
     name     = "BodySizeOutsideApi"
     priority = 10
@@ -315,7 +317,7 @@ resource "aws_wafv2_web_acl" "sre-bot" {
           not_statement {
             statement {
               byte_match_statement {
-                search_string = "/api/v1/"
+                search_string = local.api_path_prefix
                 field_to_match {
                   uri_path {}
                 }
@@ -351,7 +353,7 @@ resource "aws_wafv2_web_acl" "sre-bot" {
           and_statement {
             statement {
               byte_match_statement {
-                search_string = "/api/v1/"
+                search_string = local.api_path_prefix
                 field_to_match {
                   uri_path {}
                 }
@@ -366,7 +368,7 @@ resource "aws_wafv2_web_acl" "sre-bot" {
               not_statement {
                 statement {
                   byte_match_statement {
-                    search_string = "/api/v1/hook/"
+                    search_string = local.api_webhook_path_prefix
                     field_to_match {
                       uri_path {}
                     }

@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-10T22:25:00Z'
-updated_date: '2026-12-11T21:52:00Z'
+updated_date: '2026-12-11T21:58:00Z'
 labels:
   - security
   - infrastructure
@@ -28,7 +28,7 @@ Row SEC.2d (doc-11). Plan v2 approved 2026-12-11 (human, as recommended: D1 (a),
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The ALB sets desync_mitigation_mode defensive and drop_invalid_header_fields false explicitly; security.md Edge limits records both with ELB.12 and ELB.4 (review; the plan shows no ALB change)
+- [x] #1 The ALB sets desync_mitigation_mode defensive and drop_invalid_header_fields false explicitly; security.md Edge limits records both with ELB.12 and ELB.4 (review; the plan shows no ALB change)
 - [ ] #2 SizeRestrictions_BODY counts in the Common Rule Set and BodySizeOutsideApi blocks its label outside /api/v1/; /hook/ is unchanged and the rest of the rule set still blocks; security.md says the app's cap is the body limit on the API paths (plan reviewed; probes C1 and C3)
 - [x] #3 deploy-checks post edge probes 9 KiB to an /api/v1 path and 600 KiB to /hook/x (both 4xx from the app) and 9 KiB to /version (the WAF's 403); the ratelimit check is deleted
 - [x] #4 rate-limit-rule runs first (priority 0) outside the authenticated API at waf_rate_limit_per_address (default 1,000 per 5 min); ApiRateLimit covers /api/v1/ outside the ingress at waf_api_rate_limit_per_address (default 6,000); APIRatesEvaluation is removed; security.md records the edge limits and the uninspected tail past 8 KB
@@ -53,4 +53,6 @@ Verification: terraform fmt and validate, the PR's Terraform Plan, zsh -n, the p
 
 <!-- SECTION:NOTES:BEGIN -->
 Implemented 2026-12-11 on main 99cb38ef. Gates: terraform fmt and validate (1.16.6, aws 6.75.0); zsh -n; the body probe helper run against uvicorn with Starlette's body limit (9 KiB to an unmounted /api/v1 path 404 application/json, 600 KiB to /hook/x 413, connection usable afterwards); ruff clean; edge tests 18 passed; five make checks; mypy 28 errors in 8 untouched files (main's baseline); full pytest: 10527 passed, 8 skipped, 9 warnings, 20 subtests passed in 358.54s (0:05:58). Open: AC #1, #2 and #5 wait for the PR's Terraform Plan, then deploy-checks pre before the merge and post edge after the apply and deploy (H71). That AWS adds a managed rule's label when the rule is overridden to Count is implied, not stated, by the AWS docs: probe C3 proves it.
+
+2026-12-11 (#1995): the Terraform Plan shows 0 to add, 1 to change (aws_wafv2_web_acl.sre-bot in place), 0 to destroy; no ALB change. Copilot: the /api/v1/ and /api/v1/hook/ prefixes moved to locals; the suggested label SizeRestrictions_BODY is wrong, AWS lists awswaf:managed:aws:core-rule-set:SizeRestrictions_Body and labels are case-sensitive, so a source comment was added instead.
 <!-- SECTION:NOTES:END -->
