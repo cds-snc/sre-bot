@@ -48,3 +48,24 @@ resource "aws_security_group" "ecs_tasks" {
     "CostCentre" = var.billing_code
   }
 }
+
+# The rate-limit store (elasticache.tf) accepts the ECS tasks only, on the primary (6379) and reader (6380)
+# ports. No egress block: terraform removes the default allow-all egress rule.
+resource "aws_security_group" "rate_limit_store" {
+  name        = "sre-bot-rate-limit-store"
+  provider    = aws.core_services
+  description = "Ingress - SRE Bot rate-limit store from the ECS tasks"
+  vpc_id      = module.vpc.vpc_id
+
+  ingress {
+    description     = "Valkey from the SRE Bot ECS tasks"
+    protocol        = "tcp"
+    from_port       = 6379
+    to_port         = 6380
+    security_groups = [aws_security_group.ecs_tasks.id]
+  }
+
+  tags = {
+    "CostCentre" = var.billing_code
+  }
+}

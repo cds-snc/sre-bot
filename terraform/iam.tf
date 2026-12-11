@@ -62,6 +62,20 @@ data "aws_iam_policy_document" "sre-bot_secrets_manager" {
       "${aws_dynamodb_table.sre_bot_webhook_inbox.arn}/index/*"
     ]
   }
+
+  # IAM authentication to the rate-limit store (elasticache.tf): the cache and its one user only.
+  statement {
+    effect = "Allow"
+
+    actions = [
+      "elasticache:Connect"
+    ]
+
+    resources = [
+      aws_elasticache_serverless_cache.rate_limit.arn,
+      aws_elasticache_user.rate_limit.arn
+    ]
+  }
 }
 
 resource "aws_iam_policy" "sre-bot_secrets_manager" {

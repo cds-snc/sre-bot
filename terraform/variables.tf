@@ -106,3 +106,41 @@ variable "dynamodb_budget_forecast_alert_percentages" {
     error_message = "Each forecast alert percentage must be above 0 and at most 1000."
   }
 }
+
+# The rate-limit store's usage caps bound its cost (decisions/deployment.md, Rate-limit store). The provider
+# accepts 1 to 5,000 GB and 1,000 to 15,000,000 ECPUs per second; the counters are a few KB.
+variable "rate_limit_store_max_data_storage_gb" {
+  description = "Maximum data storage, in GB, the rate-limit store may bill"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.rate_limit_store_max_data_storage_gb >= 1 && var.rate_limit_store_max_data_storage_gb <= 5000
+    error_message = "rate_limit_store_max_data_storage_gb must be between 1 and 5000."
+  }
+}
+
+variable "rate_limit_store_max_ecpu_per_second" {
+  description = "Maximum ElastiCache Processing Units per second the rate-limit store may use"
+  type        = number
+  default     = 1000
+
+  validation {
+    condition     = var.rate_limit_store_max_ecpu_per_second >= 1000 && var.rate_limit_store_max_ecpu_per_second <= 15000000
+    error_message = "rate_limit_store_max_ecpu_per_second must be between 1000 and 15000000."
+  }
+}
+
+# A monthly AWS Budgets cost budget on ElastiCache bounds the rate-limit store's spend, at the DynamoDB
+# budget's alert percentages. The default is about twice the expected month (the 100 MB storage minimum,
+# about 6.72 USD in ca-central-1, plus requests).
+variable "elasticache_monthly_budget_usd" {
+  description = "Monthly ElastiCache cost, in USD, that the budget alerts against"
+  type        = number
+  default     = 15
+
+  validation {
+    condition     = var.elasticache_monthly_budget_usd > 0
+    error_message = "elasticache_monthly_budget_usd must be positive."
+  }
+}
