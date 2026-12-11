@@ -16,14 +16,14 @@ from modules.webhooks.aws_sns_notification import AwsNotificationPattern
 
 logger = get_logger()
 
-type RevocationOutcome = Literal["revoked", "not_found", "error"]
+type RevocationOutcome = Literal["revoked", "already_revoked", "not_found", "error"]
 
 
 # TODO(TASK-37.5): deleted with the legacy SNS patterns; the webhooks Notify handler revokes keys instead.
 def revoke_api_key(
     api_key: str, api_type: str, github_repo: str, source: str, *, key_name: str, service_id: str
 ) -> RevocationOutcome:
-    """Ask GC Notify to revoke a leaked API key: "revoked" (201), "not_found" (200) or "error".
+    """Ask GC Notify to revoke a leaked API key: "revoked" (201), "already_revoked" or "not_found" (200, by result) or "error".
 
     The SNS route is a sync handler, so this runs the async request with one ``asyncio.run``.
     The logs name the key by ``key_name`` and ``service_id``, never by its value. Classified
@@ -59,6 +59,9 @@ async def _revoke_api_key(
         log.info("revoke_api_key_success")
         return "revoked"
     if response.status_code == 200:
+        if _result_of(response) == "already_revoked":
+            log.info("revoke_api_key_already_revoked")
+            return "already_revoked"
         log.warning("revoke_api_key_not_found")
         return "not_found"
     log.error(
@@ -68,6 +71,14 @@ async def _revoke_api_key(
         response_code=response.status_code,
     )
     return "error"
+
+
+def _result_of(response: httpx.Response) -> object:
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    return body.get("result") if isinstance(body, dict) else None
 
 
 def send_message_to_notify_channel(client: WebClient, blocks: list[dict]):
@@ -135,8 +146,11 @@ def handle_api_key_detected(payload: AwsSnsPayload, client: WebClient) -> list[d
     if revocation_result == "revoked":
         revoke_api_key_message = f"API key {api_key_name} has been successfully revoked."
         header_text = "🙀 Notify API Key has been exposed and revoked! 😌"
+    elif revocation_result == "already_revoked":
+        revoke_api_key_message = f"API key {api_key_name} had already been revoked."
+        header_text = "🙀 Notify API Key has been exposed but was already revoked! 😌"
     elif revocation_result == "not_found":
-        revoke_api_key_message = f"API key {api_key_name} was not found and may have already been revoked."
+        revoke_api_key_message = f"API key {api_key_name} was not found. Check it in GC Notify."
         header_text = "🙀 Notify API Key has been exposed but was not found! 🤔"
     else:
         revoke_api_key_message = f"API key {api_key_name} could not be revoked due to an error."

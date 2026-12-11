@@ -65,12 +65,53 @@ def test_api_key_detected_handler_not_found(revoke_api_key_mock):
 
 
 @patch("modules.webhooks.patterns.aws_sns_notification.api_key_detected.revoke_api_key")
+def test_api_key_detected_handler_already_revoked(revoke_api_key_mock):
+    client = MagicMock()
+    revoke_api_key_mock.return_value = "already_revoked"
+    payload = mock_api_key_detected()
+    blocks = api_key_detected.handle_api_key_detected(payload, client)
+    assert any("had already been revoked" in b["text"]["text"] for b in blocks if "text" in b)
+
+
+@patch("modules.webhooks.patterns.aws_sns_notification.api_key_detected.revoke_api_key")
 def test_api_key_detected_handler_failure(revoke_api_key_mock):
     client = MagicMock()
     revoke_api_key_mock.return_value = "error"
     payload = mock_api_key_detected()
     blocks = api_key_detected.handle_api_key_detected(payload, client)
     assert any("could not be revoked" in b["text"]["text"] for b in blocks if "text" in b)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "header", "message"),
+    [
+        ("revoked", "exposed and revoked!", "API key Unknown Key has been successfully revoked."),
+        ("already_revoked", "exposed but was already revoked!", "API key Unknown Key had already been revoked."),
+        ("not_found", "exposed but was not found!", "API key Unknown Key was not found. Check it in GC Notify."),
+        ("error", "exposed but could not be revoked!", "API key Unknown Key could not be revoked due to an error."),
+    ],
+)
+@patch("modules.webhooks.patterns.aws_sns_notification.api_key_detected.revoke_api_key")
+def test_api_key_detected_handler_header_and_message_follow_the_outcome(revoke_api_key_mock, outcome, header, message):
+    """Each revocation outcome gets its own header and result line, and no other outcome's wording."""
+    revoke_api_key_mock.return_value = outcome
+
+    blocks = api_key_detected.handle_api_key_detected(mock_api_key_detected(), MagicMock())
+
+    assert header in blocks[1]["text"]["text"]
+    assert blocks[3]["text"]["text"] == f"*{message}*"
+
+
+@patch("modules.webhooks.patterns.aws_sns_notification.api_key_detected.send_message_to_notify_channel")
+@patch("modules.webhooks.patterns.aws_sns_notification.api_key_detected.revoke_api_key")
+def test_api_key_detected_handler_posts_the_already_revoked_report(revoke_api_key_mock, send_mock):
+    """An already revoked key is still reported to the channel with the returned blocks."""
+    revoke_api_key_mock.return_value = "already_revoked"
+
+    blocks = api_key_detected.handle_api_key_detected(mock_api_key_detected(), MagicMock())
+
+    send_mock.assert_called_once()
+    assert send_mock.call_args.args[1] == blocks
 
 
 @patch("modules.webhooks.patterns.aws_sns_notification.api_key_detected.revoke_api_key")

@@ -25,9 +25,10 @@ _UUID_CHARS = 36
 
 
 class Revocation(StrEnum):
-    """GC Notify's confirmed answers. Not found covers any failed lookup there, so it never means already revoked."""
+    """GC Notify's confirmed answers. Not found covers any failed lookup there; already revoked is Notify's own word."""
 
     REVOKED = "revoked"
+    ALREADY_REVOKED = "already_revoked"
     NOT_FOUND = "not_found"
 
 
@@ -35,6 +36,7 @@ class Outcome(StrEnum):
     """What an announcement says happened."""
 
     REVOKED = "revoked"
+    ALREADY_REVOKED = "already_revoked"
     NOT_FOUND = "not_found"
     RETRYING = "retrying"
     REFUSED = "refused"

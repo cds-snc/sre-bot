@@ -199,6 +199,7 @@ async def test_unknown_facts_are_worded_and_long_values_are_cut() -> None:
 
 OUTCOMES: dict[str, tuple[str, Revoker]] = {
     "revoked": (message(), Revoker()),
+    "already revoked": (message(), Revoker([OperationResult.success(data=Revocation.ALREADY_REVOKED)])),
     "not found": (message(), Revoker([OperationResult.success(data=Revocation.NOT_FOUND)])),
     "retrying": (message(), Revoker([TRANSIENT])),
     "refused": (message(), Revoker([REFUSED])),
