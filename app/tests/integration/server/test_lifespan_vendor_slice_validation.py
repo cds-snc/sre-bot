@@ -29,6 +29,7 @@ from features.talent.settings import get_talent_settings
 from infrastructure.configuration.features.aws_ops import get_aws_feature_settings
 from infrastructure.configuration.features.sre_ops import get_sre_ops_settings
 from integrations.aws.settings import AWSSettings, get_aws_settings
+from integrations.github.settings import GitHubSettings, get_github_settings
 from integrations.google_workspace.settings import GoogleWorkspaceSettings, get_google_workspace_settings
 from integrations.maxmind.settings import MaxMindSettings, get_maxmind_settings
 from integrations.notify.settings import NotifySettings, get_notify_settings
@@ -49,13 +50,20 @@ _VENDOR_SECRETS = (
     "NOTIFY__SRE_USER_NAME",
     "NOTIFY__SRE_CLIENT_SECRET",
     "OPSGENIE__INTEGRATIONS_KEY",
+    "GITHUB__PRIVATE_KEY",
     "TRELLO__TENANT__APP_KEY",
     "TRELLO__TENANT__TOKEN",
     "TRELLO__ATIP_BOARD",
     "SENTINEL__CUSTOMER_ID",
     "SENTINEL__SHARED_KEY",
 )
-_VENDOR_GETTERS = (get_notify_settings, get_trello_settings, get_opsgenie_settings, get_maxmind_settings)
+_VENDOR_GETTERS = (
+    get_notify_settings,
+    get_trello_settings,
+    get_opsgenie_settings,
+    get_github_settings,
+    get_maxmind_settings,
+)
 _FEATURE_GETTERS = (
     get_sre_ops_settings,
     get_aws_feature_settings,
@@ -75,7 +83,7 @@ def _vendor_slices_without_dotenv(monkeypatch: pytest.MonkeyPatch) -> Iterator[N
     monkeypatch.setitem(AWSSettings.model_config, "env_file", None)
     monkeypatch.setitem(OpenAISettings.model_config, "env_file", None)
     monkeypatch.setenv("OPENAI__API_KEY", "")
-    for slice_class in (NotifySettings, TrelloSettings, OpsGenieSettings, MaxMindSettings, SentinelSettings):
+    for slice_class in (NotifySettings, TrelloSettings, OpsGenieSettings, GitHubSettings, MaxMindSettings, SentinelSettings):
         monkeypatch.setitem(slice_class.model_config, "env_file", None)
     for name in _VENDOR_SECRETS:
         monkeypatch.setenv(name, "")
@@ -422,6 +430,14 @@ async def test_opsgenie_key_without_the_tenant_fails_boot_naming_the_key(monkeyp
     rendered = await _boot_fails_naming("OPSGENIE__INTEGRATIONS_KEY")
 
     assert "genie-boot-0001" not in rendered
+
+
+async def test_github_key_without_the_tenant_fails_boot_naming_the_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITHUB__PRIVATE_KEY", "-----BEGIN PRIVATE KEY-----github-boot-0001")
+
+    rendered = await _boot_fails_naming("GITHUB__PRIVATE_KEY")
+
+    assert "github-boot-0001" not in rendered
 
 
 async def test_maxmind_unknown_key_in_the_table_fails_boot_naming_the_key(

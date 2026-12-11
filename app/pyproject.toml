@@ -194,13 +194,14 @@ env = [
     "TALENT__PHONE_SCREEN_TEMPLATE_ID=",
     "TALENT__RECRUITMENT_FEEDBACK_TEMPLATE_ID=",
     "TALENT__PANELIST_GUIDEBOOK_TEMPLATE_ID=",
-    # Likewise Notify, Trello and Opsgenie: their credentials are environment only (blank = unset).
+    # Likewise Notify, Trello, Opsgenie and GitHub: their credentials are environment only (blank = unset).
     "NOTIFY__SRE_USER_NAME=",
     "NOTIFY__SRE_CLIENT_SECRET=",
     "TRELLO__TENANT__APP_KEY=",
     "TRELLO__TENANT__TOKEN=",
     "TRELLO__ATIP_BOARD=",
     "OPSGENIE__INTEGRATIONS_KEY=",
+    "GITHUB__PRIVATE_KEY=",
     # Likewise Sentinel: the workspace id (non-public) and its shared key are environment only.
     "SENTINEL__CUSTOMER_ID=",
     "SENTINEL__SHARED_KEY=",
