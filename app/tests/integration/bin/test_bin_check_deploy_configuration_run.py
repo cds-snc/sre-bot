@@ -46,7 +46,7 @@ def _run(directory: Path, ssm_tf: Path) -> subprocess.CompletedProcess[str]:
         "bin.check_deploy_configuration",
         "--environment",
         "ci",
-        "--secret-source",
+        "--supplied-by",
         "ssm",
         "--config-dir",
         str(directory),

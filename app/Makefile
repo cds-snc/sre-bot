@@ -127,8 +127,8 @@ check-test-seams:
 	uv run python -m bin.check_test_seams
 
 check-deploy-configuration: # The deployment's and the development environment's files pass the configuration phase and satisfy every enabled plugin
-	uv run python -m bin.check_deploy_configuration --environment production --secret-source ssm
-	uv run python -m bin.check_deploy_configuration --environment local --secret-source codespaces
+	uv run python -m bin.check_deploy_configuration --environment production --supplied-by ssm
+	uv run python -m bin.check_deploy_configuration --environment local --supplied-by codespaces
 
 check-task-references:
 	uv run python -m bin.check_task_references

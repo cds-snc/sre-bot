@@ -20,8 +20,8 @@ The check sees no value held in SSM or in Codespaces; boot fail-fast and the dep
 breaker cover a wrong value. It asserts no value of the files: any organisation runs it on its own.
 
 Usage:
-    python -m bin.check_deploy_configuration --environment production --secret-source ssm
-    python -m bin.check_deploy_configuration --environment local --secret-source codespaces
+    python -m bin.check_deploy_configuration --environment production --supplied-by ssm
+    python -m bin.check_deploy_configuration --environment local --supplied-by codespaces
     [--config-dir DIR] [--ssm-tf FILE]
 """
 
@@ -53,7 +53,7 @@ from server.plugins.manager import get_plugin_manager, load_plugins
 from server.plugins.requirements import declared_requirements, unmet_requirements
 from server.plugins.settings import get_plugins_settings
 
-SECRET_SOURCES = ("ssm", "codespaces")
+SUPPLIERS = ("ssm", "codespaces")
 # A slice reads only <TABLE>__ names (decisions/configuration.md), so these are every slice's variables.
 SLICE_VARIABLE = re.compile(r"^[A-Z][A-Z0-9_]*__[A-Z0-9_]+")
 PLACEHOLDER = "placeholder-value"
@@ -157,7 +157,7 @@ def isolate_environment(environment: str, supplied: Iterable[str]) -> None:
     os.environ["ENVIRONMENT"] = environment
 
 
-def unsupplied_secrets(declared: Mapping[str, tuple[Requirement, ...]], known: set[str], supplied: set[str]) -> list[str]:
+def unsupplied_names(declared: Mapping[str, tuple[Requirement, ...]], known: set[str], supplied: set[str]) -> list[str]:
     """Each required environment-only secret its source does not supply."""
     problems: list[str] = []
     for plugin, requirements in declared.items():
@@ -182,7 +182,7 @@ def configuration_problems(config_dir: Path, known: set[str], supplied: set[str]
     load_plugins(pm, get_plugins_settings().disabled(), logger)
     declared = declared_requirements(pm, logger)
 
-    problems = unsupplied_secrets(declared, known, supplied)
+    problems = unsupplied_names(declared, known, supplied)
     try:
         failures = unmet_requirements(declared, read_configured_systems())
     except (ConfigurationError, ValueError) as error:
@@ -193,20 +193,20 @@ def configuration_problems(config_dir: Path, known: set[str], supplied: set[str]
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument("--environment", required=True)
-    parser.add_argument("--secret-source", required=True, choices=SECRET_SOURCES)
+    parser.add_argument("--supplied-by", required=True, choices=SUPPLIERS)
     parser.add_argument("--config-dir", type=Path, default=CONFIG_DIR)
     parser.add_argument("--ssm-tf", type=Path, default=SSM_TF)
     args = parser.parse_args(argv)
 
     config_dir = args.config_dir.resolve()
     entries, _ = collect()
-    supplied = supplied_names(args.secret_source, entries, _merged_files(config_dir, args.environment), args.ssm_tf)
+    supplied = supplied_names(args.supplied_by, entries, _merged_files(config_dir, args.environment), args.ssm_tf)
     isolate_environment(args.environment, supplied)
     with tempfile.TemporaryDirectory() as workdir:
         os.chdir(workdir)
         problems = configuration_problems(config_dir, {entry.name for entry in entries}, supplied)
 
-    label = f"{args.environment} ({args.secret_source})"
+    label = f"{args.environment} ({args.supplied_by})"
     if problems:
         print(f"deploy configuration check failed for {label}:", file=sys.stderr)
         for problem in problems:
