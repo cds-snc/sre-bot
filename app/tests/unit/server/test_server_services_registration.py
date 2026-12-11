@@ -24,7 +24,7 @@ from contracts.workplace import ConfiguredSystems, TenantVerifier
 from infrastructure.coordination import DynamoDBConditionalWriteStore
 from infrastructure.records.service import DynamoDBRecordStore
 from infrastructure.security.jwks import get_jwks_manager
-from server.security.authenticator import JwtAuthenticator
+from server.security.rate_limited_authenticator import RateLimitedAuthenticator
 from server.services import CORE_SERVICES, register_core_services
 
 pytestmark = pytest.mark.unit
@@ -66,7 +66,7 @@ def test_the_language_policy_resolves_from_the_validated_slice() -> None:
     assert policy.reply_languages(None) == ("en-US", "fr-FR")
 
 
-def test_the_authenticator_resolves_to_the_jwt_authenticator_without_a_connection(
+def test_the_authenticator_resolves_to_the_rate_limited_one_without_a_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Building the authenticator opens no connection: key sets are fetched on the first token only."""
@@ -79,7 +79,7 @@ def test_the_authenticator_resolves_to_the_jwt_authenticator_without_a_connectio
     get_jwks_manager.cache_clear()
     try:
         with svcs.Container(_registry()) as container:
-            assert isinstance(container.get(Authenticator), JwtAuthenticator)
+            assert isinstance(container.get(Authenticator), RateLimitedAuthenticator)
     finally:
         get_jwks_manager.cache_clear()
 

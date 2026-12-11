@@ -315,7 +315,7 @@ def test_webhook_route_sentinel_line_carries_the_instance_ref_channel_and_source
 
 
 def test_webhook_route_answers_429_on_the_301st_request_in_a_window(webhook_surface: WebhookSurface) -> None:
-    """The route admits 300 requests a minute from one address; the 301st answers 429 with the rate-limit body."""
+    """The route admits 300 requests a minute from one address; the 301st answers 429 problem details."""
     webhook_surface.records.seed(hook_type="info")
 
     statuses = [webhook_surface.post(TEXT_PAYLOAD).status_code for _ in range(300)]
@@ -323,7 +323,9 @@ def test_webhook_route_answers_429_on_the_301st_request_in_a_window(webhook_surf
 
     assert set(statuses) == {200}
     assert limited.status_code == 429
-    assert limited.json() == {"message": "Rate limit exceeded"}
+    assert limited.headers["content-type"] == "application/problem+json"
+    assert int(limited.headers["retry-after"]) >= 1
+    assert limited.json()["type"] == "urn:problem:caller-rate-limited"
 
 
 def test_webhook_route_rate_limit_bucket_is_separate_for_each_webhook_id(webhook_surface: WebhookSurface) -> None:

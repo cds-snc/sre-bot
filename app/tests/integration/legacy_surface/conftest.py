@@ -81,7 +81,6 @@ from features.incident.scribe import service as incident_scribe_service
 from features.notify_key_leak.settings import get_notify_api_key_leak_settings
 from infrastructure.configuration.features.sre_ops import get_sre_ops_settings
 from infrastructure.records.in_memory import InMemoryRecordStore
-from infrastructure.security import get_limiter
 from infrastructure.spreadsheets import get_spreadsheet_provider
 from integrations.aws.settings import get_aws_settings
 from integrations.google_workspace import client as google_workspace_client
@@ -1382,13 +1381,11 @@ def set_webhook_bot_state(app: FastAPI) -> None:
 
 @pytest.fixture(autouse=True)
 def reset_webhook_process_state() -> Iterator[None]:
-    """Clear the process-wide state the webhook route leaves behind: the rate-limit counters and cached settings."""
+    """Clear the process-wide state the webhook route leaves behind: cached settings."""
     getters = (get_sre_ops_settings, get_notify_api_key_leak_settings, get_notify_settings, get_aws_settings)
     for getter in getters:
         getter.cache_clear()
-    get_limiter().reset()
     yield
-    get_limiter().reset()
     for getter in getters:
         getter.cache_clear()
 

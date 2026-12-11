@@ -18,7 +18,6 @@ from infrastructure.security.jwt import (
     get_issuer_from_token,
     validate_jwt_token,
 )
-from infrastructure.security.rate_limiter import get_limiter, setup_rate_limiter
 
 __all__ = [
     "JWKSManager",
@@ -27,6 +26,4 @@ __all__ = [
     "extract_user_info_from_token",
     "validate_jwt_token",
     "get_current_user",
-    "get_limiter",
-    "setup_rate_limiter",
 ]

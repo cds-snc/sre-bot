@@ -1,15 +1,18 @@
 import structlog
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sns_message_validator import SNSMessageValidator  # type: ignore
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
 from api.router import api_router
-from infrastructure.security import setup_rate_limiter
+from contracts.http import problem_responses
 from server.configuration import load_host_configuration
 from server.lifespan import build_lifespan
 from server.problems import install_problem_handler
 from server.request_id import RequestIdMiddleware
+from server.security.rate_limit import RequestRateLimit
+from server.security.settings import get_rate_limit_settings
+from server.services import build_replica_rate_limiter
 
 sns_message_validator = SNSMessageValidator()
 
@@ -38,8 +41,13 @@ def _build_app() -> FastAPI:
     configuration = load_host_configuration()
     security_settings = configuration.security
 
-    app = FastAPI(lifespan=build_lifespan(configuration))
-    setup_rate_limiter(app)
+    # Application-level, so it also covers the routes plugins mount at startup.
+    rate_limit = RequestRateLimit(get_rate_limit_settings(), build_replica_rate_limiter())
+    app = FastAPI(
+        lifespan=build_lifespan(configuration),
+        dependencies=[Depends(rate_limit)],
+        responses=problem_responses(429),
+    )
     install_problem_handler(app, max_validation_errors=configuration.server.max_validation_errors)
     app.add_middleware(
         CORSMiddleware,

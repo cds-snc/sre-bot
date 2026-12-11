@@ -10,7 +10,6 @@ from fastapi import APIRouter, BackgroundTasks, Body, FastAPI, HTTPException, Re
 from slack_sdk import WebClient
 
 from capabilities.webhooks.api import DeliveryShape, SnsSubscriptionChange, observe_delivery, record_sns_subscription
-from infrastructure.security import get_limiter
 from integrations.sentinel import log_to_sentinel
 from models.webhooks import WebhookPayload
 from modules.slack import webhooks
@@ -19,7 +18,6 @@ from modules.webhooks.slack import hydrate_ip_addresses, map_emails_to_slack_use
 
 logger = structlog.get_logger()
 router = APIRouter(tags=["Webhooks"])
-limiter = get_limiter()
 
 SIGNATURE_HEADER_CANDIDATES = (
     "x-hub-signature",
@@ -108,9 +106,6 @@ async def _record_sns_subscription(app: FastAPI, change: SnsSubscriptionChange, 
 
 
 @router.post("/hook/{webhook_id}")
-@limiter.limit(
-    "300/minute"
-)  # since some slack channels use this for alerting, we want to be generous with the rate limiting on this one
 def handle_webhook(
     webhook_id: str,
     request: Request,

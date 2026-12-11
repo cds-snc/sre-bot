@@ -1,4 +1,4 @@
-"""Authorization settings slice, read from the [authorization] table (decisions/authorization.md).
+"""The host's security policy slices: [authorization] (decisions/authorization.md) and [rate_limit] (decisions/security.md).
 
 Roles are keyed by name. Each role grants its permissions to the members of its
 identity-provider groups and to its machine principals. Groups are named by
@@ -6,6 +6,8 @@ identity-provider groups and to its machine principals. Groups are named by
 provider tenant's primary domain and the group id the provider's unique id. No
 role is configured by default, so nothing above the authenticated level is
 granted. The lifetimes say how long a membership answer is trusted.
+
+A rate limit is written amount/window, such as 60/minute, and checked at boot.
 """
 
 import re
@@ -15,10 +17,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from pydantic_settings import SettingsConfigDict
 
 from contracts.configuration import ConfigurationSlice
+from contracts.security import RatePolicy
 from contracts.security.membership import GroupReference, IdentityProviderKind
 from contracts.security.permissions import is_permission_id
 
 ROLE_NAME_PATTERN = re.compile(r"[a-z][a-z0-9_]*")
+_LIMIT_PATTERN = re.compile(r"([1-9][0-9]{0,8})/(second|minute|hour|day)")
+_WINDOW_SECONDS = {"second": 1, "minute": 60, "hour": 3600, "day": 86400}
 
 
 class GroupEntry(BaseModel):
@@ -114,3 +119,38 @@ class AuthorizationSettings(ConfigurationSlice):
 def get_authorization_settings() -> AuthorizationSettings:
     """Return the process-wide `AuthorizationSettings` singleton."""
     return AuthorizationSettings()
+
+
+def rate_policy(limit: str, *, scope: str) -> RatePolicy:
+    """Read an amount/window limit as the policy counted under scope."""
+    match = _LIMIT_PATTERN.fullmatch(limit)
+    if match is None:
+        raise ValueError(f"{limit!r} is not amount/window, with a window of {', '.join(_WINDOW_SECONDS)}")
+    return RatePolicy(amount=int(match[1]), per_seconds=_WINDOW_SECONDS[match[2]], scope=scope)
+
+
+class RateLimitSettings(ConfigurationSlice):
+    """How many requests one caller may make, each limit written amount/window."""
+
+    model_config = SettingsConfigDict(toml_table_header=("rate_limit",), env_prefix="RATE_LIMIT__")
+
+    anonymous: str = Field(
+        default="60/minute", description="Per address: requests to public routes, and requests with no token or a refused one."
+    )
+    principal: str = Field(default="600/minute", description="Per authenticated principal, across addresses.")
+    health: str = Field(default="50/minute", description="Per address and health endpoint, counted by each replica.")
+    legacy_webhook: str = Field(
+        default="300/minute", description="Per webhook id and address on the legacy webhook route, counted by each replica."
+    )
+
+    @field_validator("anonymous", "principal", "health", "legacy_webhook")
+    @classmethod
+    def _readable(cls, limit: str) -> str:
+        rate_policy(limit, scope="validation")
+        return limit
+
+
+@lru_cache(maxsize=1)
+def get_rate_limit_settings() -> RateLimitSettings:
+    """Return the process-wide `RateLimitSettings` singleton."""
+    return RateLimitSettings()

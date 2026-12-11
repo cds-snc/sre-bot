@@ -4,7 +4,8 @@
 ``OperationStatus``. Only the caller codes reach 401 and 403: a missing credential,
 a refused token, a denied permission. Any other UNAUTHORIZED result is the bot's own
 credential or configuration refused upstream, which the caller cannot fix, so it is a
-generic 502. A 5xx never carries the error code, the operator message or the route's
+generic 502. Likewise CALLER_RATE_LIMITED is the caller over the bot's own limit, a 429,
+while RATE_LIMITED is an upstream throttling the bot, a 503. A 5xx never carries the error code, the operator message or the route's
 detail. ``title`` and ``detail`` are English protocol text; a client words the answer
 for its users from ``type``.
 """
@@ -38,6 +39,7 @@ PERMANENT_ERROR_STATUS: Final[Mapping[str, HTTPStatus]] = MappingProxyType(
         ErrorCode.PRECONDITION_REQUIRED: HTTPStatus.PRECONDITION_REQUIRED,
         ErrorCode.INVALID_STATE: HTTPStatus.CONFLICT,
         ErrorCode.WRITE_CONFLICT: HTTPStatus.CONFLICT,
+        ErrorCode.CALLER_RATE_LIMITED: HTTPStatus.TOO_MANY_REQUESTS,
     }
 )
 
@@ -99,7 +101,8 @@ def problem_for(result: OperationResult[Any], *, request_id: str | None, detail:
             return _client_problem(HTTPStatus.NOT_FOUND, code, request_id, detail)
         case OperationStatus.PERMANENT_ERROR:
             status = PERMANENT_ERROR_STATUS.get(code, HTTPStatus.BAD_REQUEST) if code else HTTPStatus.BAD_REQUEST
-            return _client_problem(status, code, request_id, detail)
+            headers = _retry_after(result, at_least=1) if status is HTTPStatus.TOO_MANY_REQUESTS else ()
+            return _client_problem(status, code, request_id, detail, headers)
         case OperationStatus.UNAUTHORIZED:
             challenge = CALLER_CHALLENGES.get(code) if code else None
             if challenge is not None:
@@ -108,8 +111,7 @@ def problem_for(result: OperationResult[Any], *, request_id: str | None, detail:
                 return _client_problem(HTTPStatus.FORBIDDEN, code, request_id, detail)
             return _server_problem(HTTPStatus.BAD_GATEWAY, request_id)
         case OperationStatus.TRANSIENT_ERROR:
-            retry = () if result.retry_after is None else (("Retry-After", str(max(0, math.ceil(result.retry_after)))),)
-            return _server_problem(HTTPStatus.SERVICE_UNAVAILABLE, request_id, retry)
+            return _server_problem(HTTPStatus.SERVICE_UNAVAILABLE, request_id, _retry_after(result, at_least=0))
         case _:
             assert_never(result.status)
 
@@ -123,6 +125,12 @@ def problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
         }
         for status in statuses
     }
+
+
+def _retry_after(result: OperationResult[Any], *, at_least: int) -> tuple[tuple[str, str], ...]:
+    if result.retry_after is None:
+        return ()
+    return (("Retry-After", str(max(at_least, math.ceil(result.retry_after)))),)
 
 
 def _slug(text: str) -> str:
