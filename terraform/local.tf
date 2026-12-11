@@ -3,6 +3,10 @@ locals {
   # checks it against every route the app mounts (decisions/security.md).
   authorized_endpoints = jsondecode(file("${path.module}/authorized_endpoints.json"))
 
+  # Path prefixes the WAF's body and rate rules match on: the versioned API, and the webhook ingress under it.
+  api_path_prefix         = "/api/v1/"
+  api_webhook_path_prefix = "/api/v1/hook/"
+
   api_cloudwatch_log_group = "/ecs/sre-bot-app"
   error_logged             = "SREBotErrorLogged"
   error_namespace          = "SREBot"
