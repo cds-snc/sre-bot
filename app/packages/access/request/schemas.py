@@ -7,7 +7,15 @@ service layer works exclusively with domain.py dataclasses.
 Route handlers translate between these schemas and internal domain models.
 """
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+# Bounds on caller text (OWASP API4:2023): an email address is at most 254 characters (RFC 5321),
+# a group slug is an email local part, at most 64; free text is held to what one Slack text block shows whole.
+EMAIL_MAX = 254
+KEY_MAX = 64
+CODE_MAX = 32
+REFERENCE_MAX = 128
+TEXT_MAX = 3000
 
 # ---------------------------------------------------------------------------
 # Request bodies
@@ -17,56 +25,72 @@ from pydantic import BaseModel, Field
 class SubmitAccessRequestBody(BaseModel):
     """Body for POST /api/v1/access/requests."""
 
-    platform: str = Field(..., description="Target platform key (e.g. 'aws').")
+    model_config = ConfigDict(strict=True)
+
+    platform: str = Field(..., max_length=KEY_MAX, description="Target platform key (e.g. 'aws').")
     group_slug: str = Field(
         ...,
+        max_length=KEY_MAX,
         description=(
             "IDP group slug identifying the entitlement "
             "(e.g. 'sg-aws-scratch'). The entitlement token is derived "
             "server-side from this slug."
         ),
     )
-    entitlement_type: str = Field(default="group", description="Entitlement classification. Defaults to 'group'.")
+    entitlement_type: str = Field(
+        default="group", max_length=CODE_MAX, description="Entitlement classification. Defaults to 'group'."
+    )
     actor_type: str = Field(
         default="self",
+        max_length=CODE_MAX,
         description="'self' for self-service; 'delegated' for manager-submitted.",
     )
     request_type: str = Field(
         default="grant",
+        max_length=CODE_MAX,
         description="'grant' to add access; 'revoke' to remove access.",
     )
     user_email: str | None = Field(
         default=None,
+        max_length=EMAIL_MAX,
         description=(
             "Target user email. Required for delegated requests; defaults to the authenticated actor for self-service requests."
         ),
     )
-    justification: str = Field(..., min_length=1, description="Reason for the request.")
-    ticket_id: str | None = Field(default=None, description="Optional external ticket reference.")
+    justification: str = Field(..., min_length=1, max_length=TEXT_MAX, description="Reason for the request.")
+    ticket_id: str | None = Field(default=None, max_length=REFERENCE_MAX, description="Optional external ticket reference.")
 
 
 class ApproveRequestBody(BaseModel):
     """Body for POST /api/v1/access/requests/{request_id}/approve."""
 
-    comment: str = Field(default="", description="Optional approver comment.")
+    model_config = ConfigDict(strict=True)
+
+    comment: str = Field(default="", max_length=TEXT_MAX, description="Optional approver comment.")
 
 
 class RejectRequestBody(BaseModel):
     """Body for POST /api/v1/access/requests/{request_id}/reject."""
 
-    comment: str = Field(..., min_length=1, description="Required reason for rejection.")
+    model_config = ConfigDict(strict=True)
+
+    comment: str = Field(..., min_length=1, max_length=TEXT_MAX, description="Required reason for rejection.")
 
 
 class CancelRequestBody(BaseModel):
     """Body for POST /api/v1/access/requests/{request_id}/cancel."""
 
-    comment: str = Field(default="", description="Optional cancellation comment.")
+    model_config = ConfigDict(strict=True)
+
+    comment: str = Field(default="", max_length=TEXT_MAX, description="Optional cancellation comment.")
 
 
 class RetryRequestBody(BaseModel):
     """Body for POST /api/v1/access/requests/{request_id}/retry."""
 
-    comment: str = Field(default="", description="Optional operator comment.")
+    model_config = ConfigDict(strict=True)
+
+    comment: str = Field(default="", max_length=TEXT_MAX, description="Optional operator comment.")
 
 
 # ---------------------------------------------------------------------------

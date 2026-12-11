@@ -55,7 +55,7 @@ Every workflow declares its token permissions, actions are pinned by full commit
 - grep: no `|| true` in Makefile/workflows; no `black` in dependencies; single Python version string across `.python-version`/CI/Dockerfile.
 - Dockerfile: multi-stage, `--locked --no-dev`, non-editable install.
 - CI: zizmor on `.github/**`, blocking. Review: a new cloud role or trust subject matches the CI credentials table; the PR container build has no AWS step; production workflows set permissions per job and their checkouts persist no credentials.
-- Review: the uv version in the Dockerfile's `COPY --from` equals `ci_code.yml`'s setup-uv `version`; the runtime stage uninstalls pip.
+- Review: the uv version in the Dockerfile's `COPY --from` equals the setup-uv `version` of `ci_code.yml` and `fuzz_weekly.yml`; the runtime stage uninstalls pip.
 - CI: `ci_container.yml` scans the built image with Trivy (critical, fixable), blocking. Review: a Trivy version bump records the new SHA-256 from the release's checksums file after `cosign verify-blob` on that file; no version from 0.69.4 to 0.69.6.
 - Review: the base image digest is the same in both Dockerfile stages; no Renovate rule puts the base image's patch or digest updates behind dashboard approval.
 - Review: `exclude-newer` and the PyPI `minimumReleaseAge` are equal; every `exclude-newer-package` entry is dated, carries an advisory and is not past its removal date.

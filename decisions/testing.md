@@ -29,7 +29,9 @@ The suite lives at `app/tests/` (~320 files) with `unit/`, `integration/`, `smok
 
 **Determinism:** no real time (freezegun is the blessed tool), no network, no ordering dependence. A flaky test is a bug with a ticket, not a retry.
 
-**Gates:** `--strict-markers` with `unit/integration/smoke/slow/legacy` registered; coverage with `fail_under` at the current measured value, ratcheting up — never down; CI budget ten minutes; no soft-fail.
+**Generated tests:** property-based (Hypothesis) and API fuzz (Schemathesis) tests carry the `generated` marker. In the PR suite they run derandomized under the `fuzz-ci` profile that `tests/conftest.py` loads, so every run draws the same cases and stays inside the CI budget. The weekly `fuzz_weekly.yml` job runs the same tests on `main` randomized under `fuzz-weekly`, with a deeper budget and no cloud credential; its failure opens an issue. The change that fixes a found case pins it as an explicit `@example`. Neither profile keeps an example database. Rationale: Hypothesis's own CI guidance is quick deterministic runs on every commit and a longer run on a schedule ([Hypothesis settings](https://hypothesis.readthedocs.io/en/latest/reference/api.html)); ClusterFuzzLite splits a short PR mode from a scheduled batch mode the same way ([ClusterFuzzLite](https://google.github.io/clusterfuzzlite/running-clusterfuzzlite/)).
+
+**Gates:** `--strict-markers` with `unit/integration/smoke/slow/legacy/generated` registered; the generated tests run in the normal pytest job under the derandomized profile; coverage with `fail_under` at the current measured value, ratcheting up — never down; CI budget ten minutes; no soft-fail.
 
 ## Consequences
 
@@ -41,6 +43,7 @@ The suite lives at `app/tests/` (~320 files) with `unit/`, `integration/`, `smok
 - `pyproject`: `--strict-markers` in addopts; all markers registered; `fail_under` set.
 - No root-level `tests/` tree outside `app/tests/`.
 - The autouse provider-clearing fixture exists in the root `conftest.py`.
+- Generated tests: the root `conftest.py` registers `fuzz-ci` (derandomized, loaded by default) and `fuzz-weekly`; `fuzz_weekly.yml` runs `make test-generated-weekly` on `main` and opens or updates an issue when it fails.
 - `make check-test-seams` (TASK-187, blocking in CI): no net-new strict-zone patch of a `features/`, `capabilities/` or `modules/` internal (provider and settings getters excepted until the service registry replaces them; an unresolvable target fails closed); no such patch inline in a pin test or outside an owned conftest fixture; every seam entry carries its fixture's owner. Both baselines only shrink, except a pin task adding the seam its plan names ([migration.md](migration.md) rule 3). A move PR re-keys its own entries: same count, renamed paths, stated in the PR body (`python -m bin.check_test_seams --print-entries` shows the current keys).
 
 ## Migration
@@ -53,3 +56,4 @@ Ticket: toolchain convergence (gates land with [toolchain.md](toolchain.md)'s CI
 - 2026-11-06: seams during the legacy migration: strict zone for tests of `features/` and `capabilities/`, legacy pins patch internal seams only through named conftest fixtures on a shrinking baseline; guard in TASK-187 (TASK-36.1.2 OQ6, human).
 - 2026-11-06: the test-seam guard's Checks line: blocking, fail-closed, owner-checked seams; a pin task adds its named seam (migration.md rule 3 exception); a move PR re-keys its own entries, same count, stated in the PR (TASK-187 OQ1, OQ2, human).
 - 2026-11-20: ASGI pins build `create_app()` without the lifespan, mount plugin routes through `register_routes` and set `app.state` in named harness steps (TASK-36.2 OQ3, human).
+- 2026-12-11: generated tests: derandomized in the PR suite, randomized weekly on `main` with an issue on failure, found cases pinned as `@example`; the `generated` marker (TASK-214, SEC.2 OQ3, human).
