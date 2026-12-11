@@ -1,7 +1,7 @@
 """Behavior tests for the Slack transport settings slice on the [slack_transport] table.
 
 Settings are built under the installed configuration files; the checked-in
-local and production files are installed explicitly where their values are asserted.
+local file is installed explicitly where its values are asserted.
 """
 
 import tomllib
@@ -16,6 +16,7 @@ from server.slack.settings import SlackTransportSettings, get_slack_transport_se
 pytestmark = pytest.mark.unit
 
 CONFIG_DIRECTORY = Path(__file__).resolve().parents[4] / "config"
+DEVELOPMENT_FILES = ("base.toml", "ci.toml", "local.toml")
 
 _NAMES = (
     "SLACK_TRANSPORT__COMMAND_PREFIX",
@@ -53,22 +54,11 @@ def test_local_file_switches_the_transport_on_with_the_dev_prefix() -> None:
     assert settings.command_prefix == "dev-"
 
 
-def test_production_file_switches_the_transport_on_without_prefix() -> None:
-    """production.toml runs the transport unprefixed: a missing key would boot Slack off unnoticed."""
-    install_configuration_files(load_configuration_files("production"))
-
-    settings = SlackTransportSettings()
-
-    assert settings.enabled is True
-    assert settings.socket_mode is True
-    assert settings.command_prefix == ""
-
-
 def test_socket_mode_is_written_only_in_the_base_file() -> None:
-    """Socket Mode is the default everywhere: no environment file sets it."""
-    for path in sorted(CONFIG_DIRECTORY.glob("*.toml")):
-        table = tomllib.loads(path.read_text()).get("slack_transport", {})
-        assert ("socket_mode" in table) == (path.name == "base.toml"), path.name
+    """Socket Mode is the default everywhere: no development environment file sets it."""
+    for name in DEVELOPMENT_FILES:
+        table = tomllib.loads((CONFIG_DIRECTORY / name).read_text()).get("slack_transport", {})
+        assert ("socket_mode" in table) == (name == "base.toml"), name
 
 
 def test_prefixed_environment_variables_override_the_file(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -27,7 +27,7 @@ from contracts.slack.transport import (  # noqa: E402
     uninstall_slack_transport_info,
 )
 from integrations.slack.provider import get_slack_provider  # noqa: E402
-from server.configuration import load_configuration_files  # noqa: E402
+from server.configuration import CONFIG_DIR, load_configuration_files  # noqa: E402
 from tests.factories.aws import (  # noqa: E402
     make_aws_groups,
     make_aws_groups_memberships,
@@ -40,6 +40,7 @@ from tests.factories.google import (  # noqa: E402
     make_google_members,
     make_google_users,
 )
+from tests.fixtures.deployment_file_guard import install_deployment_file_guard  # noqa: E402
 from tests.fixtures.service_registry import build_fake_service_registry  # noqa: E402
 
 # Generated tests (decisions/testing.md): the pull-request suite runs derandomized, so every run
@@ -83,6 +84,9 @@ def pytest_configure(config):
     # Patch before any imports
 
     slack_bolt.App.__init__ = mock_app_init
+
+    # No test reads a deploying organisation's configuration file (decisions/testing.md).
+    install_deployment_file_guard(CONFIG_DIR)
 
 
 @pytest.fixture(scope="session")

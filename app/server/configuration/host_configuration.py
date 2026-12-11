@@ -35,6 +35,7 @@ from infrastructure.logging.setup import (
     configure_logging,
     install_uncaught_exception_hook,
 )
+from infrastructure.rate_limit.settings import check_store_allowed_in, get_rate_limit_store_settings
 from infrastructure.security.settings import SecuritySettings, get_security_settings
 from integrations.aws.settings import get_aws_settings
 from integrations.canada_holidays.settings import get_canada_holidays_settings
@@ -229,6 +230,7 @@ def _validate_slices(identity: IdentitySettings) -> HostConfiguration:
     directory_settings = get_directory_settings()
     get_audit_settings()
     get_conditional_write_settings()
+    rate_limit_store = get_rate_limit_store_settings()
     get_content_settings()
     sre_ops = get_sre_ops_settings()
     get_language_settings()
@@ -262,6 +264,7 @@ def _validate_slices(identity: IdentitySettings) -> HostConfiguration:
     host = build_host_info(identity, server)
     refuse_dev_bypass_in_production(host, security)
     warn_on_weakened_security(host, security)
+    check_store_allowed_in(rate_limit_store, host.environment)
     install_host_info(host)
     install_slack_transport_info(SlackTransportInfo(command_prefix=slack_transport.command_prefix))
     return HostConfiguration(

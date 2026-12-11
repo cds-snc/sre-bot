@@ -1,11 +1,9 @@
 """Tests for the Slack tenant entries in the checked-in configuration files.
 
-Each environment's files are read with the real loader and the Slack slice is
-built on them, with every SLACK__ secret blanked or set as the deployment sets
-it. The recorded workspace id is the production sre-bot-config value, which is
-also the development bot's workspace (auth.test): a change to either is a
-deliberate edit of this test. The raw files are searched for token prefixes,
-since a secret must never sit in a checked-in file.
+The repository's development files are read with the real loader and the Slack
+slice is built on them, with every SLACK__ secret blanked or set as a developer
+sets it. The raw files are searched for token prefixes, since a secret must never
+sit in a checked-in file.
 """
 
 from collections.abc import Iterator
@@ -18,8 +16,6 @@ from server.configuration.loader import CONFIG_DIR, load_configuration_files
 
 pytestmark = pytest.mark.unit
 
-RECORDED_TEAM_ID = "T2G2S06PM"
-
 
 @pytest.fixture(autouse=True)
 def _no_dotenv(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
@@ -30,16 +26,15 @@ def _no_dotenv(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     yield
 
 
-@pytest.mark.parametrize("environment", ["production", "local"])
-def test_configuration_files_tenant_is_the_recorded_workspace(environment: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Production and every development environment work in the recorded workspace."""
+def test_configuration_files_local_names_a_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The developer's environment works in one workspace, named by its tenant entry."""
     monkeypatch.setenv("SLACK__BOT_TOKEN", "xoxb-files-test")
-    install_configuration_files(load_configuration_files(environment))
+    install_configuration_files(load_configuration_files("local"))
 
     tenant = SlackSettings().tenant
 
     assert tenant is not None
-    assert tenant.team_id == RECORDED_TEAM_ID
+    assert tenant.team_id
 
 
 def test_configuration_files_ci_has_no_tenant() -> None:
@@ -49,7 +44,7 @@ def test_configuration_files_ci_has_no_tenant() -> None:
     assert SlackSettings().tenant is None
 
 
-@pytest.mark.parametrize("name", ["base.toml", "local.toml", "ci.toml", "production.toml"])
+@pytest.mark.parametrize("name", ["base.toml", "local.toml", "ci.toml"])
 def test_configuration_files_hold_no_slack_token(name: str) -> None:
     """No checked-in file carries a Slack token or the signing secret."""
     text = (CONFIG_DIR / name).read_text(encoding="utf-8")

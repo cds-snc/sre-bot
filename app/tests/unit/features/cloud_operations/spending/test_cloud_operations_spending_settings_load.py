@@ -42,7 +42,7 @@ def test_base_declares_every_id_empty() -> None:
     assert base["cloud_operations_spending"] == dict.fromkeys(_FIELDS, "")
 
 
-@pytest.mark.parametrize("environment", ["ci", "local", "production"])
+@pytest.mark.parametrize("environment", ["ci", "local"])
 def test_no_environment_file_holds_an_id(environment: str) -> None:
     values = tomllib.loads((CONFIG_DIR / f"{environment}.toml").read_text(encoding="utf-8"))
 

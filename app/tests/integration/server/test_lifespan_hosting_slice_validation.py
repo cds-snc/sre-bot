@@ -1,9 +1,9 @@
 """Integration tests for the hosting slices in lifespan's configuration phase.
 
 The real lifespan runs with every later phase stubbed, so only the configuration phase does
-real work. The directory, audit and coordination slices are built from a copy of the checked-in
+real work. The directory, audit, coordination and rate-limit store slices are built from a copy of the checked-in base and ci
 files with their caches cleared and the .env file disabled. An unknown or deleted key in
-[directory], [audit] or [coordination] must stop startup with a ConfigurationError naming the
+[directory], [audit], [coordination] or [rate_limit_store] must stop startup with a ConfigurationError naming the
 key, before the lifespan yields and before core services are built; the checked-in files boot.
 """
 
@@ -21,11 +21,19 @@ from capabilities.audit.settings import AuditSettings, get_audit_settings
 from contracts.configuration import ConfigurationError
 from infrastructure.coordination.settings import ConditionalWriteSettings, get_conditional_write_settings
 from infrastructure.directory.settings import DirectorySettings, get_directory_settings
+from infrastructure.rate_limit.settings import RateLimitStoreSettings, get_rate_limit_store_settings
 from server.configuration import host_configuration
 from server.configuration.loader import CONFIG_DIR, load_configuration_files
 from tests.factories.lifespan import lifespan
 
 pytestmark = pytest.mark.integration
+
+
+def _copy_development_files(directory: Path) -> None:
+    """Copy the checked-in base and ci files, the only ones these boots read, into the directory."""
+    directory.mkdir()
+    for name in ("base.toml", "ci.toml"):
+        shutil.copyfile(CONFIG_DIR / name, directory / name)
 
 
 @pytest.fixture(autouse=True)
@@ -39,17 +47,18 @@ def _directory_slice_without_dotenv(monkeypatch: pytest.MonkeyPatch) -> Iterator
 
 
 @pytest.fixture(autouse=True)
-def _audit_and_coordination_slices_without_dotenv(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Build the audit and coordination slices from the files only, fresh for each test."""
-    for settings_class in (AuditSettings, ConditionalWriteSettings):
+def _audit_coordination_and_rate_limit_store_slices_without_dotenv(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Build the audit, coordination and rate-limit store slices from the files only, fresh for each test."""
+    for settings_class in (AuditSettings, ConditionalWriteSettings, RateLimitStoreSettings):
         monkeypatch.setitem(settings_class.model_config, "env_file", None)
-    for name in ("AUDIT__TABLE_NAME", "COORDINATION__TABLE_NAME"):
+    for name in ("AUDIT__TABLE_NAME", "COORDINATION__TABLE_NAME", "RATE_LIMIT_STORE__URI", "RATE_LIMIT_STORE__IDENTITY"):
         monkeypatch.delenv(name, raising=False)
-    get_audit_settings.cache_clear()
-    get_conditional_write_settings.cache_clear()
+    providers = (get_audit_settings, get_conditional_write_settings, get_rate_limit_store_settings)
+    for provider in providers:
+        provider.cache_clear()
     yield
-    get_audit_settings.cache_clear()
-    get_conditional_write_settings.cache_clear()
+    for provider in providers:
+        provider.cache_clear()
 
 
 def _stub_later_phases(stack: ExitStack) -> AsyncMock:
@@ -70,7 +79,7 @@ def _stub_later_phases(stack: ExitStack) -> AsyncMock:
 
 
 def _with_ci_file_lines(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lines: str) -> None:
-    shutil.copytree(CONFIG_DIR, tmp_path / "config")
+    _copy_development_files(tmp_path / "config")
     with (tmp_path / "config" / "ci.toml").open("a", encoding="utf-8") as ci_file:
         ci_file.write(lines)
     monkeypatch.setattr(
@@ -107,6 +116,7 @@ async def test_unknown_or_deleted_directory_key_fails_boot_naming_the_key(
         ("audit", "audit_table_name"),
         ("coordination", "idempotency_in_progress_ttl_seconds"),
         ("coordination", "table"),
+        ("rate_limit_store", "url"),
     ],
 )
 async def test_unknown_audit_or_coordination_key_fails_boot_naming_the_key(

@@ -1,10 +1,10 @@
 """Tests for the hosting tables in the checked-in configuration files.
 
-Each environment's files are read with the real loader and the hosting slices are built on
-them. [directory] holds require_startup_warmup alone; no file has a [drive] or [spreadsheets]
+The repository's development files are read with the real loader and the hosting slices are
+built on them. [directory] holds require_startup_warmup alone; no file has a [drive] or [spreadsheets]
 table or a provider key, because the vendor is the Google adapter and never a setting. [audit]
 and [coordination] hold the table names terraform creates and today's TTLs, and every
-environment keeps them.
+development environment keeps them.
 """
 
 import tomllib
@@ -20,7 +20,7 @@ from server.configuration.loader import CONFIG_DIR, load_configuration_files
 
 pytestmark = pytest.mark.unit
 
-_ENVIRONMENTS = ("production", "local", "ci")
+_ENVIRONMENTS = ("local", "ci")
 
 
 @pytest.fixture(autouse=True)

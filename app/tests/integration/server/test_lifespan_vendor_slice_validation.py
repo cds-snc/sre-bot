@@ -75,6 +75,13 @@ _FEATURE_GETTERS = (
 )
 
 
+def _copy_development_files(directory: Path) -> None:
+    """Copy the checked-in base and ci files, the only ones these boots read, into the directory."""
+    directory.mkdir()
+    for name in ("base.toml", "ci.toml"):
+        shutil.copyfile(CONFIG_DIR / name, directory / name)
+
+
 @pytest.fixture(autouse=True)
 def _vendor_slices_without_dotenv(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Build the vendor slices from the environment only, fresh for each test."""
@@ -246,7 +253,7 @@ async def test_aws_tenant_unknown_key_fails_boot_naming_the_key(monkeypatch: pyt
 
 
 async def test_aws_unknown_key_in_the_table_fails_boot_naming_the_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    shutil.copytree(CONFIG_DIR, tmp_path / "config")
+    _copy_development_files(tmp_path / "config")
     with (tmp_path / "config" / "ci.toml").open("a", encoding="utf-8") as ci_file:
         ci_file.write("\n[aws]\nretry_max_attemps = 3\n")
     monkeypatch.setattr(
@@ -275,7 +282,7 @@ async def test_feature_unknown_key_in_the_table_fails_boot_naming_the_key(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, table: str
 ) -> None:
     """The feature slices the legacy modules read validate at boot with the vendor slices."""
-    shutil.copytree(CONFIG_DIR, tmp_path / "config")
+    _copy_development_files(tmp_path / "config")
     with (tmp_path / "config" / "ci.toml").open("a", encoding="utf-8") as ci_file:
         ci_file.write(f"\n[{table}]\nnot_a_feature_key = 1\n")
     monkeypatch.setattr(
@@ -356,7 +363,7 @@ async def test_a_federated_google_tenant_boots_without_a_network_call(monkeypatc
 
 
 def _with_ci_file_lines(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lines: str) -> None:
-    shutil.copytree(CONFIG_DIR, tmp_path / "config")
+    _copy_development_files(tmp_path / "config")
     with (tmp_path / "config" / "ci.toml").open("a", encoding="utf-8") as ci_file:
         ci_file.write(lines)
     monkeypatch.setattr(

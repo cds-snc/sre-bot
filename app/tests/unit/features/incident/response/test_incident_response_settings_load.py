@@ -1,16 +1,16 @@
 """Unit tests for the [incident_response] slice: the declare path's Slack ids, its non-public ids, its initial status, the upgrade job keys and the list rebuild keys.
 
-Settings are built from the checked-in configuration files the test run installs (or the
-real loader for one environment) and from the environment with monkeypatch; nothing is
-stubbed. The Slack ids are deployment configuration: declared empty in base.toml, set in
-production.toml only. The handbook id is non-public: declared empty in base.toml, held by no
+Settings are built from the checked-in development files the test run installs (or the
+real loader for one of them), from files the test writes to tmp_path and from the environment
+with monkeypatch; nothing is stubbed. The Slack ids are deployment configuration: declared
+empty in base.toml and set by no development file. The handbook id is non-public: declared empty in base.toml, held by no
 environment file, read only from INCIDENT_RESPONSE__HANDBOOK_ID, and kept out of the repr. The
-legacy upgrade job keys are declared in base.toml at their defaults (mode off); every environment
-keeps them, so the job is unregistered everywhere. The Notify placement folder id is
+legacy upgrade job keys are declared in base.toml at their defaults (mode off); every development file
+keeps them, so the job is unregistered in development. The Notify placement folder id is
 non-public like the handbook id. A declared incident's initial status is a setting, declared Open
 in base.toml, so an organisation changes it in configuration, never in code; only an open status
 is accepted. The list rebuild keys are declared in base.toml with the mode off; no environment
-file sets them yet, so every environment resolves the rebuild off at 07:00 UTC with a 600 s lease.
+file sets them, so each resolves the rebuild off at 07:00 UTC with a 600 s lease.
 A value outside its range fails naming the key. An unknown key fails naming it.
 """
 
@@ -80,7 +80,7 @@ def test_base_declares_every_id_empty_and_the_upgrade_keys_at_their_defaults() -
     assert "incident" not in base
 
 
-@pytest.mark.parametrize("environment", ["ci", "local", "production"])
+@pytest.mark.parametrize("environment", ["ci", "local"])
 def test_every_environment_leaves_the_upgrade_job_off(environment: str) -> None:
     """Each environment's real loader resolves the mode off with the base interval and lease.
 
@@ -98,7 +98,7 @@ def test_every_environment_leaves_the_upgrade_job_off(environment: str) -> None:
     )
 
 
-@pytest.mark.parametrize("environment", ["ci", "local", "production"])
+@pytest.mark.parametrize("environment", ["ci", "local"])
 def test_every_environment_resolves_the_list_rebuild_off(environment: str) -> None:
     """No environment file sets the rebuild keys yet; the resolved slice carries the base values."""
     install_configuration_files(load_configuration_files(environment))
@@ -159,7 +159,7 @@ def test_the_smallest_interval_and_lease_are_accepted(monkeypatch: pytest.Monkey
     assert (settings.upgrade_interval_minutes, settings.upgrade_lease_ttl_seconds) == (1, 1)
 
 
-@pytest.mark.parametrize("environment", ["ci", "local", "production"])
+@pytest.mark.parametrize("environment", ["ci", "local"])
 def test_no_environment_file_holds_a_non_public_id(environment: str) -> None:
     values = tomllib.loads((CONFIG_DIR / f"{environment}.toml").read_text(encoding="utf-8"))
 
@@ -167,28 +167,9 @@ def test_no_environment_file_holds_a_non_public_id(environment: str) -> None:
     assert "incident" not in values
 
 
-def test_production_resolves_the_slack_ids_production_ran_on() -> None:
-    """production.toml holds the production workspace's announcement channel and user group ids."""
-    install_configuration_files(load_configuration_files("production"))
-
-    settings = IncidentResponseSettings()
-
-    assert (
-        settings.announcement_channel_id,
-        settings.security_group_id,
-        settings.policy_group_id,
-        settings.notify_management_group_id,
-    ) == (
-        "CUYR73ESX",
-        "S057X3XB5FX",
-        "S0CHP1YRQNQ",
-        "S0BC6L00PUG",
-    )
-
-
 @pytest.mark.parametrize("environment", ["local", "ci"])
 def test_local_and_ci_configure_no_slack_id(environment: str) -> None:
-    """Local shares the production workspace, so no production id is a default where developers run the bot."""
+    """No deployment's id is a default where developers run the bot."""
     install_configuration_files(load_configuration_files(environment))
 
     settings = IncidentResponseSettings()
@@ -196,8 +177,14 @@ def test_local_and_ci_configure_no_slack_id(environment: str) -> None:
     assert [getattr(settings, field) for field in _SLACK_IDS] == ["", "", "", ""]
 
 
-def test_a_prefixed_environment_variable_beats_the_files(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_configuration_files(load_configuration_files("production"))
+def test_a_prefixed_environment_variable_beats_the_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    base = tmp_path / "base.toml"
+    environment = tmp_path / "ci.toml"
+    base.write_text((CONFIG_DIR / "base.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    environment.write_text('[incident_response]\nannouncement_channel_id = "C0FILE"\n', encoding="utf-8")
+    install_configuration_files(_Files("ci", (base, environment)))
+    assert IncidentResponseSettings().announcement_channel_id == "C0FILE"
+
     monkeypatch.setenv("INCIDENT_RESPONSE__ANNOUNCEMENT_CHANNEL_ID", "C0OVERRIDE")
 
     assert IncidentResponseSettings().announcement_channel_id == "C0OVERRIDE"
@@ -287,7 +274,7 @@ def test_a_nudge_value_outside_its_range_fails_naming_the_key(monkeypatch: pytes
 
 
 def test_the_summary_bounds_and_budget_default_to_what_summarize_ran_with() -> None:
-    install_configuration_files(load_configuration_files("production"))
+    install_configuration_files(load_configuration_files("ci"))
     settings = get_incident_response_settings()
 
     assert {key: getattr(settings, key) for key in _SUMMARY_KEYS} == _SUMMARY_KEYS

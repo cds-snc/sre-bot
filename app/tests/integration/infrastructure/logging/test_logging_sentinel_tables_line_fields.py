@@ -3,7 +3,7 @@
 decisions/observability.md (Sentinel tables) lists, per table, the JSON field each column is read
 from; the platform's subscription filter and the rule's data flows route lines by ``logger`` and
 ``event``. Each test renders real lines through the production logging pipeline (production mode,
-the service identity's static fields, the production ``[logging]`` slice, the logger cache off so
+the service identity's static fields, the ``[logging]`` slice of the base and ci files, the logger cache off so
 no module logger keeps this configuration) into a buffer: an ``audit_event`` from the audit trail
 over the in-memory record store, a ``webhook_sns_sender_unlisted`` security event from the SNS
 sender floor, and a ``sentinel_legacy`` line from ``log_to_sentinel`` with its Data Collector post
@@ -118,7 +118,7 @@ def rendered() -> Iterator[io.StringIO]:
         patch.setattr(logging_setup, "_is_test_environment", lambda: False)
         configure = structlog.configure
         patch.setattr(structlog, "configure", lambda **kw: configure(**{**kw, "cache_logger_on_first_use": False}))
-        install_configuration_files(load_configuration_files("production"))
+        install_configuration_files(load_configuration_files("ci"))
         identity = IdentitySettings(environment="production", git_sha=secrets.token_hex(20))
         logging_setup.configure_logging(
             "production", LoggingSettings(), static_fields=build_service_identity(identity).log_fields()
@@ -217,7 +217,7 @@ def test_audit_and_legacy_lines_carry_no_field_their_table_would_drop(lines: dic
 
 
 def test_no_mapped_field_name_matches_the_production_redactor(rendered: io.StringIO) -> None:
-    """A mapped name the redactor matched would reach Sentinel masked, with the production extra keys too."""
+    """A mapped name the redactor matched would reach Sentinel masked, with the configured extra keys too."""
     names = {field for sources in COLUMN_SOURCES.values() for field in sources.values()} | set(LEGACY_MESSAGE_KEYS)
     extra = frozenset(LoggingSettings().redaction_extra_keys)
     probe = dict.fromkeys(sorted(names), "probe")

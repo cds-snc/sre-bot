@@ -282,7 +282,7 @@ def test_base_declares_the_tables_and_empty_document_ids() -> None:
     }
 
 
-@pytest.mark.parametrize("environment", ["ci", "local", "production"])
+@pytest.mark.parametrize("environment", ["ci", "local"])
 def test_no_environment_file_holds_a_table_or_a_document_id(environment: str) -> None:
     """No environment file names a table or an id: the defaults are the provisioned tables and ids come from the environment.
 
