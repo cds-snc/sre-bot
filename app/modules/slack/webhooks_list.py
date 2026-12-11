@@ -1,4 +1,5 @@
 import json
+from typing import Any
 
 from slack_sdk.web import WebClient
 from structlog import get_logger
@@ -202,9 +203,16 @@ def list_all_webhooks(client, body, start, end, type, all_hooks, channel=None, u
         client.views_open(trigger_id=body["trigger_id"], view=blocks)
 
 
+# TODO(TASK-37.6.2): delete with the legacy admin.
+def _instance_ref(hook: dict[str, Any]) -> str | None:
+    """The record's instance_ref, the name its log lines carry in place of the URL token; None on a record without one."""
+    stored = hook.get("instance_ref")
+    return stored.get("S") if isinstance(stored, dict) else None
+
+
 def reveal_webhook(ack, body, client: WebClient):
     ack()
-    log = logger.bind(user_name=body["user"]["username"], webhook_id=body["actions"][0]["value"])
+    log = logger.bind(user_name=body["user"]["username"])
     try:
         hook = webhooks.get_webhook(body["actions"][0]["value"])
     except webhooks.WebhookStoreUnavailableError:
@@ -217,7 +225,7 @@ def reveal_webhook(ack, body, client: WebClient):
     name = hook["name"]["S"]
     channel = hook["channel"]["S"]
 
-    log.info("reveal_webhook_called")
+    log.info("reveal_webhook_called", instance_ref=_instance_ref(hook), channel=channel)
 
     blocks = {
         "type": "modal",
@@ -258,13 +266,13 @@ def toggle_webhook(ack, body, client, scopes: ServiceScopeOpener):
         client.views_update(view_id=body["view"]["id"], view=_store_unavailable_view())
         return
     if hook is None:
-        logger.warning("toggle_webhook_not_found", user_name=username, webhook_id=body["actions"][0]["value"])
+        logger.warning("toggle_webhook_not_found", user_name=username)
         return
     id = hook["id"]["S"]
     name = hook["name"]["S"]
     channel = hook["channel"]["S"]
 
-    log = logger.bind(user_name=username, webhook_id=id, channel=channel)
+    log = logger.bind(user_name=username, instance_ref=_instance_ref(hook), channel=channel)
     log.info("toggle_webhook_called")
     private_metadata = json.loads(body["view"]["private_metadata"])
 

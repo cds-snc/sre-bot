@@ -350,9 +350,7 @@ def test_reveal_webhook(get_webhook_mock, mock_logger):
     }
     webhooks_list.reveal_webhook(ack, body, client)
     ack.assert_called()
-    bound_logger.info.assert_called_with(
-        "reveal_webhook_called",
-    )
+    bound_logger.info.assert_called_with("reveal_webhook_called", instance_ref=None, channel="channel")
     client.views_push.assert_called()
 
 
@@ -496,7 +494,7 @@ def test_toggle_webhook_missing_logs_and_skips_toggle(get_webhook_mock, toggle_w
     webhooks_list.toggle_webhook(ack, body, client, MagicMock())
 
     ack.assert_called()
-    logger_mock.warning.assert_called_once_with("toggle_webhook_not_found", user_name="username", webhook_id="id")
+    logger_mock.warning.assert_called_once_with("toggle_webhook_not_found", user_name="username")
     toggle_webhook_mock.assert_not_called()
     client.chat_postMessage.assert_not_called()
 

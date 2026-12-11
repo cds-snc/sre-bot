@@ -80,8 +80,7 @@ def test_create_webhook_with_existing_webhook(create_webhook_mock, logger_mock):
     create_webhook_mock.assert_called_with("channel", "user", "foo", "alert", tenant="T0TENANT")
     bound_logger.info.assert_called_with(
         "webhook_creation_success",
-        webhook_id="id",
-        webhook_url="https://sre-bot.cdssandbox.xyz/hook/id",
+        instance_ref="ref-1",
         webhook_type="alert",
         channel="channel",
         user="user",

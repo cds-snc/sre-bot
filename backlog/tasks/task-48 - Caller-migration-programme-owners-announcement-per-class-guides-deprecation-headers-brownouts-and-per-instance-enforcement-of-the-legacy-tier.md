@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-24 13:59
-updated_date: '2026-12-10T16:30:00Z'
+updated_date: '2026-12-11T18:29:00Z'
 labels:
   - security
   - webhooks
@@ -71,6 +71,8 @@ Change notice: a series: the announcement with the sunset date, per-class guides
 2026-12-07 (TASK-37.6.1 plan v2, human-approved): AC #1's legacy-tier population excludes provider-signed instances (auth_tier enforce). sunset_at and expires_at are added by this task (and the inactivity rule), not by TASK-37.6.1, which stores nothing no one reads.
 
 2026-12-10 (INF-039, TASK-210 plan v2, human-approved): legacy webhook URLs (the URL token) were logged by the legacy route in CloudWatch (30 days) and sent to Sentinel until row 22.0c; treat them as exposed: the migration's per-instance move to a signed tier rotates them.
+
+2026-12-11 (TASK-217 plan v2, human-approved): the URL token also reached uvicorn's access line and legacy_api_endpoint_accessed (CloudWatch, 30 days), the legacy Slack admin's lines, and the WAF log (core-services account, 30 days); TASK-217.1 to 217.3 stop each. URLs logged before those merges stay exposed, which the per-instance rotation covers.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

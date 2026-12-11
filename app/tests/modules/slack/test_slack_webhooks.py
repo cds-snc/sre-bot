@@ -196,7 +196,7 @@ def test_get_webhook_raises_and_logs_on_failure(adapter, logger_mock):
     assert exc_info.value.error_code == "ThrottlingException"
     assert exc_info.value.retry_after == 5
     assert "boom" not in str(exc_info.value)
-    logger_mock.error.assert_called_once_with("webhook_get_failed", webhook_id="test_id", **FAILURE_FIELDS)
+    logger_mock.error.assert_called_once_with("webhook_get_failed", **FAILURE_FIELDS)
 
 
 def test_get_webhook_raises_and_logs_on_unclassified_client_error(adapter, logger_mock):
@@ -214,7 +214,7 @@ def test_get_webhook_raises_and_logs_on_unclassified_client_error(adapter, logge
 
     _assert_unclassified_unavailable(exc_info.value)
     assert isinstance(exc_info.value.__cause__, ClientError)
-    logger_mock.error.assert_called_once_with("webhook_get_failed", webhook_id="test_id", **UNCLASSIFIED_FIELDS)
+    logger_mock.error.assert_called_once_with("webhook_get_failed", **UNCLASSIFIED_FIELDS)
 
 
 # -- lookup_webhooks ------------------------------------------------------------
@@ -339,7 +339,7 @@ def test_increment_count_logs_and_returns_none_on_failure(adapter, logger_mock, 
     adapter.update_item.return_value = _failure()
 
     assert helper("test_id") is None
-    logger_mock.error.assert_called_once_with(event, webhook_id="test_id", **FAILURE_FIELDS)
+    logger_mock.error.assert_called_once_with(event, **FAILURE_FIELDS)
 
 
 @pytest.mark.parametrize(
@@ -364,7 +364,6 @@ def test_increment_count_logs_and_returns_none_on_unclassified_client_error(adap
     assert helper("test_id") is None
     logger_mock.error.assert_called_once_with(
         event,
-        webhook_id="test_id",
         status="unclassified",
         error_code="ValidationException",
         error="missing attribute",
@@ -454,7 +453,7 @@ def test_toggle_webhook_leaves_an_unreadable_record_alone(adapter, logger_mock, 
     assert webhooks.toggle_webhook("test_id") is None
 
     adapter.update_item.assert_not_called()
-    logger_mock.warning.assert_called_once_with("webhook_toggle_unreadable", webhook_id="test_id")
+    logger_mock.warning.assert_called_once_with("webhook_toggle_unreadable", instance_ref=None)
 
 
 def test_toggle_webhook_reports_a_lost_guard_without_raising(adapter, logger_mock):
@@ -466,7 +465,7 @@ def test_toggle_webhook_reports_a_lost_guard_without_raising(adapter, logger_moc
 
     assert webhooks.toggle_webhook("test_id") is None
 
-    logger_mock.warning.assert_called_once_with("webhook_toggle_conflict", webhook_id="test_id")
+    logger_mock.warning.assert_called_once_with("webhook_toggle_conflict", instance_ref=None)
     logger_mock.error.assert_not_called()
 
 
@@ -496,7 +495,7 @@ def test_toggle_webhook_logs_and_skips_write_when_absent(adapter, logger_mock):
     assert webhooks.toggle_webhook("test_id") is None
 
     adapter.update_item.assert_not_called()
-    logger_mock.warning.assert_called_once_with("webhook_toggle_not_found", webhook_id="test_id")
+    logger_mock.warning.assert_called_once_with("webhook_toggle_not_found")
 
 
 def test_toggle_webhook_raises_when_read_fails(adapter):
@@ -517,7 +516,7 @@ def test_toggle_webhook_raises_and_logs_when_update_fails(adapter, logger_mock):
     with pytest.raises(webhooks.WebhookStoreUnavailableError):
         webhooks.toggle_webhook("test_id")
 
-    logger_mock.error.assert_called_once_with("webhook_toggle_failed", webhook_id="test_id", **FAILURE_FIELDS)
+    logger_mock.error.assert_called_once_with("webhook_toggle_failed", instance_ref=None, **FAILURE_FIELDS)
 
 
 def test_toggle_webhook_raises_and_logs_on_unclassified_client_error_on_write(adapter, logger_mock):
@@ -529,7 +528,7 @@ def test_toggle_webhook_raises_and_logs_on_unclassified_client_error_on_write(ad
         webhooks.toggle_webhook("test_id")
 
     _assert_unclassified_unavailable(exc_info.value)
-    logger_mock.error.assert_called_once_with("webhook_toggle_failed", webhook_id="test_id", **UNCLASSIFIED_FIELDS)
+    logger_mock.error.assert_called_once_with("webhook_toggle_failed", instance_ref=None, **UNCLASSIFIED_FIELDS)
 
 
 # -- removed helpers ------------------------------------------------------------

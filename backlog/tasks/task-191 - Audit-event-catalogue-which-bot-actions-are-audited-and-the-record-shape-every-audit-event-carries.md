@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T22:05:00Z'
-updated_date: '2026-12-11T01:19:00Z'
+updated_date: '2026-12-11T18:32:00Z'
 labels:
   - audit
   - observability
@@ -51,6 +51,8 @@ Sources: https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
 2026-12-11 (TASK-25.7, row 22.0f): since TASK-171 plan v3 the bot sends nothing to Sentinel itself and TASK-25.7 is a line conformance test, not a sink; the former AC (re-scope TASK-122's AuditEvent and TASK-25.7's sink) is replaced by the column order AC. The conformance test fails on any audit_event or sentinel_legacy field without a column, so a catalogue field lands with its Sentinel column and ADR line in the same change. SREBot_LegacyEvents_CL gained RequestId (observability.md 2026-12-11).
 
 2026-12-11 (TASK-37.6.4): catalogue entries landed for the legacy Slack admin: webhooks.instance.create, .enable and .disable, surface chat. The chat-surface actor reference is decided in people-and-accounts.md (Slack: user, slack:<the user's own team id>, Slack user id); TASK-145.10.6's events reuse it.
+
+2026-12-11 (TASK-217 plan v2, human-approved, note A3): candidate for the catalogue: a /hook request with an unknown or inactive legacy token is a failed authentication (OWASP Logging Vocabulary authn_fail) and today leaves only CloudWatch lines (webhook_invocation with instance_ref null, the access line's 404 on /hook/{webhook_id}). If it becomes a security_audit event (SREBot_SecurityEvents_CL, no Sentinel change), bound its volume first: one event per address per window, aligned with TASK-49's per-address count and negative cache for unknown ids; never the URL token or a digest of it (security.md).
 <!-- SECTION:NOTES:END -->
 
 ## Comments
