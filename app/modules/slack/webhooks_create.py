@@ -4,12 +4,16 @@ import re
 
 from structlog import get_logger
 
+from capabilities.webhooks.api import CREATE_ACTION, record_legacy_admin_change
+from contracts.operations.codes import ErrorCode
+from contracts.services import ServiceScopeOpener
+from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from modules.slack import webhooks
 
 logger = get_logger()
 
 
-def handle_create_webhook_action(ack, view, body, client, say):
+def handle_create_webhook_action(ack, view, body, client, say, scopes: ServiceScopeOpener):
     ack()
     log = logger.bind(
         user_id=body["user"]["id"],
@@ -31,7 +35,18 @@ def handle_create_webhook_action(ack, view, body, client, say):
         ack(response_action="errors", errors=errors)
         return
 
-    id = webhooks.create_webhook(channel, user, name, hook_type)
+    with scopes.create_scope() as services:
+        tenant = services.get(ConfiguredSystems).tenants()[WorkplaceSystem.SLACK]
+    creation = webhooks.create_webhook(channel, user, name, hook_type, tenant=tenant)
+    id = creation.id
+    record_legacy_admin_change(
+        scopes,
+        body,
+        CREATE_ACTION,
+        creation.instance_ref,
+        1 if id else None,
+        error_code=None if id else ErrorCode.CREATE_FAILED,
+    )
     client.conversations_join(channel=channel)
     if id:
         webhook_url = f"https://sre-bot.cdssandbox.xyz/hook/{id}"

@@ -47,6 +47,8 @@ from capabilities.audit.api import (
     build_audit_trail,
 )
 from capabilities.webhooks.domain.admin import (
+    DISABLE_ACTION,
+    ENABLE_ACTION,
     DeliveryView,
     InstanceField,
     InstanceObservations,
@@ -99,6 +101,8 @@ from capabilities.webhooks.domain.kinds import (
     first_match,
     resolve_kinds,
 )
+from capabilities.webhooks.domain.legacy_admin import UNREFERENCED as LEGACY_UNREFERENCED
+from capabilities.webhooks.domain.legacy_admin import legacy_admin_event, slack_audit_caller
 from capabilities.webhooks.domain.messages import (
     FallbackMessage,
     OutboundMessage,
@@ -682,8 +686,6 @@ class WebhookProcessor:
 
 _INSTANCE_TARGET = "webhook_instance"
 UPDATE_ACTION = "webhooks.instance.update"
-DISABLE_ACTION = "webhooks.instance.disable"
-ENABLE_ACTION = "webhooks.instance.enable"
 REPLAY_ACTION = "webhooks.delivery.replay"
 _CHANGED = "the instance changed since it was read"
 _CONFLICT = "the target kept changing while it was written; read it and try again"
@@ -1182,6 +1184,33 @@ async def record_sns_subscription(
         await trail.record(sns_subscription_event(change, topic_arn, instance_ref, datetime.now(UTC)))
     except Exception as error:  # noqa: BLE001 -- the subscription changed; a failed record is logged, never raised
         logger.error("webhook_sns_subscription_audit_failed", instance_ref=instance_ref, error_type=type(error).__name__)
+
+
+def record_legacy_admin_change(
+    scopes: ServiceScopeOpener,
+    body: Mapping[str, Any],
+    action: str,
+    instance_ref: str | None,
+    revision: int | None,
+    *,
+    error_code: ErrorCode | None = None,
+) -> None:
+    """Record one legacy Slack admin write by the user of the interaction ``body``; never raises.
+
+    Runs in the sync Bolt handler's thread: one service scope, one event loop. The trail logs and
+    stores the record, and logs a failed store at ERROR itself; anything else is one ERROR here,
+    since the write already happened. A record without a reference is named ``unreferenced``.
+    """
+    try:
+        target = instance_ref or LEGACY_UNREFERENCED
+        caller = slack_audit_caller(body)
+        event = legacy_admin_event(caller, action, target, revision, datetime.now(UTC), error_code=error_code)
+        with scopes.create_scope() as services:
+            asyncio.run(build_audit_trail(services).record(event))
+    except Exception as error:  # noqa: BLE001 -- the webhook changed; a failed record is logged, never raised
+        logger.error(
+            "webhook_legacy_admin_audit_failed", action=action, instance_ref=instance_ref, error_type=type(error).__name__
+        )
 
 
 def _observation_failed(instance_ref: str | None, result: OperationResult[Any]) -> None:

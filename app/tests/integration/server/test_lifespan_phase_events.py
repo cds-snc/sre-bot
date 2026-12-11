@@ -123,7 +123,7 @@ def test_legacy_registration_lines_are_debug() -> None:
     with capture_logs() as entries:
         logger = structlog.stdlib.get_logger()
         lifespan_module._register_legacy_slack_commands(registrar, logger)
-        lifespan_module._register_legacy_handlers(bot, logger)
+        lifespan_module._register_legacy_handlers(bot, logger, MagicMock())
 
     assert _by_level(entries, "info") == []
     assert {"legacy_slack_commands_registered", "registering_legacy_handlers"} <= set(_names(_by_level(entries, "debug")))

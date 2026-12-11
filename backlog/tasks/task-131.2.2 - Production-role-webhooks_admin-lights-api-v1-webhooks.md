@@ -4,7 +4,7 @@ title: 'Production role webhooks_admin: lights /api/v1/webhooks'
 status: To Do
 assignee: []
 created_date: '2026-12-09T20:11:00Z'
-updated_date: '2026-12-09T21:09:00Z'
+updated_date: '2026-12-11T01:19:00Z'
 labels:
   - security
   - authorization
@@ -34,3 +34,9 @@ Rollback: one revert closes the API again (403 for everyone). Change notice: fol
 - [ ] #1 Production configuration grants webhooks.admin to one role with one group; a caller outside it gets 403 and a member 200 on GET /api/v1/webhooks (smoke, after deploy)
 - [ ] #2 The follow-up change notice names the role and how to request it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-11 (TASK-37.6.4): the legacy Slack create now writes instance_ref and the version marker at birth, so records it creates after this merge are listed by the API; the pre-merge recount stays as the check for records created before it.
+<!-- SECTION:NOTES:END -->

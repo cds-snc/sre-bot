@@ -46,7 +46,7 @@ def test_legacy_slack_commands_and_legacy_handlers_register_sre_command_once(moc
         patch("server.lifespan.webhook_helper"),
         patch("server.lifespan.incident_helper"),
     ):
-        _register_legacy_handlers(mock_bot, MagicMock())
+        _register_legacy_handlers(mock_bot, MagicMock(), MagicMock())
 
     # Assert
     registered = [call.args[0] for call in mock_bot.command.call_args_list]
