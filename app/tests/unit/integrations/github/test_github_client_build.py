@@ -10,6 +10,7 @@ JWT the lookup and exchange carry (verified with the public key) and the token e
 carries. Nothing reaches the network.
 """
 
+import asyncio
 import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -49,13 +50,25 @@ class _FakeGitHub:
     """Plays GitHub's installation lookup and token exchange; answers every other request with 200."""
 
     def __init__(
-        self, installations: Mapping[str, int] = _INSTALLATIONS, lifetime_seconds: float = 3600, exchange_status: int = 201
+        self,
+        installations: Mapping[str, int] = _INSTALLATIONS,
+        lifetime_seconds: float = 3600,
+        exchange_status: int = 201,
+        lookup_body: object = None,
+        exchange_body: object = None,
     ) -> None:
         self.installations = installations
         self.lifetime_seconds = lifetime_seconds
         self.exchange_status = exchange_status
+        self.lookup_body = lookup_body
+        self.exchange_body = exchange_body
         self.requests: list[httpx.Request] = []
         self.issued = 0
+
+    async def handle(self, request: httpx.Request) -> httpx.Response:
+        """Yield to the event loop before answering, as a real round trip does, so concurrent calls interleave."""
+        await asyncio.sleep(0)
+        return self(request)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -64,10 +77,14 @@ class _FakeGitHub:
             installation_id = self.installations.get(path.split("/")[2])
             if installation_id is None:
                 return httpx.Response(404, json={"message": "Not Found"})
+            if self.lookup_body is not None:
+                return httpx.Response(200, json=self.lookup_body)
             return httpx.Response(200, json={"id": installation_id})
         if path.startswith("/app/installations/"):
             if self.exchange_status != 201:
                 return httpx.Response(self.exchange_status, json={"message": "Bad credentials"})
+            if self.exchange_body is not None:
+                return httpx.Response(201, json=self.exchange_body)
             self.issued += 1
             expires_at = datetime.fromtimestamp(time.time() + self.lifetime_seconds, UTC)
             token = f"ghs_{path.split('/')[3]}_{self.issued}"
@@ -96,7 +113,7 @@ def fake_github(monkeypatch: pytest.MonkeyPatch) -> Callable[..., _FakeGitHub]:
 
     def install(**kwargs: Any) -> _FakeGitHub:
         fake = _FakeGitHub(**kwargs)
-        monkeypatch.setattr(httpx, "AsyncHTTPTransport", lambda **_: httpx.MockTransport(fake))
+        monkeypatch.setattr(httpx, "AsyncHTTPTransport", lambda **_: httpx.MockTransport(fake.handle))
         return fake
 
     return install
@@ -264,3 +281,40 @@ async def test_a_refused_exchange_raises_a_classifiable_error_and_sends_no_call(
 
     assert fake.api_calls == []
     assert classify_github_error(raised.value) == (OperationStatus.UNAUTHORIZED, ErrorCode.UNAUTHENTICATED, None)
+
+
+async def test_concurrent_first_calls_share_one_lookup_and_one_exchange(fake_github: Callable[..., _FakeGitHub]) -> None:
+    """Requests racing on a fresh client wait for one refresh instead of each minting a token."""
+    fake = fake_github()
+
+    async with build_github_client("cds-snc", _settings()) as client:
+        await asyncio.gather(*(client.get(f"/orgs/cds-snc/blocks/user-{n}") for n in range(5)))
+
+    assert (len(fake.lookups), len(fake.exchanges)) == (1, 1)
+    assert {call.headers["Authorization"] for call in fake.api_calls} == {"Bearer ghs_111_1"}
+
+
+@pytest.mark.parametrize(
+    ("lookup_body", "exchange_body"),
+    [
+        ({"account": {"login": "cds-snc"}}, None),
+        ({"id": "111"}, None),
+        ([], None),
+        (None, {"expires_at": "2030-01-01T00:00:00Z"}),
+        (None, {"token": "ghs_x"}),
+        (None, {"token": "ghs_x", "expires_at": "soon"}),
+        (None, {"token": "ghs_x", "expires_at": "2030-01-01T00:00:00"}),
+    ],
+)
+async def test_a_malformed_auth_response_is_an_invalid_response_and_sends_no_call(
+    fake_github: Callable[..., _FakeGitHub], lookup_body: object, exchange_body: object
+) -> None:
+    """A lookup or exchange body missing its id, token or a zoned expiry classifies like unparseable JSON."""
+    fake = fake_github(lookup_body=lookup_body, exchange_body=exchange_body)
+
+    async with build_github_client("cds-snc", _settings()) as client:
+        with pytest.raises(Exception) as raised:
+            await client.get("/orgs/cds-snc")
+
+    assert fake.api_calls == []
+    assert classify_github_error(raised.value) == (OperationStatus.PERMANENT_ERROR, ErrorCode.INVALID_RESPONSE, None)

@@ -6,10 +6,11 @@ organisation (membership checks, blocking users) live with their consumer
 (decisions/outbound-clients.md).
 """
 
+import asyncio
 import json
 import time
-from collections.abc import Generator
-from datetime import UTC, datetime
+from collections.abc import AsyncGenerator, Generator
+from datetime import datetime
 
 import httpx
 import jwt
@@ -25,6 +26,10 @@ _REFRESH_MARGIN_SECONDS = 60
 _VENDOR_HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": _API_VERSION}
 
 
+class _InvalidResponseError(ValueError):
+    """A GitHub authentication response parsed as JSON but lacked the fields the flow needs."""
+
+
 class _GitHubAppAuth(httpx.Auth):
     """Authenticate every request with the app's installation token for one organisation.
 
@@ -32,16 +37,17 @@ class _GitHubAppAuth(httpx.Auth):
     (``GET /orgs/{org}/installation``) and exchanges the JWT for an installation token
     (``POST /app/installations/{id}/access_tokens``). The installation id is kept for the client's
     life and the token reused until shortly before it expires; nothing is fetched at construction.
-    The lookup and the exchange are extra requests in the same auth flow
-    (https://www.python-httpx.org/advanced/authentication/).
+    The lookup and the exchange are extra requests in the same auth flow, serialised by a lock so
+    concurrent requests on one client share a single refresh
+    (https://www.python-httpx.org/advanced/authentication/). The factory builds only async
+    clients, so only the async flow is implemented.
     """
-
-    requires_response_body = True
 
     def __init__(self, tenant: GitHubTenant, org: str, private_key: str) -> None:
         self._tenant = tenant
         self._org = org
-        self._private_key = private_key.replace("\\n", "\n")
+        self._private_key = private_key
+        self._lock = asyncio.Lock()
         self._installation_id: int | None = None
         self._token: str | None = None
         self._expires_at = 0.0
@@ -60,20 +66,49 @@ class _GitHubAppAuth(httpx.Auth):
             method, f"{self._tenant.api_url}{path}", headers={**_VENDOR_HEADERS, "Authorization": f"Bearer {app_jwt}"}
         )
 
-    def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response]:
-        if self._token is None or time.time() >= self._expires_at - _REFRESH_MARGIN_SECONDS:
-            app_jwt = self._app_jwt()
-            if self._installation_id is None:
-                response = yield self._as_app("GET", f"/orgs/{self._org}/installation", app_jwt)
+    def _stale(self) -> bool:
+        return self._token is None or time.time() >= self._expires_at - _REFRESH_MARGIN_SECONDS
+
+    def sync_auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response]:
+        raise RuntimeError("GitHub app authentication supports only httpx.AsyncClient")
+
+    async def async_auth_flow(self, request: httpx.Request) -> AsyncGenerator[httpx.Request, httpx.Response]:
+        async with self._lock:
+            if self._stale():
+                app_jwt = self._app_jwt()
+                if self._installation_id is None:
+                    response = yield self._as_app("GET", f"/orgs/{self._org}/installation", app_jwt)
+                    await response.aread()
+                    response.raise_for_status()
+                    self._installation_id = _installation_id(response.json())
+                response = yield self._as_app("POST", f"/app/installations/{self._installation_id}/access_tokens", app_jwt)
+                await response.aread()
                 response.raise_for_status()
-                self._installation_id = int(response.json()["id"])
-            response = yield self._as_app("POST", f"/app/installations/{self._installation_id}/access_tokens", app_jwt)
-            response.raise_for_status()
-            body = response.json()
-            self._token = body["token"]
-            self._expires_at = datetime.fromisoformat(body["expires_at"]).astimezone(UTC).timestamp()
+                self._token, self._expires_at = _installation_token(response.json())
         request.headers["Authorization"] = f"Bearer {self._token}"
         yield request
+
+
+def _installation_id(body: object) -> int:
+    value = body.get("id") if isinstance(body, dict) else None
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise _InvalidResponseError("the installation lookup returned no installation id")
+    return value
+
+
+def _installation_token(body: object) -> tuple[str, float]:
+    """Return the token and its expiry as an epoch; the token itself never enters an error message."""
+    token = body.get("token") if isinstance(body, dict) else None
+    expires_at = body.get("expires_at") if isinstance(body, dict) else None
+    if not isinstance(token, str) or not token or not isinstance(expires_at, str):
+        raise _InvalidResponseError("the token exchange returned no token or expiry")
+    try:
+        expiry = datetime.fromisoformat(expires_at)
+    except ValueError:
+        raise _InvalidResponseError("the token exchange returned an unreadable expiry") from None
+    if expiry.tzinfo is None:
+        raise _InvalidResponseError("the token exchange returned an expiry without a time zone")
+    return token, expiry.timestamp()
 
 
 def build_github_client(org: str, settings: GitHubSettings | None = None) -> httpx.AsyncClient:
@@ -96,7 +131,7 @@ def build_github_client(org: str, settings: GitHubSettings | None = None) -> htt
     return httpx.AsyncClient(
         base_url=settings.tenant.api_url,
         headers=_VENDOR_HEADERS,
-        auth=_GitHubAppAuth(settings.tenant, login, settings.private_key.get_secret_value()),
+        auth=_GitHubAppAuth(settings.tenant, login, settings.private_key_pem()),
         timeout=settings.timeout_seconds,
         transport=httpx.AsyncHTTPTransport(retries=settings.connect_retries),
     )
@@ -107,7 +142,8 @@ def classify_github_error(exc: Exception) -> tuple[OperationStatus, str | None, 
 
     A 403 or 429 carrying ``Retry-After`` or an exhausted ``X-RateLimit-Remaining`` is a rate limit,
     with ``retry_after`` in seconds (from ``Retry-After``, else the ``X-RateLimit-Reset`` epoch);
-    any other 403 is the app's permission refused.
+    any other 403 is the app's permission refused. An installation lookup or token exchange whose
+    body lacks the id, token or expiry is an invalid response, like a body that is not JSON.
     """
     if isinstance(exc, httpx.HTTPStatusError):
         response = exc.response
@@ -127,7 +163,7 @@ def classify_github_error(exc: Exception) -> tuple[OperationStatus, str | None, 
         return OperationStatus.TRANSIENT_ERROR, ErrorCode.TIMEOUT, None
     if isinstance(exc, httpx.HTTPError):
         return OperationStatus.TRANSIENT_ERROR, ErrorCode.CONNECTION_ERROR, None
-    if isinstance(exc, json.JSONDecodeError):
+    if isinstance(exc, json.JSONDecodeError | _InvalidResponseError):
         return OperationStatus.PERMANENT_ERROR, ErrorCode.INVALID_RESPONSE, None
     raise exc
 

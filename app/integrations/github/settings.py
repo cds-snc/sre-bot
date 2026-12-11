@@ -15,6 +15,9 @@ import re
 from functools import lru_cache
 from urllib.parse import urlsplit
 
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
@@ -50,10 +53,11 @@ class GitHubTenant(BaseModel):
     @field_validator("api_url")
     @classmethod
     def _https(cls, value: str) -> str:
+        # Request paths are appended to the base URL as text, so it carries no query, fragment or credentials.
         parts = urlsplit(value)
-        if parts.scheme == "https" and parts.hostname:
+        if parts.scheme == "https" and parts.hostname and "?" not in value and "#" not in value and "@" not in parts.netloc:
             return value.rstrip("/")
-        raise ValueError("api_url must be an https URL")
+        raise ValueError("api_url must be an https URL with no credentials, query or fragment")
 
     def organization(self, login: str) -> str | None:
         """Return the configured login matching ``login`` case-insensitively, or ``None`` when not listed."""
@@ -70,7 +74,8 @@ class GitHubSettings(ConfigurationSlice):
         installed on. Default: none (GitHub not configured).
 
     Environment only:
-        GITHUB__PRIVATE_KEY: the app's PEM private key; ``\\n`` escapes are accepted for newlines.
+        GITHUB__PRIVATE_KEY: the app's PEM RSA private key, loaded at boot; ``\\n`` escapes are
+        accepted for newlines.
         A tenant entry needs the key and the key needs a tenant entry, so GitHub is never half
         configured. GitHub refuses Codespaces and Actions secret names starting ``GITHUB_``, so a
         developer's key comes from their own app/.env.
@@ -94,9 +99,22 @@ class GitHubSettings(ConfigurationSlice):
             raise ValueError("GITHUB__PRIVATE_KEY is required when [github.tenant] is set")
         if self.tenant is None and key:
             raise ValueError("GITHUB__PRIVATE_KEY is set but [github.tenant] is not")
-        if key and "-----BEGIN" not in key:
-            raise ValueError("GITHUB__PRIVATE_KEY must be a PEM private key")
+        if key and not _is_rsa_private_key(self.private_key_pem()):
+            raise ValueError("GITHUB__PRIVATE_KEY must be a PEM-encoded RSA private key")
         return self
+
+    def private_key_pem(self) -> str:
+        """Return the app's private key as PEM text, with ``\\n`` escapes turned into newlines."""
+        return self.private_key.get_secret_value().replace("\\n", "\n")
+
+
+def _is_rsa_private_key(pem: str) -> bool:
+    """Load the key with no network call; the outcome is a bool so no parser error can carry key material."""
+    try:
+        key = serialization.load_pem_private_key(pem.encode(), password=None)
+    except ValueError, TypeError, UnsupportedAlgorithm:
+        return False
+    return isinstance(key, rsa.RSAPrivateKey)
 
 
 @lru_cache(maxsize=1)

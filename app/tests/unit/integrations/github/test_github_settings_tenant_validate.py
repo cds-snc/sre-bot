@@ -10,10 +10,12 @@ failure names the key at fault, and no failure text carries the private key.
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from contracts.configuration import ConfigurationError
 from integrations.github.settings import GitHubSettings
-from tests.unit.integrations.github.conftest import TENANT, install_github_files, private_key_pem
+from tests.unit.integrations.github.conftest import TENANT, install_github_files, private_key_pem, public_key_pem
 
 pytestmark = pytest.mark.unit
 
@@ -52,6 +54,43 @@ def test_a_key_that_is_not_a_pem_fails_without_echoing_it(tmp_path: Path, monkey
     assert "ghp_not-a-pem-0001" not in str(raised.value)
 
 
+def _ec_private_key_pem() -> str:
+    key = ec.generate_private_key(ec.SECP256R1())
+    return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode(
+        "ascii"
+    )
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        pytest.param("not-a-key -----BEGIN", id="substring"),
+        pytest.param("-----BEGIN PRIVATE KEY-----\ncorrupt\n-----END PRIVATE KEY-----", id="corrupt"),
+        pytest.param(public_key_pem(), id="public"),
+        pytest.param(_ec_private_key_pem(), id="ec"),
+    ],
+)
+def test_a_key_that_does_not_load_as_an_rsa_private_key_fails_without_echoing_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """The key is loaded at boot, so a key that cannot sign RS256 fails here, not on the first request."""
+    install_github_files(tmp_path, environment=TENANT)
+    monkeypatch.setenv("GITHUB__PRIVATE_KEY", key)
+
+    with pytest.raises(ConfigurationError, match="RSA private key") as raised:
+        GitHubSettings()
+
+    body = [line for line in key.splitlines() if not line.startswith("-----")]
+    assert [line for line in body if line in str(raised.value)] == []
+
+
+def test_a_key_with_escaped_newlines_loads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    install_github_files(tmp_path, environment=TENANT)
+    monkeypatch.setenv("GITHUB__PRIVATE_KEY", private_key_pem().replace("\n", "\\n"))
+
+    assert GitHubSettings().private_key_pem() == private_key_pem()
+
+
 @pytest.mark.parametrize(
     "organizations",
     [
@@ -75,7 +114,18 @@ def test_an_invalid_organisation_list_fails_naming_it(
         GitHubSettings()
 
 
-@pytest.mark.parametrize("api_url", ["http://api.github.com", "api.github.com", ""])
+@pytest.mark.parametrize(
+    "api_url",
+    [
+        "http://api.github.com",
+        "api.github.com",
+        "",
+        "https://github.example/api/v3?tenant=x",
+        "https://github.example/api/v3?",
+        "https://github.example/api/v3#frag",
+        "https://user:pass@github.example/api/v3",
+    ],
+)
 def test_an_api_url_off_https_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, api_url: str) -> None:
     install_github_files(tmp_path, environment=_entry(extra=f'api_url = "{api_url}"\n'))
     monkeypatch.setenv("GITHUB__PRIVATE_KEY", private_key_pem())
