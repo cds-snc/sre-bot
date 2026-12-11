@@ -41,7 +41,9 @@ def _accepts_text(annotation: Any) -> bool:
     if typing.get_origin(annotation) in (UnionType, typing.Union):
         return any(_accepts_text(member) for member in typing.get_args(annotation) if member is not NoneType)
     return (
-        annotation is str or (isinstance(annotation, type) and issubclass(annotation, str)) or annotation.__name__ == "EmailStr"
+        annotation is str
+        or (isinstance(annotation, type) and issubclass(annotation, str))
+        or getattr(annotation, "__name__", None) == "EmailStr"
     )
 
 

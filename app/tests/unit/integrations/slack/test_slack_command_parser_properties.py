@@ -5,7 +5,8 @@ choice and CSV options with aliases, a multiple-value option, and a required pos
 Hypothesis draws two kinds of text up to Slack's 4,000-character command limit: arbitrary
 Unicode, and text assembled from the parser's own syntax (flags, aliases, quotes, escapes,
 commas, equals signs) so that cases reach validation, not only tokenization. The assertion is
-the parser's documented contract: a dict keyed by argument name, or ArgumentParsingError.
+the parser's documented contract: ArgumentParsingError, or a dict keyed only by declared
+argument names that holds the required positional and the defaulted option.
 """
 
 import pytest
@@ -28,6 +29,8 @@ ARGUMENTS = [
     Argument(name="--label", type=ArgumentType.STRING, allow_multiple=True),
     Argument(name="group_id", type=ArgumentType.STRING, required=True),
 ]
+
+DECLARED = {argument.get_canonical_name() for argument in ARGUMENTS}
 
 SYNTAX = st.sampled_from(
     [
@@ -69,10 +72,12 @@ COMMAND_LIKE = st.lists(st.one_of(SYNTAX, st.text(max_size=12)), max_size=60).ma
 @example("--count " + "9" * 5000)
 @example("--label a --label b g")
 def test_command_text_parses_or_raises_argument_parsing_error(text: str) -> None:
-    """The parser returns a dict of the declared arguments or raises ArgumentParsingError."""
+    """The parser returns the declared arguments, the required positional and the default included, or raises ArgumentParsingError."""
     parser = CommandArgumentParser(ARGUMENTS)
     try:
         result = parser.parse(text)
     except ArgumentParsingError:
         return
-    assert isinstance(result, dict)
+    assert set(result) <= DECLARED
+    assert isinstance(result["group_id"], str)
+    assert "--count" in result

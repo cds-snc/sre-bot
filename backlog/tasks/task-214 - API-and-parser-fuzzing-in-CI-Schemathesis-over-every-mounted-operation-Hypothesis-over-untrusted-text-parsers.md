@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-10T22:25:00Z'
-updated_date: '2026-12-11T00:32:00Z'
+updated_date: '2026-12-11T00:48:00Z'
 labels:
   - security
   - testing
@@ -60,7 +60,7 @@ Approved 2026-12-10 (human, H68; SEC.2 plan, OQ3 (a), OQ4 (a) later, OQ5 (a)). R
    - Budget: `max_examples` comes from a registered Hypothesis profile, `fuzz-ci` (OQ3). The suite must stay inside testing.md's ten-minute CI budget, and the run time is measured at implementation.
 3. **Hypothesis property tests, one file per parser**, `tests/unit/...` named by domain:
    - `integrations/slack/parser.parse` and `commands.parse_command`/`parse_flags`: any text up to Slack's 4,000-character command cap returns a result or raises `ArgumentParsingError`, and nothing else.
-   - The incident `_parse_metadata` decoders (`features/incident/comms/entrypoints/slack.py:609`, `response/entrypoints/slack_roles.py:245`, `slack_show.py`/`slack_declare.py` `_parse`, `postmortem/entrypoints/slack.py:616` `read_metadata`): any string up to 3,000 characters returns a dict or the documented empty value. No consolidation in this task (OQ5).
+   - The incident `_parse_metadata` decoders (`features/incident/comms/entrypoints/slack.py:609`, `response/entrypoints/slack_roles.py:245`, `slack_show.py`/`slack_declare.py` `_parse`, `postmortem/entrypoints/slack_views.py` `read_metadata` (called at `postmortem/entrypoints/slack.py:616`)): any string up to 3,000 characters returns a dict or the documented empty value. No consolidation in this task (OQ5).
    - `GeolocateRequest` and `/geolocate/{ip}` path values: Schemathesis covers these through the API suite.
 4. **Fixes for what the suites find**, in this PR when each is local and small. A finding that needs a design decision becomes a task, and the suite stays green only by fixing it, never by excluding it silently. Any exclusion is listed in the test with a reason and a task id comment, and is reviewed.
 5. **Access schemas** (`packages/access/request/schemas.py`, `sync/schemas.py`): `max_length` on every string. The values are typed settings only where policy, otherwise fixed by the data's own limits (an email is at most 254). Dormant in production (OWASP API4).
