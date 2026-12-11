@@ -1,8 +1,10 @@
 """Unit tests for the [webhooks] SNS sender-account keys: their bounds and what each environment resolves.
 
 The slice is built from keyword arguments for the bounds, and from the real loader for each
-environment's checked-in files. Production's accounts are asserted by count and shape only, so no
-account id is repeated in a test.
+development environment's checked-in files. A deployment's own list and mode are its
+organisation's values, so no test reads the production file: the validator is exercised through
+keyword arguments, and the plugin builds the slice when it registers its job at startup, so an
+invalid deployed file fails boot.
 """
 
 from collections.abc import Iterator
@@ -66,13 +68,4 @@ def test_development_environments_list_no_sender_account(environment: str) -> No
     settings = WebhooksSettings()
 
     assert settings.sns_sender_accounts == ()
-    assert settings.sns_sender_account_mode is SnsSenderMode.REPORT_ONLY
-
-
-def test_production_lists_its_sender_accounts_and_reports_only() -> None:
-    install_configuration_files(load_configuration_files("production"))
-
-    settings = WebhooksSettings()
-
-    assert len(settings.sns_sender_accounts) == 22
     assert settings.sns_sender_account_mode is SnsSenderMode.REPORT_ONLY
