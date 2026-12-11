@@ -1,0 +1,3 @@
+# A deployment-shaped file for the env-name coverage audit tests: one vendor with a tenant entry.
+[notify.tenant]
+api_url = "https://notify.example.test"

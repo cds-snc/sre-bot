@@ -1,19 +1,22 @@
 """The app factory refuses to build a production app with the dev bypass switched on.
 
 ENVIRONMENT is set per test and the identity and security providers are cleared,
-so create_app runs the real configuration phase on the checked-in files for that
-environment. The security slice is built without the .env file, so only the
-SECURITY__ variables a test sets reach it.
+so create_app runs the real configuration phase. A production case reads a
+production file the test writes, empty, beside a copy of the checked-in base file,
+so the rule is shown for any deployment's values; the local case reads the
+checked-in local file. The security slice is built without the .env file, so only
+the SECURITY__ variables a test sets reach it.
 """
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
 from contracts.configuration import ConfigurationError
 from infrastructure.security.settings import SecuritySettings, get_security_settings
 from server import server
-from server.configuration import get_identity_settings
+from server.configuration import CONFIG_DIR, get_identity_settings
 
 pytestmark = pytest.mark.unit
 
@@ -31,6 +34,15 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     get_security_settings.cache_clear()
 
 
+@pytest.fixture
+def production_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty production file beside the checked-in base file, read in place of app/config."""
+    (tmp_path / "base.toml").write_text((CONFIG_DIR / "base.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "production.toml").write_text("", encoding="utf-8")
+    monkeypatch.setattr("server.configuration.loader.CONFIG_DIR", tmp_path)
+    return tmp_path
+
+
 @pytest.mark.parametrize(
     ("name", "value", "named"),
     [
@@ -39,7 +51,7 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     ],
 )
 def test_production_with_the_bypass_switched_on_fails_before_building(
-    monkeypatch: pytest.MonkeyPatch, name: str, value: str, named: str
+    production_files: Path, monkeypatch: pytest.MonkeyPatch, name: str, value: str, named: str
 ) -> None:
     """The bypass flag or a bypass token present in production stops the factory, naming the setting."""
     monkeypatch.setenv("ENVIRONMENT", "production")
@@ -49,7 +61,7 @@ def test_production_with_the_bypass_switched_on_fails_before_building(
         server.create_app()
 
 
-def test_production_with_the_bypass_off_builds(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_production_with_the_bypass_off_builds(production_files: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """With neither the flag nor a token, production builds as usual."""
     monkeypatch.setenv("ENVIRONMENT", "production")
 

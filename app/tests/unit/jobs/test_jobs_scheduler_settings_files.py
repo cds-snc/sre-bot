@@ -3,8 +3,8 @@
 The slice is built on installed configuration files, either a base file
 written under tmp_path or the checked-in files, with SCHEDULER__ variables
 removed and the developer's .env ignored, so only the files and the variables a
-test sets decide the values. The checked-in files are pinned because a wrong
-production value silently stops every scheduled job.
+test sets decide the values. The development files are pinned: they leave the
+scheduler off and keep the base margin.
 """
 
 from pathlib import Path
@@ -60,7 +60,7 @@ def test_a_negative_lease_hold_margin_is_rejected(tmp_path: Path) -> None:
         SchedulerSettings()
 
 
-@pytest.mark.parametrize("environment", ["production", "local", "ci"])
+@pytest.mark.parametrize("environment", ["local", "ci"])
 def test_configuration_files_hold_a_lease_until_five_seconds_before_the_next_tick(environment: str) -> None:
     """The checked-in margin is pinned: the hold derived from it must stay under the interval."""
     install_configuration_files(load_configuration_files(environment))
@@ -82,11 +82,11 @@ def test_an_unknown_scheduler_key_fails_naming_it(tmp_path: Path) -> None:
         SchedulerSettings()
 
 
-@pytest.mark.parametrize(("environment", "enabled"), [("production", True), ("local", False), ("ci", False)])
-def test_configuration_files_run_scheduled_jobs_in_production_only(environment: str, enabled: bool) -> None:
+@pytest.mark.parametrize("environment", ["local", "ci"])
+def test_development_files_leave_the_scheduler_off(environment: str) -> None:
     install_configuration_files(load_configuration_files(environment))
 
-    assert SchedulerSettings().enabled is enabled
+    assert SchedulerSettings().enabled is False
 
 
 def test_get_scheduler_settings_returns_one_instance() -> None:

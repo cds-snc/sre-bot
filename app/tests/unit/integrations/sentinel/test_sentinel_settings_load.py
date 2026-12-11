@@ -14,7 +14,7 @@ import pytest
 
 from contracts.configuration import ConfigurationError, ConfigurationSlice, install_configuration_files
 from integrations.sentinel.settings import SentinelSettings, get_sentinel_settings
-from server.configuration.loader import TomlConfigurationFiles, load_configuration_files
+from server.configuration.loader import TomlConfigurationFiles
 
 pytestmark = pytest.mark.unit
 
@@ -100,10 +100,3 @@ def test_an_unknown_key_in_the_table_fails_the_slice(tmp_path: Path) -> None:
 
     with pytest.raises(ConfigurationError, match="unknown"):
         SentinelSettings()
-
-
-def test_production_sets_the_log_type() -> None:
-    """production.toml sets the Sentinel log type the production workspace expects."""
-    install_configuration_files(load_configuration_files("production"))
-
-    assert SentinelSettings().log_type == "SREBot"

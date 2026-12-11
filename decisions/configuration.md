@@ -96,7 +96,7 @@ A system reached in more than one role holds one least-privilege credential per 
 - CI (same script): each table in a configuration file is named by exactly one slice's `toml_table_header`, and every table a slice names is in `base.toml`.
 - CI (same script): a slice on the configuration files reads only `<TABLE>__` names or a platform-provided name, and never a name in the SDK and runtime namespaces; slices still on flat names are held to this once they move onto the files.
 - Env-name audit (`bin/audit_env_names.py`, run by `bin/env-checks.zsh`): its runtime names are the platform-provided names (read from the ownership script, not repeated), the AWS SDK's credential-chain names and the `AWS_ENDPOINT_URL*`, `UVICORN_*` and `OTEL_*` prefixes. This is deliberately narrower than the SDK and runtime namespaces a slice may never declare: an unread `AWS_BUCKET` is still reported. A classification test pins both side by side.
-- Unit test: `base.toml` and one file per `ENVIRONMENT` value exist and parse.
+- Unit test: `base.toml` and the development files (`ci.toml`, `local.toml`) exist and parse, and every file is named for an `ENVIRONMENT` value. A deployment's file is parsed and validated by `make check-deploy-configuration` ([plugins.md](plugins.md)), never by a test ([testing.md](testing.md)).
 - Boot test: a missing configuration file, malformed TOML or an unknown key in a slice's table fails boot naming the file, table and key.
 - Boot test: every plugin entry point has an enablement key in the base file.
 - Boot test: a disabled plugin's slice is never validated; an enabled feature with a missing required key aborts boot with an event naming the key; an enabled plugin whose required vendor has no tenant entry aborts boot naming the key.
@@ -188,3 +188,4 @@ Tolerated until closed:
 - 2026-11-25: `[incident_postmortem]` holds the retro meeting search policy (local window, weekdays, duration, step, search days, start offset default and maximum, `optional_quorum_percent`) and `holiday_lookup_failure` (`proceed` or `refuse`, default `proceed`) as typed keys with base.toml defaults, under the 2026-11-18 rule; the window's zone is `[incident_core] time_zone` (2026-11-30 rule) (TASK-145.10.3).
 - 2026-12-07: the legacy `"incidents"` table literal left with `modules/incident/db_operations.py`, deleted with `/sre dev incident` (TASK-145.12.4).
 - 2026-12-09: the Google customer id is non-public only (a stray mention among the values that stay in files is removed); a granting group stays in the files by id or address (TASK-131.2.1, human).
+- 2026-12-11: the configuration files' unit test covers the development files only; the deployment's file is validated by the deploy configuration check (testing.md, plugins.md; human).

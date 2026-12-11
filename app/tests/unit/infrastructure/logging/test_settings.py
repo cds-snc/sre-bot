@@ -2,16 +2,13 @@
 
 LoggingSettings reads the [logging] table of the checked-in configuration files
 (installed by the root conftest for ENVIRONMENT=ci) with LOGGING__ environment
-overrides. The production test installs base.toml and production.toml from
-app/config through the real loader, so it shows what production runs with.
-The .env file is disabled where an environment value is asserted.
+overrides. The .env file is disabled where an environment value is asserted.
 """
 
 import pytest
 
-from contracts.configuration import ConfigurationSlice, install_configuration_files
+from contracts.configuration import ConfigurationSlice
 from infrastructure.logging.settings import LoggingSettings, get_logging_settings
-from server.configuration import load_configuration_files
 
 pytestmark = pytest.mark.unit
 
@@ -25,15 +22,6 @@ class TestLoggingSettingsSlice:
         assert config.get("toml_table_header") == ("logging",)
         assert config.get("env_prefix") == "LOGGING__"
         assert config.get("extra") == "forbid"
-
-    def test_production_files_give_info_level_and_no_extra_keys(self):
-        """Production log output is unchanged: the level stays INFO and no extra keys are redacted."""
-        install_configuration_files(load_configuration_files("production"))
-
-        settings = LoggingSettings(_env_file=None)
-
-        assert settings.log_level == "INFO"
-        assert settings.redaction_extra_keys == ()
 
 
 class TestLoggingSettingsEnvParsing:
