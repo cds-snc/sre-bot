@@ -3,10 +3,10 @@ id: TASK-31
 title: >-
   Distributed rate limiting: shared storage, Retry-After, per-principal keys,
   default route coverage
-status: In Progress
+status: Done
 assignee: []
 created_date: 2026-07-07 19:56
-updated_date: '2026-12-11T19:48:00Z'
+updated_date: '2026-12-11T21:12:00Z'
 labels:
   - security
   - phase-4
@@ -61,3 +61,9 @@ Subtasks, one PR each, in order: TASK-31.1 terraform (cache, IAM user, security 
 
 2026-12-11 (TASK-31.3): two criteria reworded to what shipped: the legacy webhook limit counts per replica, because its URL id is a credential and must not be a key in the shared store, and no route is exempt by a setting. local and ci inherit base.toml's in-process store. Done once TASK-31.3's post-deploy check passes.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Rate limits are shared across replicas on ElastiCache Serverless Valkey through the RateLimiter contract, failing open, with SlowAPI removed (TASK-31.1 #1985, TASK-31.2 #1988 and #1991, TASK-31.3 #1993).
+<!-- SECTION:FINAL_SUMMARY:END -->
