@@ -90,6 +90,10 @@ jobs:
         working-directory: ./app
         run: make check-test-seams
 
+      - name: Deploy configuration check
+        working-directory: ./app
+        run: make check-deploy-configuration
+
       - name: Task reference freeze check
         working-directory: ./app
         run: make check-task-references

@@ -24,10 +24,10 @@ def _clean(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize(
     ("environment", "channel_id", "oncall_group_id"),
-    [("local", "C033L7RGCT0", ""), ("ci", "C033L7RGCT0", ""), ("production", "CNWA63606", "S0BNW0G8CFK")],
+    [("local", "C033L7RGCT0", ""), ("ci", "C033L7RGCT0", "")],
 )
 def test_values_per_environment(environment: str, channel_id: str, oncall_group_id: str) -> None:
-    """Each environment file chooses the channel and the on-call group."""
+    """Each development file chooses the channel and the on-call group."""
     install_configuration_files(load_configuration_files(environment))
 
     settings = NotifyApiKeyLeakSettings()
@@ -63,7 +63,7 @@ def test_the_bounds_have_defaults() -> None:
     assert (settings.post_timeout_seconds, settings.max_value_chars) == (2, 200)
 
 
-@pytest.mark.parametrize("environment", ["local", "ci", "production"])
+@pytest.mark.parametrize("environment", ["local", "ci"])
 def test_one_revocation_and_one_post_fit_the_inbox_deadline(environment: str) -> None:
     """The handler runs inside [webhooks] inline_processing_deadline_seconds: a bound past it is always cancelled."""
     install_configuration_files(load_configuration_files(environment))

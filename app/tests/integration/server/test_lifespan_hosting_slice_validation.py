@@ -1,7 +1,7 @@
 """Integration tests for the hosting slices in lifespan's configuration phase.
 
 The real lifespan runs with every later phase stubbed, so only the configuration phase does
-real work. The directory, audit and coordination slices are built from a copy of the checked-in
+real work. The directory, audit and coordination slices are built from a copy of the checked-in base and ci
 files with their caches cleared and the .env file disabled. An unknown or deleted key in
 [directory], [audit] or [coordination] must stop startup with a ConfigurationError naming the
 key, before the lifespan yields and before core services are built; the checked-in files boot.
@@ -26,6 +26,13 @@ from server.configuration.loader import CONFIG_DIR, load_configuration_files
 from tests.factories.lifespan import lifespan
 
 pytestmark = pytest.mark.integration
+
+
+def _copy_development_files(directory: Path) -> None:
+    """Copy the checked-in base and ci files, the only ones these boots read, into the directory."""
+    directory.mkdir()
+    for name in ("base.toml", "ci.toml"):
+        shutil.copyfile(CONFIG_DIR / name, directory / name)
 
 
 @pytest.fixture(autouse=True)
@@ -70,7 +77,7 @@ def _stub_later_phases(stack: ExitStack) -> AsyncMock:
 
 
 def _with_ci_file_lines(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lines: str) -> None:
-    shutil.copytree(CONFIG_DIR, tmp_path / "config")
+    _copy_development_files(tmp_path / "config")
     with (tmp_path / "config" / "ci.toml").open("a", encoding="utf-8") as ci_file:
         ci_file.write(lines)
     monkeypatch.setattr(
