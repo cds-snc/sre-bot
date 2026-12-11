@@ -71,6 +71,23 @@
           "slack_name": "GC Forms - Operations Lead"
         }
       ]
+    },
+    {
+      "opsgenie_schedule_id": "2be688d9-7a2b-4bfc-bcbe-8c7565fe3b9c",
+      "slack_handle": "gcds-oncall",
+      "slack_name": "GC Design System On-Call",
+      "rotations": [
+        {
+          "opsgenie_rotation_name": "Incident Commander",
+          "slack_handle": "gcds-ic",
+          "slack_name": "GC Design System - Incident Commander"
+        },
+        {
+          "opsgenie_rotation_name": "Ops Lead",
+          "slack_handle": "gcds-ol",
+          "slack_name": "GC Design System - Operations Lead"
+        }
+      ]
     }
   ]
 }
