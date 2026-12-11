@@ -20,6 +20,7 @@ import pytest
 from fastapi import FastAPI
 from structlog.testing import capture_logs
 
+from capabilities.cloud_accounts.settings import get_cloud_accounts_settings
 from contracts.configuration import ConfigurationError
 from features.cloud_operations.spending.settings import get_cloud_operations_spending_settings
 from features.incident.common.settings import get_incident_core_settings
@@ -437,3 +438,15 @@ async def test_maxmind_unknown_key_in_the_table_fails_boot_naming_the_key(
     _with_ci_file_lines(monkeypatch, tmp_path, '\n[maxmind]\ndb_path = "./geodb/GeoLite2-City.mmdb"\n')
 
     await _boot_fails_naming("db_path")
+
+
+@pytest.mark.parametrize("key", ["max_groups", "max_accounts"])
+async def test_a_cloud_accounts_bound_below_one_fails_boot_naming_the_key(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
+    """The capability's slice validates at boot even when no organisations role would ever read it."""
+    monkeypatch.setenv(f"CLOUD_ACCOUNTS__{key.upper()}", "0")
+    get_cloud_accounts_settings.cache_clear()
+
+    try:
+        await _boot_fails_naming(key)
+    finally:
+        get_cloud_accounts_settings.cache_clear()

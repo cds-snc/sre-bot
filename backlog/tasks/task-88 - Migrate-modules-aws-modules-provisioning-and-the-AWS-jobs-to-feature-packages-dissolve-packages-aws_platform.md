@@ -74,6 +74,7 @@ This task decides the feature boundaries per decisions/feature-packages.md and d
 
 2026-12-08 (TASK-28.5, human-approved Q1): see TASK-131's note: the access domain refusals stay PERMANENT_ERROR until their routes move to permissions; that move decides whether they become PERMISSION_DENIED (403).
 
+2026-12-11 (TASK-210.2 plan v2, human-approved): Organizations reads by account group are promoted to a capability, capabilities/cloud_accounts (TASK-210.2.1); the second consumer is the webhooks SNS sender floor (TASK-210.2.2). When account health and spending move into features, they read accounts through that capability instead of a Path B Organizations adapter, and its adapter absorbs the operations they need.
 2026-12-11 (found by the 'Tests read no deployment's configuration file' PR): packages/access/common/settings.py AccessPermissionSetsSettings ([access_permission_sets], get_access_permission_sets_settings) has no production reader; only tests build it. With AC #4 (permission sets move into the owning feature's slice) delete it in this task: the class and its getter, the [access_permission_sets] table in base.toml, its tests (test_configuration_files_aws.py permission-set test, test_configuration_settings_production_names.py row, the plugin configuration summary fixture use) and, after deploy, the two ACCESS_PERMISSION_SETS__ SSM names in terraform/ssm.tf (deploy-checks: SSM name change).
 <!-- SECTION:NOTES:END -->
 

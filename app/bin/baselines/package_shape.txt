@@ -11,3 +11,7 @@
 # TASK-145.13 deletes the legacy upgrade job and its runner once production reports nothing pending.
 features/incident/core/legacy_upgrade.py
 features/incident/response/legacy_upgrade_job.py
+
+# TASK-210.2.2 gives the cloud accounts capability its first consumer, the webhooks capability, and
+# lets the README rule accept a capability consumer reached through its api.py (contract s).
+capabilities/cloud_accounts:readme-consumers
