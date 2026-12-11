@@ -1,4 +1,4 @@
-"""Unit tests for the host's rate limiter: its selection by store URI, its boot probe and its close.
+"""Unit tests for the host's rate limiter: its selection by store URI, its boot probe, its cancellation at shutdown, and the limiter's close.
 
 The rate-limit store settings provider read by server.services returns settings
 built in the test, and the ambient IAM credential provider is replaced with a
@@ -118,3 +118,37 @@ async def test_startup_probes_the_store_in_the_background_and_the_registry_close
 
     assert "rate_limit_store_ready" in [entry["event"] for entry in logs]
     closed.assert_awaited_once()
+
+
+async def test_shutdown_cancels_a_pending_probe_before_it_closes_the_limiter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A probe still waiting on the store at shutdown is cancelled and awaited, then the limiter is closed."""
+    _use_settings(monkeypatch)
+    monkeypatch.setattr("server.services.get_aws_client", MagicMock())
+    monkeypatch.setattr("server.configured_systems.get_slack_settings", lambda: MagicMock(tenant=None))
+    monkeypatch.setattr("server.configured_systems.get_google_workspace_settings", lambda: MagicMock(tenant=None))
+    order: list[str] = []
+    started = asyncio.Event()
+
+    async def hanging_probe(self: InMemoryRateLimiter) -> bool:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            order.append("probe cancelled")
+            raise
+        return True
+
+    async def recording_close(self: InMemoryRateLimiter) -> None:
+        order.append("limiter closed")
+
+    monkeypatch.setattr(InMemoryRateLimiter, "probe", hanging_probe)
+    monkeypatch.setattr(InMemoryRateLimiter, "aclose", recording_close)
+    registry = svcs.Registry()
+
+    with capture_logs() as logs:
+        await initialize_core_services(registry, structlog.get_logger())
+        await started.wait()
+        await registry.aclose()
+
+    assert order == ["probe cancelled", "limiter closed"]
+    assert "rate_limit_store_ready" not in [entry["event"] for entry in logs]

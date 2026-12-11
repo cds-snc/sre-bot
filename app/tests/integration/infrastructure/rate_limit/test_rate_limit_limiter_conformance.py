@@ -5,8 +5,10 @@ storage, and the Valkey adapter on a real Valkey server (skipped when
 RATE_LIMIT_STORE_TEST_URI is unset). Every store is held to the same moving-window
 contract: a key is allowed up to the policy's amount and then refused with a
 positive retry-after, keys and scopes count apart, and two limiters on one store
-enforce one combined limit. A healthy store never marks a decision degraded.
+enforce one combined limit, also when their acquisitions run concurrently. A healthy store never marks a decision degraded.
 """
+
+import asyncio
 
 import pytest
 
@@ -60,6 +62,15 @@ class TestRateLimiterConformance:
         decisions = [await limiter.acquire(POLICY, key) for limiter in (first, second, first, second)]
 
         assert [decision.allowed for decision in decisions] == [True, True, True, False]
+
+    async def test_concurrent_acquisitions_on_two_limiters_never_exceed_the_amount(self, rate_limiter_and_sibling):
+        first, sibling = rate_limiter_and_sibling
+        second = await sibling()
+        key = ("address", "198.51.100.8")
+
+        decisions = await asyncio.gather(*(limiter.acquire(POLICY, key) for limiter in (first, second) * 4))
+
+        assert sum(decision.allowed for decision in decisions) == POLICY.amount
 
     async def test_probe_reports_a_healthy_store(self, rate_limiter):
         assert await rate_limiter.probe() is True

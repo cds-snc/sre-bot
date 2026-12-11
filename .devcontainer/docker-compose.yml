@@ -14,10 +14,17 @@ services:
   valkey:
     image: "valkey/valkey:8.1@sha256:d7fbb828d41b0d6859be1f33d53f65b5f7c3f07a4052e6b83b3b3664d2f147cd"
     container_name: valkey
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
   app:
     depends_on:
-      - dynamodb-local
-      - valkey
+      dynamodb-local:
+        condition: service_started
+      valkey:
+        condition: service_healthy
     build:
       context: ..
       dockerfile: .devcontainer/Dockerfile

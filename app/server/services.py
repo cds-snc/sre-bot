@@ -7,6 +7,7 @@ dependencies through their constructors.
 """
 
 import asyncio
+import contextlib
 import threading
 from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import AbstractContextManager
@@ -116,8 +117,18 @@ CORE_SERVICES: tuple[CoreService, ...] = (
     CoreService(RateLimiter, _build_rate_limiter, close=_close_rate_limiter),
 )
 
-# Background tasks the host started, held until done so they are not collected mid-run.
-_background_tasks: set[asyncio.Task[None]] = set()
+
+@dataclass(frozen=True)
+class RateLimitStoreProbe:
+    """The boot probe of the rate-limit store, registered so the registry's close ends it."""
+
+    task: asyncio.Task[None]
+
+    async def cancel(self) -> None:
+        """Cancel the probe if it is still running and wait for it to end."""
+        self.task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await self.task
 
 
 class _Once:
@@ -180,9 +191,9 @@ async def initialize_core_services(registry: svcs.Registry, logger: BoundLogger)
         limiter = await container.aget(RateLimiter)
     log.info("core_services_initialized", count=len(CORE_SERVICES))
     # Boot never waits on the store: the probe runs beside startup and only logs.
-    task = asyncio.create_task(probe_rate_limit_store(limiter, logger.bind(phase="rate_limit_store_probe")))
-    _background_tasks.add(task)
-    task.add_done_callback(_background_tasks.discard)
+    # Registered after the limiter, so the registry's close (in reverse order) ends the probe before closing the limiter.
+    probe = RateLimitStoreProbe(asyncio.create_task(probe_rate_limit_store(limiter, logger.bind(phase="rate_limit_store_probe"))))
+    registry.register_value(RateLimitStoreProbe, probe, on_registry_close=probe.cancel)
 
 
 class SvcsServiceScopeOpener:
