@@ -7,8 +7,9 @@ marked degraded; the ERROR event rate_limit_store_unavailable is logged once per
 report interval per instance, naming the error type and never the key or the
 exception text. The same holds for failures the client raises outside its own
 error family: a cluster that cannot be discovered, and a credential provider that
-raises; the line then also names the cause's type. The probe of an unreachable
-store reports False.
+raises; the line then also names the cause's type. Each line carries exactly the
+event, its level, the error type and, when present, the cause type, so any added
+field fails the test. The probe of an unreachable store reports False.
 """
 
 import asyncio
@@ -55,6 +56,12 @@ class _BrokenCredentials(CredentialProvider):
         raise RuntimeError("no credentials")
 
 
+REPORT_FIELD_SETS = (
+    {"event", "log_level", "error_type"},
+    {"event", "log_level", "error_type", "cause_type"},
+)
+
+
 def _unavailable(logs: list[MutableMapping[str, Any]]) -> list[MutableMapping[str, Any]]:
     return [entry for entry in logs if entry["event"] == "rate_limit_store_unavailable"]
 
@@ -87,7 +94,7 @@ async def test_unavailable_is_reported_once_per_interval_without_the_key():
     assert len(reports) == 2
     for report in reports:
         assert report["log_level"] == "error"
-        assert set(report) <= {"event", "log_level", "error_type", "cause_type"}
+        assert set(report) in REPORT_FIELD_SETS
         assert KEY[1] not in repr(report)
 
 
@@ -137,6 +144,7 @@ async def test_an_undiscoverable_cluster_fails_open_and_names_the_cause_type():
     assert decision.allowed and decision.degraded
     reports = _unavailable(logs)
     assert [(report["error_type"], report["cause_type"]) for report in reports] == [("ValkeyClusterException", "ConnectionError")]
+    assert [set(report) for report in reports] == [REPORT_FIELD_SETS[1]]
 
 
 async def test_a_credential_provider_that_raises_fails_open_on_acquire_and_probe():
@@ -157,4 +165,6 @@ async def test_a_credential_provider_that_raises_fails_open_on_acquire_and_probe
 
     assert decision.allowed and decision.degraded
     assert healthy is False
-    assert [report["cause_type"] for report in _unavailable(logs)] == ["RuntimeError"]
+    reports = _unavailable(logs)
+    assert [report["cause_type"] for report in reports] == ["RuntimeError"]
+    assert [set(report) for report in reports] == [REPORT_FIELD_SETS[1]]
