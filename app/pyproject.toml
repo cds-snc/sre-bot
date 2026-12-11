@@ -25,7 +25,6 @@ dependencies = [
     "python-i18n>=0.3.9",
     "requests>=2.34.2",
     "limits[async-valkey]>=5.8.0",
-    "slowapi>=0.1.10",
     "schedule>=1.2.2",
     "slack-bolt>=1.30.0",
     "structlog>=26.1.0",

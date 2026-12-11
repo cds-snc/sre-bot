@@ -1,6 +1,11 @@
 # Overrides of base.toml for ENVIRONMENT=ci, key by key.
 # Never put a secret here: secrets come from the environment as <SLICE>__<FIELD>.
 
+[rate_limit]
+# The generated API tests send many requests from one address and one principal.
+anonymous = "100000/minute"
+principal = "100000/minute"
+
 [notify_api_key_leak]
 channel_id = "C033L7RGCT0"
 oncall_group_id = ""

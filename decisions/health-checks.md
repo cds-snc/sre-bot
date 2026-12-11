@@ -16,7 +16,7 @@ Four independent health-check mechanisms exist for the one running service, each
 - **ALB target-group health check** (`terraform/alb.tf`) — routing/failover; `interval=10s`, `path=/version`, `healthy_threshold=2`/`unhealthy_threshold=2` (faster than AWS's defaults of 30s/5/2).
 - **Route53 health check** (`terraform/route53.tf`, `aws_route53_health_check.sre_bot_healthcheck`) — DNS-level; `request_interval=30s`, `resource_path=/version`.
 
-`/version`/`/health` (`app/api/routes/system.py`) are static endpoints with no dependency calls, already rate-limited (50/min) with a code comment naming the ALB/Route53 cadence explicitly. The combined volume (≈3 ALB nodes × 2 tasks × 6/min, plus ≈15-18 Route53 checkers × 2/min) accounts for the observed ~35 req/min — expected, not a defect.
+`/version`/`/health` (`app/api/routes/system.py`) are static endpoints with no dependency calls, rate-limited at 50 a minute per address and endpoint (`[rate_limit] health`, [security.md](security.md)). Each replica counts in its own memory, so a health check never waits on the rate-limit store. The combined volume (≈3 ALB nodes × 2 tasks × 6/min, plus ≈15-18 Route53 checkers × 2/min) accounts for the observed ~35 req/min — expected, not a defect.
 
 The Route53 health check is currently **unwired**: `aws_route53_record.sre_bot` is a plain ALIAS with `evaluate_target_health = false` and no failover/weighted routing policy, and no `aws_cloudwatch_metric_alarm` consumes its auto-published `AWS/Route53` `HealthCheckStatus` metric. As configured, it generates background `/version` traffic with no operational payoff today.
 
@@ -49,3 +49,4 @@ Tickets: TASK-68 (wire or remove the unwired Route53 health check), TASK-53 (the
 - 2026-09-25: every health check is static and serves as liveness and readiness; no dependency check stands behind the platform checks.
 - 2026-10-22: the service's health-check grace period exceeds boot time, because the circuit breaker counts failed health checks (TASK-111.16).
 - 2026-11-03: liveness access lines log at DEBUG, never dropped (TASK-28.2).
+- 2026-12-11: the health limit counts in each replica's memory and uses no store (TASK-31.3).

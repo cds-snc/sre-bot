@@ -1,12 +1,10 @@
 from fastapi import APIRouter, HTTPException
 
 from contracts.operations import OperationStatus
-from infrastructure.security import get_limiter
 from integrations import maxmind
 from packages.geolocate.schemas import build_open_source_map_links
 
 router = APIRouter(tags=["Geolocation"])
-limiter = get_limiter()
 
 
 # Geolocate route. Returns the country, city, latitude, and longitude of the IP address.

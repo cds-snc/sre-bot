@@ -1,23 +1,19 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 
 from contracts.configuration import host_info
-from infrastructure.security import get_limiter
 
 router = APIRouter(tags=["System"])
-limiter = get_limiter()
 
 
 # Route53 uses this as a healthcheck every 30 seconds and the alb uses this as a checkpoint every 10 seconds.
-# As a result, we are giving a generous rate limit of so that we don't run into any issues with the healthchecks
+# [rate_limit] health leaves room for both, and counts in this process so the checks need no store.
 @router.get("/version")
-@limiter.limit("50/minute")
-def get_version(request: Request):  # pylint: disable=unused-argument
+def get_version():
     """Get the version of the application."""
     return {"version": host_info().git_sha}
 
 
 @router.get("/health")
-@limiter.limit("50/minute")
-def get_health(request: Request):  # pylint: disable=unused-argument
+def get_health():
     """Healthcheck endpoint."""
     return {"status": "ok"}

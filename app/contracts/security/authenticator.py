@@ -22,7 +22,8 @@ class Authenticator(Protocol):
         an untrusted issuer or key, for another audience, expired, of another type
         than its issuer issues, or naming no subject of a known kind is UNAUTHORIZED
         with error code TOKEN_REFUSED; the result never says which check failed,
-        and the token is never logged. Token scopes are not checked: permissions
+        and the token is never logged. A caller over its rate limit is
+        PERMANENT_ERROR with CALLER_RATE_LIMITED and a retry_after. Token scopes are not checked: permissions
         are decided separately.
         """
         ...

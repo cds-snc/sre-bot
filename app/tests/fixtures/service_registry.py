@@ -12,9 +12,10 @@ import svcs
 from contracts.coordination import ConditionalWriteStore
 from contracts.languages import LanguagePolicy
 from contracts.records import RecordStore
-from contracts.security import Authenticator, Authorizer
+from contracts.security import Authenticator, Authorizer, RateLimiter
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from infrastructure.coordination import InMemoryConditionalWriteStore
+from infrastructure.rate_limit.in_memory import InMemoryRateLimiter
 from infrastructure.records.in_memory import InMemoryRecordStore
 from server.configured_systems import StaticConfiguredSystems
 from server.languages.policy import ConfiguredLanguagePolicy
@@ -44,4 +45,5 @@ def build_fake_service_registry(*, configured_tenants: Mapping[WorkplaceSystem, 
     registry.register_value(LanguagePolicy, ConfiguredLanguagePolicy(shared=("en-US", "fr-FR"), supported=("en-US", "fr-FR")))
     registry.register_value(Authenticator, StaticAuthenticator())
     registry.register_value(Authorizer, StaticAuthorizer())
+    registry.register_value(RateLimiter, InMemoryRateLimiter())
     return registry

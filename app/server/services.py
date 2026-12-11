@@ -38,6 +38,8 @@ from server.configured_systems import read_configured_systems
 from server.languages.policy import ConfiguredLanguagePolicy
 from server.languages.settings import get_language_settings
 from server.security.authenticator import JwtAuthenticator
+from server.security.rate_limited_authenticator import RateLimitedAuthenticator
+from server.security.settings import get_rate_limit_settings
 from server.tenant_verification import HostTenantVerifier
 
 logger = structlog.get_logger(__name__)
@@ -48,13 +50,14 @@ class CoreService:
     """One registration: the contract it is resolved by and how to build it.
 
     build does no network I/O: it constructs the service and validates its
-    settings only. close, when given, releases a built instance when the
-    registry closes.
+    settings only. It is called with the core services needs names, in that
+    order. close, when given, releases a built instance when the registry closes.
     """
 
     contract: type
-    build: Callable[[], object]
+    build: Callable[..., object]
     close: Callable[[Any], Awaitable[None]] | None = None
+    needs: tuple[type, ...] = ()
 
 
 def _build_record_store() -> RecordStore:
@@ -81,10 +84,16 @@ def _build_language_policy() -> LanguagePolicy:
     return ConfiguredLanguagePolicy.from_settings(get_language_settings())
 
 
-def _build_authenticator() -> Authenticator:
+def _build_authenticator(limiter: RateLimiter) -> Authenticator:
     # Builds no key-set client: the JWKS warmup stays in the security initialization,
     # and a key set is fetched on the first token.
-    return JwtAuthenticator(get_jwks_manager(), get_security_settings(), host_info().environment)
+    authenticator = JwtAuthenticator(get_jwks_manager(), get_security_settings(), host_info().environment)
+    return RateLimitedAuthenticator(authenticator, limiter, get_rate_limit_settings())
+
+
+def build_replica_rate_limiter() -> RateLimiter:
+    """A limiter counting in this process only, for the routes that must not use the shared store."""
+    return InMemoryRateLimiter()
 
 
 def _build_rate_limiter() -> RateLimiter:
@@ -113,7 +122,7 @@ CORE_SERVICES: tuple[CoreService, ...] = (
     CoreService(ConfiguredSystems, _build_configured_systems),
     CoreService(TenantVerifier, _build_tenant_verifier),
     CoreService(LanguagePolicy, _build_language_policy),
-    CoreService(Authenticator, _build_authenticator),
+    CoreService(Authenticator, _build_authenticator, needs=(RateLimiter,)),
     CoreService(RateLimiter, _build_rate_limiter, close=_close_rate_limiter),
 )
 
@@ -132,17 +141,18 @@ class RateLimitStoreProbe:
 
 
 class _Once:
-    """A factory that builds on its first call and returns that instance afterwards."""
+    """A factory that builds a service on its first call and returns that instance afterwards."""
 
-    def __init__(self, build: Callable[[], object]) -> None:
-        self._build = build
+    def __init__(self, service: CoreService) -> None:
+        self._service = service
         self._lock = threading.Lock()
         self._instances: list[object] = []
 
-    def __call__(self) -> object:
+    def __call__(self, svcs_container: svcs.Container) -> object:
         with self._lock:
             if not self._instances:
-                self._instances.append(self._build())
+                needs: list[object] = [svcs_container.get(contract) for contract in self._service.needs]
+                self._instances.append(self._service.build(*needs))
             return self._instances[0]
 
     def built(self) -> tuple[object, ...]:
@@ -162,7 +172,7 @@ def _closer(once: _Once, close: Callable[[Any], Awaitable[None]]) -> Callable[[]
 def register_core_services(registry: svcs.Registry) -> None:
     """Register every core service; each registry builds its own instances, once, and closes them with it."""
     for service in CORE_SERVICES:
-        once = _Once(service.build)
+        once = _Once(service)
         on_close = None if service.close is None else _closer(once, service.close)
         registry.register_factory(service.contract, once, on_registry_close=on_close)
 

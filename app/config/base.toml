@@ -191,6 +191,17 @@ table_name = "sre_bot_idempotency"
 record_ttl_seconds = 3600
 in_progress_ttl_seconds = 300
 
+[rate_limit]
+# How many requests one caller may make, each written amount/window (second, minute, hour or day),
+# checked at boot (decisions/security.md). Over a limit the answer is a 429 problem with Retry-After.
+# anonymous: per address, for public routes and for requests with no token or a refused one.
+# principal: per authenticated principal, across addresses. Both count on [rate_limit_store].
+# health and legacy_webhook (per webhook id and address) count in each replica's own memory.
+anonymous = "60/minute"
+principal = "600/minute"
+health = "50/minute"
+legacy_webhook = "300/minute"
+
 [rate_limit_store]
 # The store behind the rate limiter (contracts.security.RateLimiter), shared by every replica.
 # async+memory:// counts in one process; production names the ElastiCache serverless cache and
