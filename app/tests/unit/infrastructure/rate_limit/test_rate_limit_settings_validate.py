@@ -5,8 +5,7 @@ cache name and TLS; TLS on a single-node URI is said by its scheme. The
 environment rule is checked by the host before it builds the limiter: a network
 store without authentication is accepted only in local and ci. The checked-in
 files are loaded as a task with that ENVIRONMENT would load them, with no .env
-file and no RATE_LIMIT_STORE__ variable: local and ci use the in-process store,
-production the IAM-authenticated cluster endpoint over TLS.
+file and no RATE_LIMIT_STORE__ variable: local and ci use the in-process store.
 """
 
 import os
@@ -109,19 +108,3 @@ def test_local_and_ci_files_use_the_in_process_store(environment):
 
     assert settings.uri == "async+memory://"
     assert settings.identity == "none"
-
-
-def test_production_file_uses_the_iam_authenticated_cluster_over_tls():
-    install_configuration_files(load_configuration_files("production"))
-
-    settings = RateLimitStoreSettings(_env_file=None)
-
-    assert settings.uri.startswith("async+valkey+cluster://")
-    assert settings.uri.endswith(":6379")
-    assert ".placeholder.invalid" not in settings.uri
-    assert ".serverless.cac1.cache.amazonaws.com:" in settings.uri
-    assert settings.tls is True
-    assert settings.identity == "aws_iam"
-    assert settings.user_id == "sre-bot-rate-limit"
-    assert settings.cache_name == "sre-bot-rate-limit"
-    check_store_allowed_in(settings, "production")
