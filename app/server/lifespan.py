@@ -84,13 +84,13 @@ def _log_plugin_configuration_summary(logger: BoundLogger) -> None:
     logger.info("plugin_configuration_summary", phase="plugin_boot", plugins=plugins)
 
 
-def _register_legacy_handlers(bot: App, logger: BoundLogger) -> None:
+def _register_legacy_handlers(bot: App, logger: BoundLogger, scopes: ServiceScopeOpener) -> None:
     logger.debug("registering_legacy_handlers")
     role.register(bot)
     atip.register(bot)
     aws.register(bot)
     secret.register(bot)
-    webhook_helper.register(bot)
+    webhook_helper.register(bot, scopes)
     incident_helper.register(bot)
 
 
@@ -326,7 +326,7 @@ async def _serve(app: FastAPI, registry: svcs.Registry, configuration: HostConfi
         slack_app = cast(App, app.state.slack_provider.app)
         # Every request is checked against [slack.tenant] before any listener runs.
         install_slack_tenant_guard(slack_app, get_slack_settings().tenant)
-        _register_legacy_handlers(slack_app, logger)
+        _register_legacy_handlers(slack_app, logger, service_scopes)
         app.state.bot = slack_app
         app.state.socket_mode_handler = app.state.slack_provider.socket_mode_handler
         if sre_ops_settings.SRE_OPS_CHANNEL_ID:

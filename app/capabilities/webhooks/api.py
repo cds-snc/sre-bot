@@ -14,10 +14,13 @@ the legacy route applies the floor and records each subscription change (decisio
 TODO(TASK-37.5): delete these exports with the legacy route.
 
 ``STATE_ATTRIBUTE``, ``REVISION_ATTRIBUTE`` and ``InstanceState`` name the stored instance attributes the
-legacy webhook readers and toggle use (decisions/webhooks.md Migration).
+legacy webhook readers and toggle use (decisions/webhooks.md Migration); the legacy admin exports
+(``new_legacy_webhook``, ``WebhookCreation``, ``WebhookToggle``, ``toggle_action``,
+``record_legacy_admin_change``, ``CREATE_ACTION``) decide what the legacy create and toggle write and record.
 TODO(TASK-37.6.2): drop them from this surface once the legacy admin and route are deleted.
 """
 
+from capabilities.webhooks.domain.admin import CREATE_ACTION
 from capabilities.webhooks.domain.events import (
     Alert,
     AlertStatus,
@@ -40,6 +43,12 @@ from capabilities.webhooks.domain.kinds import (
     SenderKind,
     WebhookInstance,
 )
+from capabilities.webhooks.domain.legacy_admin import (
+    WebhookCreation,
+    WebhookToggle,
+    new_legacy_webhook,
+    toggle_action,
+)
 from capabilities.webhooks.domain.observation import DeliveryShape
 from capabilities.webhooks.domain.sns_senders import SenderVerdict
 from capabilities.webhooks.service import (
@@ -48,6 +57,7 @@ from capabilities.webhooks.service import (
     check_sns_sender,
     forget_reported_sns_senders,
     observe_delivery,
+    record_legacy_admin_change,
     record_sns_subscription,
     sns_confirmation_url_allowed,
     sns_fetch_timeout_seconds,
@@ -55,6 +65,7 @@ from capabilities.webhooks.service import (
 )
 
 __all__ = [
+    "CREATE_ACTION",
     "REVISION_ATTRIBUTE",
     "STATE_ATTRIBUTE",
     "Alert",
@@ -80,11 +91,16 @@ __all__ = [
     "SnsSenderCheck",
     "SnsSubscriptionChange",
     "StepLog",
+    "WebhookCreation",
     "WebhookInstance",
+    "WebhookToggle",
     "check_sns_sender",
     "forget_reported_sns_senders",
     "observe_delivery",
+    "new_legacy_webhook",
+    "record_legacy_admin_change",
     "record_sns_subscription",
+    "toggle_action",
     "sns_confirmation_url_allowed",
     "sns_fetch_timeout_seconds",
     "sns_sender_listed",

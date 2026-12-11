@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-10-09 16:43
-updated_date: '2026-11-30T19:52:00Z'
+updated_date: '2026-12-11T16:34:00Z'
 labels:
   - incident
   - features
@@ -215,6 +215,8 @@ L0 TASK-145.7.1; L1 TASK-145.7.2; L2a TASK-145.7.3; L2b TASK-145.7.4; L3 TASK-14
 2026-11-10: AC #3 checked by TASK-145.7.6 (L4b): features/incident/meet deleted; GoogleMeetVideoCall in core/adapters/google_meet.py behind VideoCall.
 
 2026-11-26: AC #13 checked. The tested part shipped with TASK-145.7.4; the production part is TASK-145.7.8's apply (five runs, 331 upgraded, pending 0; report in TASK-145.7.8's notes), done before the declare cutover (TASK-145.7.10).
+
+2026-12-11 (human rule, decisions/testing.md): no test reads production.toml or pins its values. The plan's 'production.toml resolves to google: a configuration test loading production.toml' (L1, shipped by TASK-145.7.2) is superseded: the production and local configuration check left pytest for make check-deploy-configuration (its own CI step, decisions/plugins.md), which runs the configuration phase and the plugin requirement resolution on the file without asserting its values; the new-incident policy resolves at boot in the incident.response warmup. L8 and any later production.toml PR (upgrade_mode, list_rebuild_mode) is configuration-only: no test change, review plus that CI step.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

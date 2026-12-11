@@ -1,10 +1,9 @@
 """Tests for the [ai_writing] table in the checked-in configuration files.
 
-Each environment's files are read with the real loader and the capability's slice is built on
-them with the .env file disabled and AI_WRITING__MODEL removed. The model is the deploying
-organisation's value: base.toml leaves it unset, and production.toml and local.toml set the model
-they sent before it moved out of [openai.tenant]. The raw files are also searched for a model left
-under the vendor's tenant entry.
+The repository's development files are read with the real loader and the capability's slice is
+built on them with the .env file disabled and AI_WRITING__MODEL removed. The model is a
+deployment's value: base.toml leaves it unset, ci leaves it unset and local names one. The raw
+files are also searched for a model left under the vendor's tenant entry.
 """
 
 import tomllib
@@ -30,11 +29,10 @@ def test_base_leaves_the_model_unset() -> None:
     assert tomllib.loads((CONFIG_DIR / "base.toml").read_text(encoding="utf-8"))["ai_writing"] == {"model": ""}
 
 
-@pytest.mark.parametrize("environment", ["production", "local"])
-def test_deployed_environments_set_the_model_they_sent_before(environment: str) -> None:
-    install_configuration_files(load_configuration_files(environment))
+def test_local_names_a_model() -> None:
+    install_configuration_files(load_configuration_files("local"))
 
-    assert AIWritingSettings().model == "gpt-5.6-luna"
+    assert AIWritingSettings().model
 
 
 def test_ci_leaves_the_model_unset() -> None:
@@ -43,7 +41,7 @@ def test_ci_leaves_the_model_unset() -> None:
     assert AIWritingSettings().model == ""
 
 
-@pytest.mark.parametrize("name", ["base.toml", "local.toml", "ci.toml", "production.toml"])
+@pytest.mark.parametrize("name", ["base.toml", "local.toml", "ci.toml"])
 def test_no_file_names_a_model_under_the_vendor_tenant(name: str) -> None:
     table = tomllib.loads((CONFIG_DIR / name).read_text(encoding="utf-8")).get("openai", {})
 

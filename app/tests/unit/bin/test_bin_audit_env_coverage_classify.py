@@ -3,19 +3,29 @@
 ``coverage_rows`` is called with hand-built env-only names (name to the developer source their metadata
 names), terraform names and collected TSV entries, so each gap is pinned without importing the settings
 classes or reading ``terraform/ssm.tf``, GitHub or SSM. ``terraform_parameters`` reads a small ``ssm.tf``
-written to a temporary directory; the development-unconfigured rule reads the checked-in configuration.
+written to a temporary directory. The development-unconfigured rule reads deployment-shaped fixture files
+under tests/fixtures/configuration/env_coverage, never the application's configuration directory.
 """
 
 from pathlib import Path
 
 import pytest
 
+from bin import audit_env_coverage
 from bin.audit_env_coverage import coverage_rows, terraform_parameters
 
 pytestmark = pytest.mark.unit
 
+FIXTURE_CONFIG_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "configuration" / "env_coverage"
+
 ENV_ONLY = {"SLACK__BOT_TOKEN": "codespaces", "TRELLO__ATIP_BOARD": "codespaces", "GEO__LOCAL_ONLY": "local"}
 CODESPACES = "codespaces repo cds-snc/sre-bot"
+
+
+@pytest.fixture(autouse=True)
+def _fixture_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The audit reads the fixture files, where Notify has a tenant entry in production and none in local."""
+    monkeypatch.setattr(audit_env_coverage, "CONFIG_DIR", FIXTURE_CONFIG_DIR)
 
 
 def _rows(terraform: set[str], entries: list[tuple[str, str, str]]) -> dict[str, tuple[str, str]]:
@@ -105,10 +115,7 @@ _NOTIFY = {"NOTIFY__SRE_USER_NAME": "codespaces"}
 
 
 def test_a_credential_of_a_vendor_local_leaves_unconfigured_is_not_wanted_in_codespaces() -> None:
-    """Notify has a tenant entry in production.toml and none in local.toml: its credential alone fails local boot.
-
-    Reads the checked-in configuration files: the rule follows where each environment configures the vendor.
-    """
+    """Notify has a tenant entry in the production fixture and none in the local one: its credential alone fails local boot."""
     entries = [("ssm-param", "NOTIFY__SRE_USER_NAME", "set"), (CODESPACES, "OTHER", "present")]
 
     rows = {name: verdict for name, _, verdict in coverage_rows(_NOTIFY, {"NOTIFY__SRE_USER_NAME"}, entries)}

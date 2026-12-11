@@ -45,4 +45,5 @@ Production: prod. Revert: one revert. Change notice: developer notice.
 2026-12-10 (INF-039, TASK-210 plan v2, human-approved): an update cannot clear topic_arns on an aws_sns instance (as create already requires it); each entry's account must be in [webhooks] sns_sender_accounts.
 
 2026-12-11 (TASK-210.2 plan v2, human-approved): the write-time check that each topic_arns entry's account is listed reads the effective list (configured accounts plus the organisation's account groups, TASK-210.2.2), through the same injected view as the floor. An owner cannot name a topic in an account outside it; adding an account is a configuration pull request.
+2026-12-11 (TASK-37.6.4): CREATE_ACTION webhooks.instance.create is in capabilities/webhooks/domain/admin.py beside ENABLE_ACTION and DISABLE_ACTION; WebhookAdmin's create records under it.
 <!-- SECTION:NOTES:END -->

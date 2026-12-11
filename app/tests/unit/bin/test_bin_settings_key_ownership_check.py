@@ -5,8 +5,10 @@ shows the settings code it judges and stays independent of the real tree. A
 parity test compares the names derived from source with the names pydantic
 itself reads for real settings classes, which is what keeps a source-only
 derivation honest. The remaining tests pin the guard against the actual
-repository: it must report the tree clean, and it must be wired into the
-Makefile and CI, since a guard nothing runs protects nothing.
+repository: it must read every settings class, and it must be wired into the
+Makefile and CI, since a guard nothing runs protects nothing. The real tree's
+verdict is the CI step's: the check reads every configuration file, the
+deployment's included, which no test reads.
 """
 
 from pathlib import Path
@@ -663,11 +665,6 @@ def test_access_settings_names_are_derived_from_each_plugin_prefix() -> None:
 
     assert {"access_config_source", "access_sync_job_ttl_seconds", "access_requests_fallback_approver_slug"} <= derived
     assert not {"access_sync_enabled", "access_requests_enabled", "access_catalog_enabled"} & derived
-
-
-def test_real_tree_is_clean() -> None:
-    """The regression test proper: no key has two owners and no rule is broken today."""
-    assert checker.find_violations(APP_ROOT) == []
 
 
 def test_real_tree_reads_every_settings_class() -> None:

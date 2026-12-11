@@ -33,6 +33,15 @@ security_group_id = "S057X3XB5FX"
 notify_management_group_id = "S0BC6L00PUG"
 policy_group_id = "S0CHP1YRQNQ"
 
+[rate_limit_store]
+# The ElastiCache serverless Valkey cache terraform creates (terraform/elasticache.tf; its endpoint
+# is the rate_limit_store_endpoint output), reached over TLS with IAM tokens for its one user.
+uri = "async+valkey+cluster://sre-bot-rate-limit-bbqpsb.serverless.cac1.cache.amazonaws.com:6379"
+tls = true
+identity = "aws_iam"
+user_id = "sre-bot-rate-limit"
+cache_name = "sre-bot-rate-limit"
+
 [webhooks]
 # Instance upgrade job rerun before the management API lists instances: a dry run, then apply,
 # then off (capabilities/webhooks/README.md, run procedure). The 5-minute interval brings the
@@ -49,11 +58,13 @@ sns_sender_accounts = [
   "154541629452",
   "206482634516",
   "239043911459",
+  "274536870005",
   "283582579564",
   "296255494825",
   "329599618423",
   "392852904014",
   "429694360874",
+  "472286471787",
   "480754269604",
   "565393049229",
   "699475931199",

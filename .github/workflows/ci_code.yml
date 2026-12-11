@@ -17,6 +17,17 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    # Valkey 8, the engine of the production rate-limit cache, for the RateLimiter conformance suite.
+    services:
+      valkey:
+        image: valkey/valkey:8.1@sha256:d7fbb828d41b0d6859be1f33d53f65b5f7c3f07a4052e6b83b3b3664d2f147cd
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - name: Audit DNS requests
         uses: cds-snc/dns-proxy-action@db1dcfd7d049041985df926671cae9d356738008 # v1.2.2
@@ -90,6 +101,10 @@ jobs:
         working-directory: ./app
         run: make check-test-seams
 
+      - name: Deploy configuration check
+        working-directory: ./app
+        run: make check-deploy-configuration
+
       - name: Task reference freeze check
         working-directory: ./app
         run: make check-task-references
@@ -103,3 +118,4 @@ jobs:
         run: make test
         env:
           ENVIRONMENT: ci
+          RATE_LIMIT_STORE_TEST_URI: async+valkey://localhost:6379

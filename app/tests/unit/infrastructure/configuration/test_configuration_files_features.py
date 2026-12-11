@@ -1,10 +1,9 @@
 """Tests for the SRE ops and AWS ops tables in the checked-in configuration files.
 
-Each environment's files are read with the real loader and the two feature slices are built
-on them. base.toml declares every key empty; production.toml holds the Slack id and the AWS
-admin group production ran on; local and ci hold none, because local shares the production
-Slack workspace. Field names stay upper case until each package move, and a lower snake_case
-key fills them through the slices' case-insensitive matching.
+The repository's development files are read with the real loader and the two feature slices
+are built on them. base.toml declares every key empty and local and ci set none: the channel and
+the admin group are a deployment's values. Field names stay upper case until each package move,
+and a lower snake_case key fills them through the slices' case-insensitive matching.
 """
 
 import tomllib
@@ -59,24 +58,16 @@ def test_base_declares_each_feature_table_empty() -> None:
     assert _table("base", "cloud_operations") == {"aws_admin_groups": []}
 
 
-def test_production_resolves_the_values_production_ran_on() -> None:
-    """production.toml holds the production SRE ops channel and the AWS admin group."""
-    install_configuration_files(load_configuration_files("production"))
-
-    assert SreOpsSettings().SRE_OPS_CHANNEL_ID == "C0388M21LKZ"
-    assert AWSFeatureSettings().AWS_ADMIN_GROUPS == ["sre-ifs@cds-snc.ca"]
-
-
 @pytest.mark.parametrize("environment", ["local", "ci"])
 def test_local_and_ci_configure_no_feature_value(environment: str) -> None:
-    """No production channel, group or admin address is a default where developers run the bot."""
+    """No channel, group or admin address is a default where developers run the bot."""
     install_configuration_files(load_configuration_files(environment))
 
     assert SreOpsSettings().SRE_OPS_CHANNEL_ID == ""
     assert AWSFeatureSettings().AWS_ADMIN_GROUPS == []
 
 
-@pytest.mark.parametrize("name", ["base", "production", "local", "ci"])
+@pytest.mark.parametrize("name", ["base", "local", "ci"])
 def test_no_file_has_a_groups_table(name: str) -> None:
     assert _table(name, "groups") == {}
 

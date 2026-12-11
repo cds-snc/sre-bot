@@ -37,7 +37,7 @@ def _no_dotenv(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     yield
 
 
-@pytest.mark.parametrize("environment", ["production", "local", "ci"])
+@pytest.mark.parametrize("environment", ["local", "ci"])
 def test_configuration_files_name_no_google_tenant(environment: str) -> None:
     """No environment's files configure a tenant: it comes only from GOOGLE_WORKSPACE__TENANT__<FIELD>."""
     install_configuration_files(load_configuration_files(environment))
@@ -45,7 +45,7 @@ def test_configuration_files_name_no_google_tenant(environment: str) -> None:
     assert GoogleWorkspaceSettings().tenant is None
 
 
-@pytest.mark.parametrize("name", ["base.toml", "local.toml", "ci.toml", "production.toml"])
+@pytest.mark.parametrize("name", ["base.toml", "local.toml", "ci.toml"])
 def test_configuration_files_hold_no_google_tenant_value(name: str) -> None:
     """No checked-in file carries the tenant table, a customer id, the key, the delegated user, an email or a Drive id."""
     text = (CONFIG_DIR / name).read_text(encoding="utf-8")

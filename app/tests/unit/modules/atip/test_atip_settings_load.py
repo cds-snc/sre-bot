@@ -1,8 +1,7 @@
 """The [atip] slice: where the ATIP kickoff is announced, per environment file.
 
 Local and ci announce in the SRE test channel, as the handler did when the channel was written
-in code; production announces where the ATIP_ANNOUNCE_CHANNEL blob line pointed (deploy check
-'features'). The retired flat name is unread, and an unknown key fails naming it.
+in code. The retired flat name is unread, and an unknown key fails naming it.
 """
 
 import tomllib
@@ -42,13 +41,6 @@ def test_base_declares_the_announce_channel_empty() -> None:
 @pytest.mark.parametrize("environment", ["local", "ci"])
 def test_local_and_ci_announce_in_the_test_channel(environment: str) -> None:
     install_configuration_files(load_configuration_files(environment))
-
-    assert AtipSettings().announce_channel_id == "C033L7RGCT0"
-
-
-def test_production_announces_where_the_blob_line_pointed() -> None:
-    """Production's announce channel was the test channel both in code and in the blob line."""
-    install_configuration_files(load_configuration_files("production"))
 
     assert AtipSettings().announce_channel_id == "C033L7RGCT0"
 

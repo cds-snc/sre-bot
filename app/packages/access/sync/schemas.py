@@ -10,21 +10,29 @@ correct schema is validated before the request reaches the service layer.
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+# Bounds on caller text (OWASP API4:2023): an email address is at most 254 characters (RFC 5321).
+EMAIL_MAX = 254
+KEY_MAX = 64
+REFERENCE_MAX = 128
 
 
 class UserSyncRequest(BaseModel):
     """On-demand single-user sync: converge one user on one platform."""
 
+    model_config = ConfigDict(strict=True)
+
     sync_type: Literal["user"] = "user"
-    user_email: EmailStr = Field(..., description="Email of the user to sync.")
-    platform: str = Field(..., min_length=2, description="Target platform key, e.g. 'aws'.")
+    user_email: EmailStr = Field(..., max_length=EMAIL_MAX, description="Email of the user to sync.")
+    platform: str = Field(..., min_length=2, max_length=KEY_MAX, description="Target platform key, e.g. 'aws'.")
     dry_run: bool = Field(
         default=False,
         description="If true, return planned actions without executing them.",
     )
     request_id: str | None = Field(
         default=None,
+        max_length=REFERENCE_MAX,
         description="Optional correlation ID for tracing.",
     )
 
@@ -32,14 +40,17 @@ class UserSyncRequest(BaseModel):
 class PlatformSyncRequest(BaseModel):
     """Batch platform-wide sync: converge all users on a platform."""
 
+    model_config = ConfigDict(strict=True)
+
     sync_type: Literal["platform"] = "platform"
-    platform: str = Field(..., min_length=2, description="Platform key to sync, e.g. 'aws'.")
+    platform: str = Field(..., min_length=2, max_length=KEY_MAX, description="Platform key to sync, e.g. 'aws'.")
     dry_run: bool = Field(
         default=False,
         description="If true, return planned actions without executing them.",
     )
     request_id: str | None = Field(
         default=None,
+        max_length=REFERENCE_MAX,
         description="Optional correlation ID for tracing.",
     )
 

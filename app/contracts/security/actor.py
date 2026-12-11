@@ -43,3 +43,18 @@ class ActorReference:
     def identity(self) -> tuple[ActorKind, str, str]:
         """The key a caller is stored and compared by."""
         return (self.kind, self.issuer, self.subject)
+
+
+# The issuer of a Slack user: the workspace their user id belongs to (decisions/people-and-accounts.md).
+SLACK_ACTOR_ISSUER_PREFIX = "slack:"
+
+
+def slack_actor_reference(*, team_id: str, user_id: str) -> ActorReference:
+    """The actor reference of a Slack user: issued by their own workspace, the user id as subject.
+
+    A Slack user id is unique only within its workspace, so the workspace names the issuer; until
+    the people capability resolves accounts to persons, this pair is the stored key.
+    """
+    if not team_id:
+        raise ValueError("a Slack actor needs the id of the user's own workspace")
+    return ActorReference(kind=ActorKind.USER, issuer=f"{SLACK_ACTOR_ISSUER_PREFIX}{team_id}", subject=user_id)

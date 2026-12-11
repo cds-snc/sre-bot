@@ -1,4 +1,4 @@
-.PHONY: dev dev-setup fmt install lint test test-unit test-integration test-legacy test-all fmt-ci lint-ci install-dev run test-coverage-unit backlog-board audit-client-usage-matrix client-usage-matrix check-sdk-typing check-vendor-package-contract check-runtime-imports check-aws-platform-seam check-import-contracts check-fake-coverage check-settings-key-ownership check-package-shape check-test-seams check-task-references check-content-schemas export-content-schemas new-package env-example debug install-ci lint-types lock-check test-coverage-integration test-coverage-all test-coverage test-new
+.PHONY: dev dev-setup fmt install lint test test-unit test-integration test-legacy test-all fmt-ci lint-ci install-dev run test-coverage-unit backlog-board audit-client-usage-matrix client-usage-matrix check-sdk-typing check-vendor-package-contract check-runtime-imports check-aws-platform-seam check-import-contracts check-fake-coverage check-settings-key-ownership check-package-shape check-test-seams check-deploy-configuration check-task-references check-content-schemas export-content-schemas new-package env-example debug install-ci lint-types lock-check test-coverage-integration test-coverage-all test-coverage test-new test-generated-weekly
 
 dev:
 	ENVIRONMENT=local uv run uvicorn --factory main:create_app --reload
@@ -49,6 +49,10 @@ test-legacy:
 
 # RUN ALL: New + legacy (default, maintain backward compatibility; CI runs this)
 test: test-new test-legacy
+
+# The generated tests, randomized with the weekly budget (decisions/testing.md Generated tests).
+test-generated-weekly:
+	uv run pytest tests -m generated --hypothesis-profile=fuzz-weekly $(PYTEST_ARGS)
 
 # Opt-in coverage: the same suites as test, each with its coverage report
 test-coverage:
@@ -121,6 +125,10 @@ check-package-shape:
 
 check-test-seams:
 	uv run python -m bin.check_test_seams
+
+check-deploy-configuration: # The deployment's and the development environment's files pass the configuration phase and satisfy every enabled plugin
+	uv run python -m bin.check_deploy_configuration --environment production --supplied-by ssm
+	uv run python -m bin.check_deploy_configuration --environment local --supplied-by codespaces
 
 check-task-references:
 	uv run python -m bin.check_task_references

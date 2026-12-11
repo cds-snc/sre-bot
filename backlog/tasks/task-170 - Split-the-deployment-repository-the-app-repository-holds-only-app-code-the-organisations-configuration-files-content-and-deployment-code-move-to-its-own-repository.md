@@ -7,7 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-10-26T22:38:00Z'
-updated_date: '2026-11-30T17:16:00Z'
+updated_date: '2026-12-11T16:34:00Z'
 labels:
   - configuration
   - deployment
@@ -28,12 +28,15 @@ End state recorded in decisions/product-scope.md and decisions/configuration.md 
 - [ ] #1 This repository holds no organisation-specific value: base.toml, ci.toml and an example local.toml only; no production.toml and no terraform for this organisation's account
 - [ ] #2 This organisation's instance is configured, deployed and rolled back from its deployment repository, and production behaviour is unchanged
 - [ ] #3 decisions/configuration.md, deployment.md and product-scope.md describe the two repositories
+- [ ] #4 The deployment repository's CI runs make check-deploy-configuration (bin/check_deploy_configuration.py from the app at the pinned version) on its own environment file and terraform before deploy; this repository's CI step checks local only
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-30 (TASK-37.3 plan, human-approved): CODEOWNERS for content is TASK-203; its entries move here with the content.
+
+2026-12-11: tests read no deployment's configuration file (decisions/testing.md); the deployment's file is validated by the deploy configuration check (decisions/plugins.md), which asserts no value, so it moves with the file to the deployment repository (AC added).
 <!-- SECTION:NOTES:END -->
 
 ## Comments

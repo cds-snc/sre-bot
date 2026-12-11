@@ -56,7 +56,7 @@ def _no_dotenv(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     yield
 
 
-@pytest.mark.parametrize("environment", ["production", "local", "ci"])
+@pytest.mark.parametrize("environment", ["local", "ci"])
 def test_configuration_files_name_no_aws_tenant(environment: str) -> None:
     """No environment's files configure a tenant: it comes only from AWS__TENANT__<FIELD>."""
     install_configuration_files(load_configuration_files(environment))
@@ -68,7 +68,7 @@ def test_configuration_files_name_no_aws_tenant(environment: str) -> None:
     assert (settings.identity_store_id, settings.sso_instance_arn) == ("", "")
 
 
-@pytest.mark.parametrize("environment", ["production", "local", "ci"])
+@pytest.mark.parametrize("environment", ["local", "ci"])
 def test_configuration_files_name_no_permission_set(environment: str) -> None:
     """No environment's files name a permission-set ARN: both come only from the environment."""
     install_configuration_files(load_configuration_files(environment))
@@ -96,7 +96,7 @@ def test_base_file_holds_the_tuning_and_the_empty_permission_set_keys() -> None:
     }
 
 
-@pytest.mark.parametrize("name", ["base.toml", "local.toml", "ci.toml", "production.toml"])
+@pytest.mark.parametrize("name", ["base.toml", "local.toml", "ci.toml"])
 def test_configuration_files_hold_no_aws_tenant_value(name: str) -> None:
     """No checked-in file carries the tenant table, an instance id or ARN, a role or permission-set ARN or a credential."""
     text = (CONFIG_DIR / name).read_text(encoding="utf-8")

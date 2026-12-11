@@ -2,9 +2,9 @@
 
 Each environment's files are read with the real loader and the OpenAI slice is built on them,
 with OPENAI__API_KEY set where the environment names a tenant (the key is a secret, never in a
-file) and blanked otherwise. production.toml and local.toml name the deployment's endpoint;
-base.toml and ci.toml configure no tenant, so the test run has OpenAI not configured. The raw
-files are also searched for a key under the OpenAI tables.
+file) and blanked otherwise. local.toml names an endpoint; base.toml and ci.toml configure no
+tenant, so the test run has OpenAI not configured. The raw files are also searched for a key under
+the OpenAI tables.
 """
 
 import tomllib
@@ -27,10 +27,9 @@ def _no_dotenv(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     yield
 
 
-@pytest.mark.parametrize("environment", ["production", "local"])
-def test_deployed_environments_name_the_model_endpoint(environment: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_local_names_the_model_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
     """The tenant entry validates with a key supplied from the environment."""
-    install_configuration_files(load_configuration_files(environment))
+    install_configuration_files(load_configuration_files("local"))
     monkeypatch.setenv("OPENAI__API_KEY", "sk-files-0001")
 
     settings = OpenAISettings()
@@ -53,7 +52,7 @@ def test_base_names_no_tenant_and_only_the_connection_tuning() -> None:
     assert set(table) == {"connect_retries", "timeout_seconds"}
 
 
-@pytest.mark.parametrize("name", ["base.toml", "local.toml", "ci.toml", "production.toml"])
+@pytest.mark.parametrize("name", ["base.toml", "local.toml", "ci.toml"])
 def test_no_file_holds_an_openai_key(name: str) -> None:
     """The key comes only from OPENAI__API_KEY."""
     table = tomllib.loads((CONFIG_DIR / name).read_text(encoding="utf-8")).get("openai", {})

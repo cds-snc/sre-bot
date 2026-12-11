@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import hypothesis
 import pytest
 import slack_bolt
 import svcs
@@ -26,7 +27,7 @@ from contracts.slack.transport import (  # noqa: E402
     uninstall_slack_transport_info,
 )
 from integrations.slack.provider import get_slack_provider  # noqa: E402
-from server.configuration import load_configuration_files  # noqa: E402
+from server.configuration import CONFIG_DIR, load_configuration_files  # noqa: E402
 from tests.factories.aws import (  # noqa: E402
     make_aws_groups,
     make_aws_groups_memberships,
@@ -39,7 +40,15 @@ from tests.factories.google import (  # noqa: E402
     make_google_members,
     make_google_users,
 )
+from tests.fixtures.deployment_file_guard import install_deployment_file_guard  # noqa: E402
 from tests.fixtures.service_registry import build_fake_service_registry  # noqa: E402
+
+# Generated tests (decisions/testing.md): the pull-request suite runs derandomized, so every run
+# draws the same cases; the weekly job picks the randomized profile with --hypothesis-profile=fuzz-weekly.
+# Neither keeps an example database: a found case is pinned as an @example in the fixing change.
+hypothesis.settings.register_profile("fuzz-ci", derandomize=True, database=None, deadline=None, max_examples=100)
+hypothesis.settings.register_profile("fuzz-weekly", derandomize=False, database=None, deadline=None, max_examples=1000)
+hypothesis.settings.load_profile("fuzz-ci")
 
 # Ensure the application package root is on sys.path so importing application
 # modules (e.g. `core.config`) works during pytest collection. Pytest may
@@ -75,6 +84,9 @@ def pytest_configure(config):
     # Patch before any imports
 
     slack_bolt.App.__init__ = mock_app_init
+
+    # No test reads a deploying organisation's configuration file (decisions/testing.md).
+    install_deployment_file_guard(CONFIG_DIR)
 
 
 @pytest.fixture(scope="session")

@@ -19,7 +19,7 @@ import svcs
 from contracts.coordination import ConditionalWriteStore
 from contracts.languages import LanguagePolicy
 from contracts.records import RecordStore
-from contracts.security import Authenticator
+from contracts.security import Authenticator, RateLimiter
 from contracts.workplace import ConfiguredSystems, TenantVerifier
 from infrastructure.coordination import DynamoDBConditionalWriteStore
 from infrastructure.records.service import DynamoDBRecordStore
@@ -30,7 +30,7 @@ from server.services import CORE_SERVICES, register_core_services
 pytestmark = pytest.mark.unit
 
 APP_ROOT = Path(__file__).resolve().parents[3]
-CONCRETE_NAMES = {"DynamoDBRecordStore", "DynamoDBConditionalWriteStore"}
+CONCRETE_NAMES = {"DynamoDBRecordStore", "DynamoDBConditionalWriteStore", "ValkeyRateLimiter", "InMemoryRateLimiter"}
 
 
 @pytest.fixture(autouse=True)
@@ -46,7 +46,7 @@ def _registry() -> svcs.Registry:
     return registry
 
 
-def test_core_services_cover_records_coordination_configured_systems_tenant_verification_languages_and_authentication() -> None:
+def test_core_services_cover_every_registered_contract() -> None:
     assert {entry.contract for entry in CORE_SERVICES} == {
         Authenticator,
         RecordStore,
@@ -54,6 +54,7 @@ def test_core_services_cover_records_coordination_configured_systems_tenant_veri
         ConfiguredSystems,
         TenantVerifier,
         LanguagePolicy,
+        RateLimiter,
     }
 
 

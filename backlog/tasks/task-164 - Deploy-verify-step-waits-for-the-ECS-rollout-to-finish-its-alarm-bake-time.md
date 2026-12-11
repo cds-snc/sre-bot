@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-10-23T18:47:00Z'
-updated_date: '2026-12-10T16:10:00Z'
+updated_date: '2026-12-11T16:34:00Z'
 labels:
   - deployment
   - ci
@@ -72,4 +72,6 @@ Security:
 2026-11-03 (from TASK-28.4's approved plan): bin/deploy-checks.zsh boot detection moves from configured_systems_built (now DEBUG) to core_services_initialized (INFO, one per boot); the CI port keys boot on core_services_initialized.
 
 2026-12-10 (TASK-212): any CI role this task adds follows decisions/toolchain.md CI credentials: one purpose, metadata reads only (ViewOnlyAccess level, no secret values or data), trust main or the production environment, defined in the organisation's role repository and added to the ADR's role table.
+
+2026-12-11: TASK-175's production and local configuration check is no longer a pytest test: it is bin/check_deploy_configuration.py, run by make check-deploy-configuration as its own CI step (decisions/plugins.md, decisions/testing.md). Still separate from this task's env-name audit; no overlap.
 <!-- SECTION:NOTES:END -->

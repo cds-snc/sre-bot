@@ -38,6 +38,11 @@ from contracts.workplace import WorkplaceSystem
 
 _TOKEN_VERSION = 1
 
+# Audit actions on an instance, in the permission id grammar (decisions/authorization.md).
+CREATE_ACTION = "webhooks.instance.create"
+ENABLE_ACTION = "webhooks.instance.enable"
+DISABLE_ACTION = "webhooks.instance.disable"
+
 
 class InstanceField(StrEnum):
     """The admin-visible fields a write sets; ``state`` only through disable and enable."""

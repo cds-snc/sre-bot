@@ -1,7 +1,7 @@
-"""Unit tests for what each environment's checked-in files resolve the instance upgrade job's keys to.
+"""Unit tests for what the development environments' checked-in files resolve the instance upgrade job's keys to.
 
 The real loader reads the base file and the environment's file; the assertions are on the resolved
-slice, not on the file text. Only an environment's run procedure sets a mode other than off.
+slice, not on the file text. Only a deployment's run procedure sets a mode other than off.
 """
 
 import pytest
@@ -27,8 +27,3 @@ def _resolved(environment: str) -> tuple[UpgradeMode, int, int, int]:
 @pytest.mark.parametrize("environment", ["ci", "local"])
 def test_development_environments_leave_the_upgrade_job_off(environment: str) -> None:
     assert _resolved(environment) == (UpgradeMode.OFF, 30, 900, 1000)
-
-
-def test_production_dry_runs_the_upgrade_job_every_five_minutes() -> None:
-    """Production rereads the table every 5 minutes so the rerun's report follows a deploy closely."""
-    assert _resolved("production") == (UpgradeMode.DRY_RUN, 5, 900, 1000)

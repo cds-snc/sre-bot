@@ -120,7 +120,7 @@ def test_the_search_policy_is_in_the_incident_feature_zone(tmp_path: Path) -> No
     assert "time_zone" not in IncidentPostmortemSettings.model_fields
 
 
-@pytest.mark.parametrize("environment", ["ci", "local", "production"])
+@pytest.mark.parametrize("environment", ["ci", "local"])
 def test_no_environment_file_holds_an_id(environment: str) -> None:
     values = tomllib.loads((CONFIG_DIR / f"{environment}.toml").read_text(encoding="utf-8"))
 

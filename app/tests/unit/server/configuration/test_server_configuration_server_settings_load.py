@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from contracts.configuration import ConfigurationError, install_configuration_files, uninstall_configuration_files
-from server.configuration import IdentitySettings, ServerSettings, build_host_info, load_configuration_files
+from server.configuration import IdentitySettings, ServerSettings, build_host_info
 
 pytestmark = pytest.mark.unit
 
@@ -37,16 +37,6 @@ def test_base_defaults_under_the_ci_files() -> None:
     assert settings.sre_test_channel_id == ""
     assert settings.max_body_bytes == 524_288
     assert settings.max_validation_errors == 20
-
-
-def test_production_file_values() -> None:
-    """production.toml names the public address and the test channel."""
-    install_configuration_files(load_configuration_files("production"))
-
-    settings = ServerSettings()
-
-    assert settings.public_base_url == "https://sre-bot.cdssandbox.xyz"
-    assert settings.sre_test_channel_id == "C033L7RGCT0"
 
 
 def test_prefixed_environment_variable_beats_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
