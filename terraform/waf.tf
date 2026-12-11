@@ -7,40 +7,6 @@ resource "aws_wafv2_web_acl" "sre-bot" {
     allow {}
   }
   rule {
-    name     = "APIRatesEvaluation"
-    priority = 0
-
-    action {
-      count {}
-    }
-
-    statement {
-      rate_based_statement {
-        limit              = 500
-        aggregate_key_type = "CONSTANT"
-
-        scope_down_statement {
-          byte_match_statement {
-            search_string = "/"
-            field_to_match {
-              uri_path {}
-            }
-            text_transformation {
-              priority = 0
-              type     = "NONE"
-            }
-            positional_constraint = "STARTS_WITH"
-          }
-        }
-      }
-    }
-    visibility_config {
-      sampled_requests_enabled   = true
-      cloudwatch_metrics_enabled = true
-      metric_name                = "APIRatesEvaluation"
-    }
-  }
-  rule {
     name     = "AWS-AWSManagedRulesCommonRuleSet"
     priority = 1
 
@@ -52,6 +18,14 @@ resource "aws_wafv2_web_acl" "sre-bot" {
       managed_rule_group_statement {
         vendor_name = "AWS"
         name        = "AWSManagedRulesCommonRuleSet"
+        # The 8 KB body rule only labels here; BodySizeOutsideApi blocks its matches outside /api/v1/, where
+        # the app's 512 KiB cap is the body limit (decisions/security.md, Edge limits).
+        rule_action_override {
+          name = "SizeRestrictions_BODY"
+          action_to_use {
+            count {}
+          }
+        }
         scope_down_statement {
           not_statement {
             statement {
@@ -217,9 +191,11 @@ resource "aws_wafv2_web_acl" "sre-bot" {
       metric_name                = "AuthorizedEndpoints"
     }
   }
+  # Blanket per-address limit, first so that requests later rules block count too. The authenticated API
+  # has its own higher limit in ApiRateLimit (decisions/security.md, Edge limits).
   rule {
     name     = "rate-limit-rule"
-    priority = 7
+    priority = 0
 
     action {
       block {}
@@ -227,8 +203,42 @@ resource "aws_wafv2_web_acl" "sre-bot" {
 
     statement {
       rate_based_statement {
-        limit              = 1000
+        limit              = var.waf_rate_limit_per_address
         aggregate_key_type = "IP"
+        scope_down_statement {
+          or_statement {
+            statement {
+              not_statement {
+                statement {
+                  byte_match_statement {
+                    search_string = "/api/v1/"
+                    field_to_match {
+                      uri_path {}
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                    positional_constraint = "STARTS_WITH"
+                  }
+                }
+              }
+            }
+            statement {
+              byte_match_statement {
+                search_string = "/api/v1/hook/"
+                field_to_match {
+                  uri_path {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+                positional_constraint = "STARTS_WITH"
+              }
+            }
+          }
+        }
       }
     }
 
@@ -286,6 +296,99 @@ resource "aws_wafv2_web_acl" "sre-bot" {
     }
   }
 
+  # Runs after the Common Rule Set, whose label it reads.
+  rule {
+    name     = "BodySizeOutsideApi"
+    priority = 10
+    action {
+      block {}
+    }
+    statement {
+      and_statement {
+        statement {
+          label_match_statement {
+            scope = "LABEL"
+            key   = "awswaf:managed:aws:core-rule-set:SizeRestrictions_Body"
+          }
+        }
+        statement {
+          not_statement {
+            statement {
+              byte_match_statement {
+                search_string = "/api/v1/"
+                field_to_match {
+                  uri_path {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+                positional_constraint = "STARTS_WITH"
+              }
+            }
+          }
+        }
+      }
+    }
+    visibility_config {
+      sampled_requests_enabled   = true
+      cloudwatch_metrics_enabled = true
+      metric_name                = "BodySizeOutsideApi"
+    }
+  }
+  # Above one principal's app limit over the same window, so a single API caller meets the app's 429 first.
+  rule {
+    name     = "ApiRateLimit"
+    priority = 11
+    action {
+      block {}
+    }
+    statement {
+      rate_based_statement {
+        limit              = var.waf_api_rate_limit_per_address
+        aggregate_key_type = "IP"
+        scope_down_statement {
+          and_statement {
+            statement {
+              byte_match_statement {
+                search_string = "/api/v1/"
+                field_to_match {
+                  uri_path {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+                positional_constraint = "STARTS_WITH"
+              }
+            }
+            statement {
+              not_statement {
+                statement {
+                  byte_match_statement {
+                    search_string = "/api/v1/hook/"
+                    field_to_match {
+                      uri_path {}
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                    positional_constraint = "STARTS_WITH"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    visibility_config {
+      sampled_requests_enabled   = true
+      cloudwatch_metrics_enabled = true
+      metric_name                = "ApiRateLimit"
+    }
+  }
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = "sre-bot"

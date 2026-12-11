@@ -4,7 +4,7 @@ title: E4 Coordination foundations
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-12-09T22:00:00Z'
+updated_date: '2026-12-11T21:39:00Z'
 labels:
   - incident
 milestone: m-7
@@ -53,6 +53,8 @@ The coordination ADR records the work model proposed in large-scale-incident-ana
 2026-12-01 (human, TASK-145.9.4 assessment): AC #4 names the AI reads. Summarize, draft and status-update drafting read the primary conversation wherever they are run from; not reachable from another conversation while an incident has one.
 
 2026-12-01 (human, TASK-145.9.4.3): the API maps the AI refusals as two kinds: SECURITY_CONFIRMATION_REQUIRED and SECURITY_FLAG_UNREADABLE ask for the confirmation field, SECURITY_INCIDENT_AI_OFF is final (never retried with the field). The HTTP status is decided here; the result status is PERMANENT_ERROR.
+
+2026-12-11 (TASK-215, SEC.2d plan v2, human): the WAF's 8 KB body rule no longer blocks on /api/v1/ (it only labels there; the app's 512 KiB cap is the body limit, security.md Edge limits). This task's API bodies need no scope-down decision; the per-address edge limit on /api/v1/ is waf_api_rate_limit_per_address (default 6,000 per 5 min), to be reset from measured Backstage volume.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

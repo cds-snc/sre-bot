@@ -4,7 +4,7 @@ title: E5 Engagement and triage MVP
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-12-07T18:38:00Z'
+updated_date: '2026-12-11T21:39:00Z'
 labels:
   - incident
 milestone: m-7
@@ -40,6 +40,8 @@ Deliver the first coordinated-incident workflow before workstreams or playbooks 
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-16 (TASK-146.1 rulings, human): lead assignment from on-call (doc-15:23, :42) consumes capabilities.oncall.api on_call_now, which returns OperationResult; an error result or no source falls back to manual assignment.
+
+2026-12-11 (TASK-215, SEC.2d plan v2, human): the WAF's 8 KB body rule no longer blocks on /api/v1/ (it only labels there; the app's 512 KiB cap is the body limit, security.md Edge limits). This task's API bodies need no scope-down decision; the per-address edge limit on /api/v1/ is waf_api_rate_limit_per_address (default 6,000 per 5 min), to be reset from measured Backstage volume.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
