@@ -405,13 +405,42 @@ class TestUvicornRoutedThroughRootPipeline:
 
     def test_access_record_renders_as_one_json_object_with_logger_and_utc_timestamp(self, production_logging):
         """An access-shaped record is one JSON object carrying level, logger name and a UTC ISO-8601 timestamp."""
-        logging.getLogger("uvicorn.access").handle(_uvicorn_access_record("/hook/abc?x=1", 500, "POST"))
+        logging.getLogger("uvicorn.access").handle(_uvicorn_access_record("/geolocate/abc?x=1", 500, "POST"))
 
         (record,) = _json_lines(production_logging)
         assert record["logger"] == "uvicorn.access"
         assert record["level"] == "info"
-        assert record["event"] == '127.0.0.1:5000 - "POST /hook/abc?x=1 HTTP/1.1" 500'
+        assert record["event"] == '127.0.0.1:5000 - "POST /geolocate/abc?x=1 HTTP/1.1" 500'
         assert record["timestamp"].endswith("Z")
+
+    def test_access_record_for_a_webhook_path_renders_the_route_not_the_token(self, production_logging):
+        """A webhook access line names the route template and the query keys, never the URL token or a query value.
+
+        The token in the path is the legacy webhook credential (decisions/security.md); it is
+        rewritten before rendering, so no processor or handler sees it.
+        """
+        logging.getLogger("uvicorn.access").handle(_uvicorn_access_record("/hook/tok-123?x=1", 500, "POST"))
+
+        (record,) = _json_lines(production_logging)
+        assert record["event"] == '127.0.0.1:5000 - "POST /hook/{webhook_id}?x= HTTP/1.1" 500'
+        assert "tok-123" not in json.dumps(record)
+
+    def test_configured_templates_replace_the_defaults_on_reconfigure(self, production_logging):
+        """A reconfigure installs the loaded slice's templates in place of the earlier ones, never beside them."""
+        configure_logging("production", LoggingSettings(redacted_route_templates=("/private/{key}",)))
+        handler = logging.getLogger().handlers[0]
+        assert isinstance(handler, logging.StreamHandler)
+        handler.setStream(production_logging)
+
+        access = logging.getLogger("uvicorn.access")
+        access.handle(_uvicorn_access_record("/private/tok-123", 200, "POST"))
+        access.handle(_uvicorn_access_record("/hook/tok-456", 200, "POST"))
+
+        events = [record["event"] for record in _json_lines(production_logging)]
+        assert events == [
+            '127.0.0.1:5000 - "POST /private/{key} HTTP/1.1" 200',
+            '127.0.0.1:5000 - "POST /hook/tok-456 HTTP/1.1" 200',
+        ]
 
     def test_uvicorn_error_with_exception_renders_as_exactly_one_line(self, production_logging, capfd):
         """An ERROR with exc_info is one JSON line holding the traceback, with nothing raw on stdout or stderr."""

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-11T18:23:00Z'
-updated_date: '2026-12-11T18:29:00Z'
+updated_date: '2026-12-11T19:56:00Z'
 labels:
   - webhooks
   - security
@@ -33,5 +33,12 @@ Row 22.0c.3. The WAF log (aws-waf-logs-sre-bot, core-services account, 30 days) 
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-Approved 2026-12-11 (plan v2). terraform/waf.tf: a COUNT rule (lowest priority after the allow-list rules' evaluation needs, count action never terminates) matching uri_path STARTS_WITH /hook/ or /api/v1/hook/ adds label sre-bot:webhook-path; aws_wafv2_web_acl_logging_configuration gains logging_filter { default_behavior KEEP; filter { behavior DROP, requirement MEETS_ALL, condition action ALLOW, condition label_name_condition sre-bot:webhook-path } }. deploy-checks pre and post; human read-only check after the apply (no ALLOW /hook record, blocks still logged, probes query runs). security.md Edge line. Rebase over TASK-215 if it merges first.
+Plan v2 approved 2026-12-11 (human); refined 2026-12-11 against terraform/waf.tf and AWS docs.
+Facts checked: the web ACL (provider aws.core_services, same account 283582579564 as the default provider) has default action allow and no ALLOW rule; rules 0-8 are COUNT or BLOCK, so every request not blocked reaches a rule at priority 9. Logging-filter label conditions use the fully qualified label (awswaf:<account>:webacl:<web ACL name>:<label>). WAF data protection cannot protect the URI path (FieldToProtect: SINGLE_HEADER, SINGLE_COOKIE, SINGLE_QUERY_ARGUMENT, QUERY_STRING, BODY), and logging redacted_fields only blanks uri_path for every request.
+Steps:
+1. waf.tf: rule 'WebhookPathLabel', priority 9, action count, statement or_statement of two byte_match_statement on uri_path STARTS_WITH '/hook/' and '/api/v1/hook/' with text_transformation NORMALIZE_PATH (collapses '//'), rule_label { name = "webhook-path" }, visibility_config with cloudwatch_metrics_enabled true (a /hook request count) and sampled_requests_enabled false.
+2. aws_wafv2_web_acl_logging_configuration.sre-bot: logging_filter { default_behavior = KEEP; filter { behavior = DROP, requirement = MEETS_ALL, condition { action_condition { action = ALLOW } }, condition { label_name_condition { label_name = "awswaf:${data.aws_caller_identity.current.account_id}:webacl:${aws_wafv2_web_acl.sre-bot.name}:webhook-path" } } } }.
+3. security.md Edge: the WAF log keeps blocked and counted-only records and drops allowed requests to the /hook routes, which the app's access line logs by route (TASK-217.2); residual: the web ACL's sampled requests (default action, a rolling 3 hours, console only, IAM-gated) still show the URI, accepted rather than disabling sampling for every request; Changes entry.
+4. deploy-checks pre and post (terraform change); human read-only check after the apply: Logs Insights on aws-waf-logs-sre-bot over an hour shows no ALLOW record with httpRequest.uri starting /hook/, BLOCK records still present, the SRE Bot WAF Probes query runs.
+waf.tf is shared with Lane A's SEC.2d (TASK-215): whichever merges second rebases; if TASK-215 adds a rule at priority 9, this rule takes the next free priority (it only needs to run for allowed requests). Production terraform; blast radius: WAF log volume and contents only, no request is blocked or allowed differently (count action); rollback one revert.
 <!-- SECTION:PLAN:END -->

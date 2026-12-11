@@ -7,7 +7,7 @@ overrides. The .env file is disabled where an environment value is asserted.
 
 import pytest
 
-from contracts.configuration import ConfigurationSlice
+from contracts.configuration import ConfigurationError, ConfigurationSlice
 from infrastructure.logging.settings import LoggingSettings, get_logging_settings
 
 pytestmark = pytest.mark.unit
@@ -53,3 +53,21 @@ class TestGetLoggingSettingsSingleton:
         get_logging_settings.cache_clear()
         assert get_logging_settings() is get_logging_settings()
         get_logging_settings.cache_clear()
+
+
+class TestLoggingSettingsRedactedRouteTemplates:
+    """redacted_route_templates names the routes whose last path segment is a credential."""
+
+    def test_defaults_to_the_webhook_routes(self):
+        """Built without any file, the templates are the bare and versioned webhook routes."""
+        assert LoggingSettings.model_construct().redacted_route_templates == ("/hook/{webhook_id}", "/api/v1/hook/{webhook_id}")
+
+    def test_reads_templates_from_env_as_json_array(self, monkeypatch):
+        monkeypatch.setenv("LOGGING__REDACTED_ROUTE_TEMPLATES", '["/hook/{webhook_id}", "/secret/{key}"]')
+        assert LoggingSettings(_env_file=None).redacted_route_templates == ("/hook/{webhook_id}", "/secret/{key}")
+
+    @pytest.mark.parametrize("template", ["hook/{webhook_id}", "/hook/", "/hook/{webhook_id}/x", "/{id}", "/hook/{bad name}", ""])
+    def test_rejects_a_template_without_a_prefix_and_a_final_placeholder(self, template):
+        """A template is a path prefix ending in a slash, then one ``{name}`` placeholder as its last segment."""
+        with pytest.raises(ConfigurationError, match="redacted_route_templates"):
+            LoggingSettings(_env_file=None, redacted_route_templates=(template,))
