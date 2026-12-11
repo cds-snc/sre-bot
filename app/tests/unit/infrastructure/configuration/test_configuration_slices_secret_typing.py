@@ -135,6 +135,8 @@ _COMPANIONS = {
     "NOTIFY__TENANT__API_URL": "https://notify.example",
     "OPENAI__TENANT__BASE_URL": "https://openai.example",
     "OPSGENIE__TENANT__API_URL": "https://opsgenie.example",
+    "GITHUB__TENANT__APP_ID": "1",
+    "GITHUB__TENANT__ORGANIZATIONS": '["cds-snc"]',
 }
 
 
@@ -144,6 +146,7 @@ def test_no_repr_and_no_json_dump_shows_a_canary(tmp_path: Path, monkeypatch: py
     google_key_name = "GOOGLE_WORKSPACE__TENANT__SERVICE_ACCOUNT_KEY"
     info = service_account_info()
     canaries[google_key_name] = (json.dumps(info), info["private_key"].splitlines()[1])
+    canaries["GITHUB__PRIVATE_KEY"] = (info["private_key"], info["private_key"].splitlines()[2])
     monkeypatch.chdir(tmp_path)
     base = tmp_path / "base.toml"
     base.write_text(

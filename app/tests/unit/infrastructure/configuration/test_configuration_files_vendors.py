@@ -1,4 +1,4 @@
-"""Tests for the Notify, Trello, Opsgenie and MaxMind tables in the checked-in configuration files.
+"""Tests for the Notify, Trello, Opsgenie, GitHub and MaxMind tables in the checked-in configuration files.
 
 Each environment's files are read with the real loader and each slice is built on them, with
 its credentials set where the environment names an entry (a secret is never in a file) and
@@ -13,6 +13,7 @@ from collections.abc import Iterator
 import pytest
 
 from contracts.configuration import install_configuration_files
+from integrations.github.settings import GitHubSettings
 from integrations.maxmind.settings import MaxMindSettings
 from integrations.notify.settings import NotifySettings
 from integrations.opsgenie.settings import OpsGenieSettings
@@ -21,11 +22,12 @@ from server.configuration.loader import CONFIG_DIR, load_configuration_files
 
 pytestmark = pytest.mark.unit
 
-_SLICES = (NotifySettings, TrelloSettings, OpsGenieSettings, MaxMindSettings)
+_SLICES = (NotifySettings, TrelloSettings, OpsGenieSettings, GitHubSettings, MaxMindSettings)
 _SECRETS = (
     "NOTIFY__SRE_USER_NAME",
     "NOTIFY__SRE_CLIENT_SECRET",
     "OPSGENIE__INTEGRATIONS_KEY",
+    "GITHUB__PRIVATE_KEY",
     "TRELLO__TENANT__APP_KEY",
     "TRELLO__TENANT__TOKEN",
     "TRELLO__ATIP_BOARD",
@@ -60,6 +62,7 @@ def test_each_environment_names_its_entries(environment: str, monkeypatch: pytes
             ("notify", NotifySettings()),
             ("trello", TrelloSettings()),
             ("opsgenie", OpsGenieSettings()),
+            ("github", GitHubSettings()),
             ("maxmind", MaxMindSettings()),
         )
         if settings.tenant is not None

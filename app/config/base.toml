@@ -221,6 +221,15 @@ connect_retries = 2
 timeout_seconds = 30.0
 connect_retries = 2
 
+[github]
+# The GitHub REST API per-attempt timeout and the retries of a connection that never opened (a sent
+# request is never repeated). The GitHub App and the organisations it is installed on are the
+# [github.tenant] entry (app_id, organizations, api_url), named in the deployment's environment
+# file; each organisation's installation is looked up at first use. With no entry GitHub is not
+# configured. The app's private key is a secret from GITHUB__PRIVATE_KEY.
+timeout_seconds = 30.0
+connect_retries = 2
+
 [trello]
 # No key: the SDK fixes Trello's host, so the tenant entry is the credentials, never in a file:
 # TRELLO__TENANT__APP_KEY and TRELLO__TENANT__TOKEN. The ATIP board (a non-public value) comes
