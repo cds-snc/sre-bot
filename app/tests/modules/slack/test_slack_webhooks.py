@@ -80,7 +80,16 @@ def logger_mock():
         yield mock
 
 
+TENANT = "T0TENANT"
+
+
 def _expected_item(hook_type: str) -> dict[str, Any]:
+    destination = {
+        "system": {"S": "slack"},
+        "tenant": {"S": TENANT},
+        "conversation_id": {"S": "test_channel"},
+        "triage": {"BOOL": hook_type == "alert"},
+    }
     return {
         "id": {"S": ANY},
         "channel": {"S": "test_channel"},
@@ -91,6 +100,11 @@ def _expected_item(hook_type: str) -> dict[str, Any]:
         "invocation_count": {"N": "0"},
         "acknowledged_count": {"N": "0"},
         "hook_type": {"S": hook_type},
+        "instance_ref": {"S": ANY},
+        "auth_tier": {"S": "legacy"},
+        "destinations": {"L": [{"M": destination}]},
+        "revision": {"N": "1"},
+        "record_version": {"N": "1"},
     }
 
 
@@ -98,43 +112,49 @@ def _expected_item(hook_type: str) -> dict[str, Any]:
 
 
 def test_create_webhook_returns_id_on_success(adapter):
-    """A successful put returns the generated id that was written as the item key."""
+    """A successful put returns the generated id written as the item key and the reference stored beside it."""
     adapter.put_item.return_value = OperationResult.success()
 
-    webhook_id = webhooks.create_webhook("test_channel", "test_user_id", "test_name")
+    creation = webhooks.create_webhook("test_channel", "test_user_id", "test_name", tenant=TENANT)
 
     adapter.put_item.assert_called_once_with(TableName="webhooks", Item=_expected_item("alert"))
-    assert isinstance(webhook_id, str)
-    assert adapter.put_item.call_args.kwargs["Item"]["id"] == {"S": webhook_id}
+    item = adapter.put_item.call_args.kwargs["Item"]
+    assert isinstance(creation.id, str)
+    assert item["id"] == {"S": creation.id}
+    assert item["instance_ref"] == {"S": creation.instance_ref}
+    assert creation.id not in repr(creation)
 
 
 def test_create_webhook_with_type(adapter):
     """The hook_type argument is persisted on the item."""
     adapter.put_item.return_value = OperationResult.success()
 
-    webhooks.create_webhook("test_channel", "test_user_id", "test_name", "info")
+    webhooks.create_webhook("test_channel", "test_user_id", "test_name", "info", tenant=TENANT)
 
     adapter.put_item.assert_called_once_with(TableName="webhooks", Item=_expected_item("info"))
 
 
-def test_create_webhook_returns_none_and_logs_on_failure(adapter, logger_mock):
-    """A failed put keeps the existing failure contract (None) and logs the classified failure."""
+def test_create_webhook_returns_no_id_and_logs_on_failure(adapter, logger_mock):
+    """A failed put returns no id, keeps the reference for the audit record and logs the classified failure."""
     adapter.put_item.return_value = _failure()
 
-    assert webhooks.create_webhook("test_channel", "test_user_id", "test_name") is None
+    creation = webhooks.create_webhook("test_channel", "test_user_id", "test_name", tenant=TENANT)
+
+    assert creation.id is None
+    assert creation.instance_ref
     logger_mock.error.assert_called_once_with("webhook_create_failed", **FAILURE_FIELDS)
 
 
-def test_create_webhook_returns_none_and_logs_on_unclassified_client_error(adapter, logger_mock):
+def test_create_webhook_returns_no_id_and_logs_on_unclassified_client_error(adapter, logger_mock):
     """An SDK error the adapter does not classify follows the classified failure contract.
 
     The adapter mock raises a ClientError with a code outside every classification
-    catalogue, as the adapter re-raises it in production. The helper returns None,
+    catalogue, as the adapter re-raises it in production. The helper returns no id,
     which the create flow already reports to the user, and logs the raw code.
     """
     adapter.put_item.side_effect = _unclassified_client_error("PutItem")
 
-    assert webhooks.create_webhook("test_channel", "test_user_id", "test_name") is None
+    assert webhooks.create_webhook("test_channel", "test_user_id", "test_name", tenant=TENANT).id is None
     logger_mock.error.assert_called_once_with("webhook_create_failed", **UNCLASSIFIED_FIELDS)
 
 
@@ -370,11 +390,11 @@ NAMES = {"#state": "state", "#revision": "revision"}
 
 
 def test_toggle_webhook_writes_active_when_the_record_holds_no_state(adapter):
-    """Without ``state`` the legacy flag decides: it is inverted, the revision bumped, guarded on the read value."""
+    """Without ``state`` the legacy flag decides: it is inverted, the revision bumped, guarded on the read values."""
     adapter.get_item.return_value = OperationResult.success(data=WEBHOOK_ITEM)
     adapter.update_item.return_value = OperationResult.success()
 
-    assert webhooks.toggle_webhook("test_id") is False
+    assert webhooks.toggle_webhook("test_id") == webhooks.WebhookToggle(enabled=False, instance_ref=None, revision=1)
 
     adapter.factory.assert_called_once_with()
     adapter.get_item.assert_called_once_with(TableName="webhooks", Key={"id": {"S": "test_id"}})
@@ -382,7 +402,7 @@ def test_toggle_webhook_writes_active_when_the_record_holds_no_state(adapter):
         TableName="webhooks",
         Key={"id": {"S": "test_id"}},
         UpdateExpression="SET active = :new ADD #revision :one",
-        ConditionExpression="active = :read AND attribute_not_exists(#state)",
+        ConditionExpression="active = :read AND attribute_not_exists(#state) AND attribute_not_exists(#revision)",
         ExpressionAttributeNames=NAMES,
         ExpressionAttributeValues={":new": {"BOOL": False}, ":read": {"BOOL": True}, ":one": {"N": "1"}},
     )
@@ -391,19 +411,29 @@ def test_toggle_webhook_writes_active_when_the_record_holds_no_state(adapter):
 @pytest.mark.parametrize(("stored", "written", "enabled"), [("disabled", "active", True), ("active", "disabled", False)])
 def test_toggle_webhook_writes_state_when_the_record_holds_it(adapter, stored, written, enabled):
     """A record holding ``state`` is toggled by it alone; the stale legacy flag is neither read nor written."""
-    item = WEBHOOK_ITEM | {"state": {"S": stored}, "active": {"BOOL": stored == "disabled"}}
+    item = WEBHOOK_ITEM | {
+        "state": {"S": stored},
+        "active": {"BOOL": stored == "disabled"},
+        "instance_ref": {"S": "ref-1"},
+        "revision": {"N": "6"},
+    }
     adapter.get_item.return_value = OperationResult.success(data=item)
     adapter.update_item.return_value = OperationResult.success()
 
-    assert webhooks.toggle_webhook("test_id") is enabled
+    assert webhooks.toggle_webhook("test_id") == webhooks.WebhookToggle(enabled=enabled, instance_ref="ref-1", revision=7)
 
     adapter.update_item.assert_called_once_with(
         TableName="webhooks",
         Key={"id": {"S": "test_id"}},
         UpdateExpression="SET #state = :new ADD #revision :one",
-        ConditionExpression="#state = :read",
+        ConditionExpression="#state = :read AND #revision = :revision",
         ExpressionAttributeNames=NAMES,
-        ExpressionAttributeValues={":new": {"S": written}, ":read": {"S": stored}, ":one": {"N": "1"}},
+        ExpressionAttributeValues={
+            ":new": {"S": written},
+            ":read": {"S": stored},
+            ":one": {"N": "1"},
+            ":revision": {"N": "6"},
+        },
     )
 
 
@@ -413,10 +443,11 @@ def test_toggle_webhook_writes_state_when_the_record_holds_it(adapter, stored, w
         pytest.param({"state": {"S": "paused"}}, id="unknown-state"),
         pytest.param({"active": {"S": "yes"}}, id="active-not-a-flag"),
         pytest.param({"active": None}, id="no-flag"),
+        pytest.param({"revision": {"N": "1.5"}}, id="revision-not-whole"),
     ],
 )
 def test_toggle_webhook_leaves_an_unreadable_record_alone(adapter, logger_mock, overrides):
-    """A record whose enabled value cannot be read is never guessed at: nothing is written and it is logged."""
+    """A record whose enabled value or revision cannot be read is never guessed at: nothing is written, it is logged."""
     item = {key: value for key, value in (WEBHOOK_ITEM | overrides).items() if value is not None}
     adapter.get_item.return_value = OperationResult.success(data=item)
 

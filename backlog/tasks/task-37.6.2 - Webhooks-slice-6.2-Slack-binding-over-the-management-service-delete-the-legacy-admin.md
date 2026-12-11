@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-12-10T15:00:00Z'
+updated_date: '2026-12-11T01:19:00Z'
 labels:
   - migration
   - webhooks
@@ -74,4 +74,6 @@ Change notice: developer notice: management is in the API and Slack is one inter
 2026-12-09 (TASK-37.4.1.2, human-approved): records the legacy create writes after TASK-131.2.2 lights /api/v1/webhooks hold no instance_ref, so the API omits them until this task's rerun.
 
 2026-12-10 (human-approved, per-team scope): waits TASK-37.6.3 (row 22.6h). Product teams self-serve today only through the legacy Slack create this task deletes, and /api/v1/webhooks is held by one global admin role, so the deletion waits until an owner team can manage its own webhooks. The Slack binding's create and changes then use the owner-scoped permission, not webhooks.admin.
+
+2026-12-11 (TASK-37.6.4): the legacy create writes the instance shape and the legacy create and toggle are audited (capabilities/webhooks/domain/legacy_admin.py, record_legacy_admin_change in service.py, the legacy surface harness's scope opener); delete them with the legacy admin, and the 2026-12-09 rerun for records the legacy create writes is no longer needed. The Slack binding builds its AuditCaller with contracts.security.slack_actor_reference.
 <!-- SECTION:NOTES:END -->

@@ -58,5 +58,5 @@ async def test_lifespan_installs_the_tenant_guard_on_the_slack_app(recorder: Mag
 
     assert recorder.mock_calls[:2] == [
         call.install(provider.app, TENANT),
-        call.register_legacy(provider.app, recorder.register_legacy.call_args.args[1]),
+        call.register_legacy(provider.app, *recorder.register_legacy.call_args.args[1:]),
     ]

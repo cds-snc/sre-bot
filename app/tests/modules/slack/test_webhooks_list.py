@@ -3,6 +3,7 @@ from unittest.mock import ANY, MagicMock, call, patch
 
 import pytest
 
+from capabilities.webhooks.api import WebhookToggle
 from contracts.operations import OperationStatus
 from modules.slack import webhooks as webhook_store
 from modules.slack import webhooks_list
@@ -438,7 +439,7 @@ def test_toggle_webhook_store_unavailable_updates_view_with_bilingual_error(webh
         "view": {"id": "view_id", "private_metadata": json.dumps({"channel": None})},
     }
 
-    webhooks_list.toggle_webhook(ack, body, client)
+    webhooks_list.toggle_webhook(ack, body, client, MagicMock())
 
     ack.assert_called()
     client.views_update.assert_called_once()
@@ -492,7 +493,7 @@ def test_toggle_webhook_missing_logs_and_skips_toggle(get_webhook_mock, toggle_w
         "view": {"id": "id", "private_metadata": json.dumps({"channel": None})},
     }
 
-    webhooks_list.toggle_webhook(ack, body, client)
+    webhooks_list.toggle_webhook(ack, body, client, MagicMock())
 
     ack.assert_called()
     logger_mock.warning.assert_called_once_with("toggle_webhook_not_found", user_name="username", webhook_id="id")
@@ -527,8 +528,8 @@ def test_toggle_webhook(
     }
     all_hooks = ["hook1", "hook2"]
     list_all_webhooks_mock.return_value = all_hooks
-    toggle_webhook_mock.return_value = False
-    webhooks_list.toggle_webhook(ack, body, client)
+    toggle_webhook_mock.return_value = WebhookToggle(enabled=False, instance_ref="ref-1", revision=2)
+    webhooks_list.toggle_webhook(ack, body, client, MagicMock())
     ack.assert_called()
     toggle_webhook_mock.assert_called_with("id")
     bound_logger.info.assert_called_with(
@@ -580,8 +581,8 @@ def test_toggle_webhook_with_channel(
     }
     all_hooks = ["hook1", "hook2"]
     lookup_webhooks_mock.return_value = all_hooks
-    toggle_webhook_mock.return_value = False
-    webhooks_list.toggle_webhook(ack, body, client)
+    toggle_webhook_mock.return_value = WebhookToggle(enabled=False, instance_ref="ref-1", revision=2)
+    webhooks_list.toggle_webhook(ack, body, client, MagicMock())
     ack.assert_called()
     toggle_webhook_mock.assert_called_with("id")
     bound_logger.info.assert_called_with(
@@ -765,15 +766,15 @@ def test_toggle_webhook_announces_by_state_and_stays_silent_when_nothing_was_wri
     }
     client = MagicMock()
 
-    toggle_webhook_mock.return_value = False
-    webhooks_list.toggle_webhook(MagicMock(), body, client)
+    toggle_webhook_mock.return_value = WebhookToggle(enabled=False, instance_ref="ref-1", revision=2)
+    webhooks_list.toggle_webhook(MagicMock(), body, client, MagicMock())
     client.chat_postMessage.assert_called_once_with(
         channel="channel", user="user_id", text="Webhook name has been disabled by <@username>"
     )
 
     client.reset_mock()
     toggle_webhook_mock.return_value = None
-    webhooks_list.toggle_webhook(MagicMock(), body, client)
+    webhooks_list.toggle_webhook(MagicMock(), body, client, MagicMock())
     client.chat_postMessage.assert_not_called()
     assert list_all_webhooks_view_mock.call_count == 2
 
@@ -791,7 +792,7 @@ def test_toggle_webhook_announces_the_state_the_toggle_wrote(
     which reads again, reports it is now enabled (another actor disabled it in between).
     """
     get_webhook_mock.return_value = helper_generate_webhook("name", "channel", "id", active=True)
-    toggle_webhook_mock.return_value = True
+    toggle_webhook_mock.return_value = WebhookToggle(enabled=True, instance_ref="ref-1", revision=2)
     body = {
         "actions": [{"value": "id"}],
         "user": {"id": "user_id", "username": "username"},
@@ -799,7 +800,7 @@ def test_toggle_webhook_announces_the_state_the_toggle_wrote(
     }
     client = MagicMock()
 
-    webhooks_list.toggle_webhook(MagicMock(), body, client)
+    webhooks_list.toggle_webhook(MagicMock(), body, client, MagicMock())
 
     client.chat_postMessage.assert_called_once_with(
         channel="channel", user="user_id", text="Webhook name has been enabled by <@username>"

@@ -1,15 +1,21 @@
 import json
-import uuid
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from boto3.dynamodb.types import TypeDeserializer
+from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 from botocore.exceptions import ClientError
 from pydantic import BaseModel
 from structlog import get_logger
 
-from capabilities.webhooks.api import REVISION_ATTRIBUTE, STATE_ATTRIBUTE, InstanceState
+from capabilities.webhooks.api import (
+    REVISION_ATTRIBUTE,
+    STATE_ATTRIBUTE,
+    InstanceState,
+    WebhookCreation,
+    WebhookToggle,
+    new_legacy_webhook,
+)
 from contracts.operations import OperationResult, OperationStatus
 from models.webhooks import (
     AccessRequest,
@@ -23,9 +29,11 @@ from utils import models as model_utils
 logger = get_logger()
 
 table = "webhooks"
+_SERIALIZER = TypeSerializer()
 
 # The SDK code of a conditional write whose guard no longer holds.
 _GUARD_LOST = "ConditionalCheckFailedException"
+_INSTANCE_REF = "instance_ref"
 
 
 class WebhookStoreUnavailableError(Exception):
@@ -73,32 +81,25 @@ def _get_item(adapter: DynamoDBAdapter, id: str) -> dict[str, Any] | None:
     return result.data
 
 
-def create_webhook(channel: str, user_id: str, name: str, hook_type: str = "alert") -> str | None:
-    """Create an active webhook and return its id, or None when the write fails."""
+def create_webhook(channel: str, user_id: str, name: str, hook_type: str = "alert", *, tenant: str) -> WebhookCreation:
+    """Create an active webhook in the instance shape on the Slack ``tenant``; its id is None when the write fails.
+
+    The record carries the attributes the instance upgrade job writes (decisions/webhooks.md Migration),
+    so it has a reference from birth and the job leaves it alone.
+    """
     adapter = build_dynamodb_adapter()
-    id = str(uuid.uuid4())
+    new = new_legacy_webhook(channel, user_id, name, hook_type, tenant=tenant, created_at=datetime.now())
+    item = {attribute: _SERIALIZER.serialize(value) for attribute, value in new.attributes.items()}
+    creation = WebhookCreation(instance_ref=new.instance_ref, id=None)
     try:
-        result = adapter.put_item(
-            TableName=table,
-            Item={
-                "id": {"S": id},
-                "channel": {"S": channel},
-                "name": {"S": name},
-                "created_at": {"S": str(datetime.now())},
-                "active": {"BOOL": True},
-                "user_id": {"S": user_id},
-                "invocation_count": {"N": "0"},
-                "acknowledged_count": {"N": "0"},
-                "hook_type": {"S": hook_type},
-            },
-        )
+        result = adapter.put_item(TableName=table, Item=item)
     except ClientError as exc:
         logger.error("webhook_create_failed", **_unclassified_fields(exc))
-        return None
+        return creation
     if not result.is_success:
         logger.error("webhook_create_failed", **_failure_fields(result))
-        return None
-    return id
+        return creation
+    return WebhookCreation(instance_ref=new.instance_ref, id=new.id)
 
 
 def get_webhook(id: str) -> dict[str, Any] | None:
@@ -193,37 +194,52 @@ def webhook_enabled(item: dict[str, Any]) -> bool | None:
     return flag if isinstance(flag, bool) else None
 
 
+def _read_revision(item: dict[str, Any]) -> int | None:
+    """The stored revision, 0 when absent, None when it is not a whole number."""
+    stored = item.get(REVISION_ATTRIBUTE)
+    if stored is None:
+        return 0
+    value = stored.get("N") if isinstance(stored, dict) else None
+    return int(value) if isinstance(value, str) and value.isdigit() else None
+
+
 def _toggle_write(item: dict[str, Any], enabled: bool) -> dict[str, Any]:
     """The translated write: the record's authoritative attribute only, its revision bumped, guarded on the read.
 
     ``state`` once written decides, so a record holding it is toggled by it; otherwise the legacy flag is,
     guarded on ``state`` still being absent (decisions/incident-management.md Migration rules 1 and 5).
+    The revision read is guarded too, so the revision written is known for the audit record.
     """
     names = {"#state": STATE_ATTRIBUTE, "#revision": REVISION_ATTRIBUTE}
-    one = {"N": "1"}
+    values: dict[str, Any] = {":one": {"N": "1"}}
+    if REVISION_ATTRIBUTE in item:
+        revision_guard = "#revision = :revision"
+        values[":revision"] = item[REVISION_ATTRIBUTE]
+    else:
+        revision_guard = "attribute_not_exists(#revision)"
     if STATE_ATTRIBUTE in item:
         new_state, read_state = (
             (InstanceState.DISABLED, InstanceState.ACTIVE) if enabled else (InstanceState.ACTIVE, InstanceState.DISABLED)
         )
         return {
             "UpdateExpression": "SET #state = :new ADD #revision :one",
-            "ConditionExpression": "#state = :read",
+            "ConditionExpression": f"#state = :read AND {revision_guard}",
             "ExpressionAttributeNames": names,
-            "ExpressionAttributeValues": {":new": {"S": new_state.value}, ":read": {"S": read_state.value}, ":one": one},
+            "ExpressionAttributeValues": values | {":new": {"S": new_state.value}, ":read": {"S": read_state.value}},
         }
     return {
         "UpdateExpression": "SET active = :new ADD #revision :one",
-        "ConditionExpression": "active = :read AND attribute_not_exists(#state)",
+        "ConditionExpression": f"active = :read AND attribute_not_exists(#state) AND {revision_guard}",
         "ExpressionAttributeNames": names,
-        "ExpressionAttributeValues": {":new": {"BOOL": not enabled}, ":read": {"BOOL": enabled}, ":one": one},
+        "ExpressionAttributeValues": values | {":new": {"BOOL": not enabled}, ":read": {"BOOL": enabled}},
     }
 
 
-def toggle_webhook(id: str) -> bool | None:
-    """Enable a disabled webhook or disable an enabled one; return whether it is now enabled.
+def toggle_webhook(id: str) -> WebhookToggle | None:
+    """Enable a disabled webhook or disable an enabled one; return what was written.
 
-    None when nothing was written: the webhook is missing, its enabled value is unreadable, or it changed
-    between the read and the write (that change is kept). Raise when a call fails.
+    None when nothing was written: the webhook is missing, its enabled value or revision is unreadable, or it
+    changed between the read and the write (that change is kept). Raise when a call fails.
     TODO(TASK-37.6.2): delete with the legacy admin.
     """
     adapter = build_dynamodb_adapter()
@@ -232,7 +248,8 @@ def toggle_webhook(id: str) -> bool | None:
         logger.warning("webhook_toggle_not_found", webhook_id=id)
         return None
     enabled = webhook_enabled(webhook)
-    if enabled is None:
+    revision = _read_revision(webhook)
+    if enabled is None or revision is None:
         logger.warning("webhook_toggle_unreadable", webhook_id=id)
         return None
     try:
@@ -247,7 +264,9 @@ def toggle_webhook(id: str) -> bool | None:
     if not result.is_success:
         logger.error("webhook_toggle_failed", webhook_id=id, **_failure_fields(result))
         raise _unavailable(result)
-    return not enabled
+    stored_ref = webhook.get(_INSTANCE_REF)
+    instance_ref = stored_ref.get("S") if isinstance(stored_ref, dict) else None
+    return WebhookToggle(enabled=not enabled, instance_ref=instance_ref, revision=revision + 1)
 
 
 def decimal_default(obj):
