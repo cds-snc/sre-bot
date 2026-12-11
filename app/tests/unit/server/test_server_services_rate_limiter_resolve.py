@@ -20,7 +20,7 @@ from contracts.security import RateLimiter
 from infrastructure.rate_limit.in_memory import InMemoryRateLimiter
 from infrastructure.rate_limit.settings import RateLimitStoreSettings
 from infrastructure.rate_limit.valkey import ValkeyRateLimiter
-from server.services import initialize_core_services, probe_rate_limit_store, register_core_services
+from server.services import RateLimitStoreProbe, initialize_core_services, probe_rate_limit_store, register_core_services
 
 pytestmark = pytest.mark.unit
 
@@ -152,3 +152,17 @@ async def test_shutdown_cancels_a_pending_probe_before_it_closes_the_limiter(mon
 
     assert order == ["probe cancelled", "limiter closed"]
     assert "rate_limit_store_ready" not in [entry["event"] for entry in logs]
+
+
+async def test_cancelling_a_probe_that_already_failed_does_not_raise() -> None:
+    """A probe that ended with an error is left to its own report: the registry's close goes on."""
+
+    async def failing() -> None:
+        raise RuntimeError("probe crashed")
+
+    probe = RateLimitStoreProbe(asyncio.create_task(failing()))
+    await asyncio.sleep(0)
+
+    await probe.cancel()
+
+    assert probe.task.done()

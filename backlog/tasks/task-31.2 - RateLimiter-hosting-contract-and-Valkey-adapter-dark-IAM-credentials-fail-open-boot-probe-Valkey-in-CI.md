@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-11T14:23:00Z'
-updated_date: '2026-12-11T15:42:00Z'
+updated_date: '2026-12-11T18:33:00Z'
 labels:
   - security
 milestone: m-4
@@ -51,4 +51,6 @@ Decisions at implementation: the suite lives in tests/integration/infrastructure
 Gates: ruff clean; lint-imports 19 kept; make check-import-contracts, check-settings-key-ownership, check-package-shape, check-test-seams, check-fake-coverage, check-task-references, check-runtime-imports, check-vendor-package-contract, check-sdk-typing, check-aws-platform-seam all pass; mypy 28 errors in 8 files (main's baseline); full pytest 10297 passed with RATE_LIMIT_STORE_TEST_URI set (first run found the boot INFO budget and the auth-key masking, both fixed).
 
 Open: production.toml's uri host is a placeholder until #1985 is applied (final step); AC 6 after the deploy: zsh bin/deploy-checks.zsh post ratelimit.
+
+2026-12-11 production fix (after #1988): the first deploy logged no rate_limit_store_ready on either task. The ambient credential source handed the signer frozen credentials (ReadOnlyCredentials), and botocore's RequestSigner freezes them itself, so token signing raised AttributeError. The cluster client wrapped it as ValkeyClusterException, which is outside valkey's ValkeyError family and so escaped the adapter's failure tuple; the boot probe task died silently and its cancel at shutdown re-raised. Fix: the ambient source returns the session's live credentials (refreshable ones renew when read); the adapter fails open on any exception and logs error_type plus the wrapped cause_type; RateLimitStoreProbe.cancel never raises. New tests: the ambient provider signs through botocore's own session with environment credentials; an undiscoverable cluster and a raising credential provider both fail open; cancelling a failed probe does not raise. AC 6 stays open until post ratelimit is clean after this deploy.
 <!-- SECTION:NOTES:END -->
