@@ -13,7 +13,6 @@ import structlog
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
-from slowapi.errors import RateLimitExceeded
 
 from contracts.http import PROBLEM_MEDIA_TYPE, OperationFailed, problem_responses
 from contracts.operations import ErrorCode, OperationResult, OperationStatus
@@ -122,9 +121,9 @@ def test_openapi_documents_the_problem_media_type_and_fields() -> None:
 
 
 def test_the_real_application_installs_the_problem_handlers_and_nothing_else_changes() -> None:
-    """create_app adds OperationFailed and uncaught-exception handlers and replaces the validation one; rate-limit and HTTP errors keep theirs."""
+    """create_app adds OperationFailed and uncaught-exception handlers and replaces the validation one; HTTP errors keep theirs."""
     handlers = server.create_app().exception_handlers
     defaults = FastAPI().exception_handlers
 
-    assert set(handlers) == {*defaults, RateLimitExceeded, OperationFailed, Exception}
+    assert set(handlers) == {*defaults, OperationFailed, Exception}
     assert handlers[RequestValidationError] is not defaults[RequestValidationError]

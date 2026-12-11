@@ -110,6 +110,24 @@ def test_transient_error_without_a_hint_has_no_retry_after() -> None:
     assert _headers(problem) == {}
 
 
+@pytest.mark.parametrize(("retry_after", "header"), [(0, "1"), (0.2, "1"), (12.3, "13")])
+def test_a_caller_over_its_limit_is_429_with_retry_after_of_at_least_one_second(retry_after: float, header: str) -> None:
+    problem = problem_for(
+        _result(OperationStatus.PERMANENT_ERROR, ErrorCode.CALLER_RATE_LIMITED, retry_after), request_id=REQUEST_ID
+    )
+
+    assert problem.status == 429
+    assert problem.type == "urn:problem:caller-rate-limited"
+    assert _headers(problem) == {"Retry-After": header}
+
+
+def test_an_upstream_throttle_stays_503() -> None:
+    problem = problem_for(_result(OperationStatus.TRANSIENT_ERROR, ErrorCode.RATE_LIMITED, 5), request_id=REQUEST_ID)
+
+    assert problem.status == 503
+    assert _headers(problem) == {"Retry-After": "5"}
+
+
 def test_a_route_detail_reaches_a_4xx_body_and_the_operator_message_never_does() -> None:
     problem = problem_for(
         _result(OperationStatus.NOT_FOUND, ErrorCode.NOT_FOUND), request_id=REQUEST_ID, detail="No such instance."
