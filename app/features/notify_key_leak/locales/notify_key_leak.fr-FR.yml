@@ -3,6 +3,8 @@ notify_key_leak:
   facts: "La clé d'API Notification GC {key_name} du service {service_id} a été trouvée à l'adresse {location}."
   revoked.title: "🙀 Une clé d'API Notification a été exposée puis révoquée 😌"
   revoked.result: "La clé est révoquée."
+  already_revoked.title: "🙀 Une clé d'API Notification a été exposée, mais était déjà révoquée 😌"
+  already_revoked.result: "Notification GC avait déjà révoqué la clé. Aucune action n'est nécessaire."
   not_found.title: "🙀 Une clé d'API Notification a été exposée, mais est introuvable 🤔"
   not_found.result: "Notification GC n'a pas trouvé la clé; elle n'a donc pas été révoquée. Vérifiez-la dans Notification GC."
   retrying.title: "🙀 Une clé d'API Notification a été exposée et n'est pas encore révoquée 😱"

@@ -85,6 +85,45 @@ def test_notify_answers_map_to_the_three_outcomes(
     assert [entry["event"] for entry in entries] == [event]
 
 
+def test_a_200_naming_already_revoked_is_its_own_outcome(monkeypatch: pytest.MonkeyPatch) -> None:
+    _wire(monkeypatch, lambda request: httpx.Response(200, json={"result": "already_revoked"}))
+
+    with capture_logs() as entries:
+        assert api_key_detected.revoke_api_key(*ARGS, **NAMES) == "already_revoked"
+
+    assert [entry["event"] for entry in entries] == ["revoke_api_key_already_revoked"]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, json={"result": "ok"}),
+        httpx.Response(200, json={"result": "something_new"}),
+        httpx.Response(200, json={"result": None}),
+        httpx.Response(200, json={}),
+        httpx.Response(200, json=["already_revoked"]),
+        httpx.Response(200, text="not json"),
+        httpx.Response(200),
+    ],
+    ids=["ok", "unknown-result", "null-result", "no-result", "list-body", "non-json-body", "empty-body"],
+)
+def test_a_200_not_naming_already_revoked_is_not_found(monkeypatch: pytest.MonkeyPatch, response: httpx.Response) -> None:
+    """Notify answers 200 \"ok\" for an unknown token; any 200 body but \"already_revoked\" is not_found."""
+    _wire(monkeypatch, lambda request: response)
+
+    with capture_logs() as entries:
+        assert api_key_detected.revoke_api_key(*ARGS, **NAMES) == "not_found"
+
+    assert [entry["event"] for entry in entries] == ["revoke_api_key_not_found"]
+
+
+def test_a_201_is_revoked_whatever_its_body(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The 201 alone confirms the revocation; the body is not read."""
+    _wire(monkeypatch, lambda request: httpx.Response(201, json={"result": "already_revoked"}))
+
+    assert api_key_detected.revoke_api_key(*ARGS, **NAMES) == "revoked"
+
+
 @pytest.mark.parametrize(
     ("answer", "error_code"),
     [
@@ -140,10 +179,14 @@ def test_an_unexpected_exception_propagates(monkeypatch: pytest.MonkeyPatch) -> 
         api_key_detected.revoke_api_key(*ARGS, **NAMES)
 
 
-@pytest.mark.parametrize("status_code", [201, 200, 500])
-def test_the_token_never_reaches_a_log_event(monkeypatch: pytest.MonkeyPatch, status_code: int) -> None:
+@pytest.mark.parametrize(
+    ("status_code", "result"),
+    [(201, "ok"), (200, "ok"), (200, "already_revoked"), (500, "ok")],
+    ids=["revoked", "not-found", "already-revoked", "server-error"],
+)
+def test_the_token_never_reaches_a_log_event(monkeypatch: pytest.MonkeyPatch, status_code: int, result: str) -> None:
     """The events name the key by its name and service, never by its value (OWASP: exclude tokens)."""
-    _wire(monkeypatch, lambda request: httpx.Response(status_code, json={"result": "ok"}))
+    _wire(monkeypatch, lambda request: httpx.Response(status_code, json={"result": result}))
 
     with capture_logs() as entries:
         api_key_detected.revoke_api_key(*ARGS, **NAMES)

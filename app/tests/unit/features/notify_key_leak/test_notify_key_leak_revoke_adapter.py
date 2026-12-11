@@ -41,11 +41,24 @@ def _report():
     return report
 
 
-@pytest.mark.parametrize(("status", "outcome"), [(201, Revocation.REVOKED), (200, Revocation.NOT_FOUND)])
-async def test_the_confirmed_outcomes(status: int, outcome: Revocation) -> None:
+@pytest.mark.parametrize(
+    ("status", "body", "outcome"),
+    [
+        (201, {"result": "ok"}, Revocation.REVOKED),
+        (200, {"result": "ok"}, Revocation.NOT_FOUND),
+        (200, {"result": "already_revoked"}, Revocation.ALREADY_REVOKED),
+        (200, {"result": "other"}, Revocation.NOT_FOUND),
+        (200, ["already_revoked"], Revocation.NOT_FOUND),
+        (200, None, Revocation.NOT_FOUND),
+        (201, {"result": "already_revoked"}, Revocation.REVOKED),
+    ],
+    ids=["revoked", "not-found", "already-revoked", "unknown-word", "not-an-object", "no-body", "word-only-read-on-200"],
+)
+async def test_the_confirmed_outcomes(status: int, body: object, outcome: Revocation) -> None:
     requests: list[httpx.Request] = []
+    answer = httpx.Response(status) if body is None else httpx.Response(status, json=body)
 
-    result = await _revoker(lambda _: httpx.Response(status), requests).revoke(_report())
+    result = await _revoker(lambda _: answer, requests).revoke(_report())
 
     assert result.data is outcome
     (request,) = requests

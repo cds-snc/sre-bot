@@ -3,6 +3,8 @@ notify_key_leak:
   facts: "GC Notify API key {key_name} of service {service_id} was found at {location}."
   revoked.title: "🙀 A Notify API key was exposed and revoked 😌"
   revoked.result: "The key is revoked."
+  already_revoked.title: "🙀 A Notify API key was exposed but was already revoked 😌"
+  already_revoked.result: "GC Notify had already revoked the key. No action is needed."
   not_found.title: "🙀 A Notify API key was exposed but not found 🤔"
   not_found.result: "GC Notify did not find the key, so it was not revoked. Check it in GC Notify."
   retrying.title: "🙀 A Notify API key was exposed and is not revoked yet 😱"
