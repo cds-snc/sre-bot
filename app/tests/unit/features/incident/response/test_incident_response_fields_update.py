@@ -17,6 +17,7 @@ configured role may (decisions/incident-coordination.md); turning it on is open 
 everyone. The audit log line is asserted on captured structlog events.
 """
 
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -129,10 +130,16 @@ async def test_the_record_is_written_before_the_notice() -> None:
 
     class Store(InMemoryIncidentStore):
         async def update_fields(
-            self, incident_id: str, changes: IncidentChanges, *, by: str, at: datetime
+            self,
+            incident_id: str,
+            changes: IncidentChanges,
+            *,
+            by: str,
+            at: datetime,
+            expected: Mapping[str, object] | None = None,
         ) -> OperationResult[Incident]:
             calls.append("record")
-            return await super().update_fields(incident_id, changes, by=by, at=at)
+            return await super().update_fields(incident_id, changes, by=by, at=at, expected=expected)
 
     class Conversation(InMemoryIncidentConversation):
         async def post(self, conversation: ConversationReference, text: str, *, blocks=()) -> OperationResult[MessageReference]:  # type: ignore[no-untyped-def]
@@ -161,7 +168,13 @@ async def test_a_conversation_of_no_incident_is_refused_and_nothing_is_written_o
 async def test_a_failed_record_write_posts_nothing() -> None:
     class Store(InMemoryIncidentStore):
         async def update_fields(
-            self, incident_id: str, changes: IncidentChanges, *, by: str, at: datetime
+            self,
+            incident_id: str,
+            changes: IncidentChanges,
+            *,
+            by: str,
+            at: datetime,
+            expected: Mapping[str, object] | None = None,
         ) -> OperationResult[Incident]:
             return OperationResult.permanent_error("conflict", ErrorCode.INCIDENT_RECORD_CONFLICT)
 
@@ -284,10 +297,16 @@ async def test_the_list_row_is_written_after_the_record_and_before_the_notice() 
 
     class Store(InMemoryIncidentStore):
         async def update_fields(
-            self, incident_id: str, changes: IncidentChanges, *, by: str, at: datetime
+            self,
+            incident_id: str,
+            changes: IncidentChanges,
+            *,
+            by: str,
+            at: datetime,
+            expected: Mapping[str, object] | None = None,
         ) -> OperationResult[Incident]:
             calls.append("record")
-            return await super().update_fields(incident_id, changes, by=by, at=at)
+            return await super().update_fields(incident_id, changes, by=by, at=at, expected=expected)
 
     class Projection(InMemoryIncidentListProjection):
         async def update_times(self, incident: Incident) -> OperationResult[None]:
@@ -385,6 +404,38 @@ async def test_turning_the_security_flag_off_without_the_role_writes_and_posts_n
     assert (stored.security_incident, stored.severity) == (True, None)
     assert _posts(conversations) == ()
     assert [entry["event"] for entry in logs] == ["incident_role_refused"]
+
+
+@pytest.mark.parametrize(
+    ("before", "by", "meanwhile"),
+    [
+        ({"incident_commander": COMMANDER}, COMMANDER, {"incident_commander": "U0NEW"}),
+        ({}, DECLARER, {"incident_commander": "U0NEW"}),
+        ({"security_incident": False}, USER_ID, {"security_incident": True}),
+    ],
+    ids=["role-handed-over", "role-taken-from-the-declarer", "flag-turned-on"],
+)
+async def test_a_change_between_the_role_check_and_the_write_leaves_the_security_flag_on(
+    before: dict[str, Any], by: str, meanwhile: dict[str, Any]
+) -> None:
+    """The store changes the record as another writer would, once the service has checked and before it writes."""
+
+    class RacedStore(InMemoryIncidentStore):
+        async def update_fields(self, incident_id: str, *args: Any, **kwargs: Any) -> OperationResult[Incident]:
+            current = (await self.get(incident_id)).data
+            assert current is not None
+            self.seed(replace(current, **meanwhile))
+            return await super().update_fields(incident_id, *args, **kwargs)
+
+    store = RacedStore()
+    store.seed(replace(incident_on(CHANNEL_ID, INCIDENT_ID, security_incident=True), **before))
+    conversations = InMemoryIncidentConversation(open_ids=[CHANNEL_ID])
+
+    result = await _update(store, conversations, IncidentChanges(security_incident=False), by=by)
+
+    assert result.error_code == ErrorCode.INCIDENT_RECORD_CONFLICT
+    assert (await _stored(store)).security_incident is True
+    assert _posts(conversations) == ()
 
 
 async def test_the_roles_that_turn_the_security_flag_off_are_the_ones_given() -> None:

@@ -81,6 +81,7 @@ from features.incident.core.store import (
     ambiguous_conversation,
     apply_changes,
     apply_roles,
+    holds,
     newest_first,
     no_such_incident,
     not_an_incident,
@@ -365,7 +366,13 @@ class InMemoryIncidentStore(IncidentStore):
         return OperationResult.success(data=updated)
 
     async def update_fields(
-        self, incident_id: str, changes: IncidentChanges, *, by: str, at: datetime
+        self,
+        incident_id: str,
+        changes: IncidentChanges,
+        *,
+        by: str,
+        at: datetime,
+        expected: Mapping[str, object] | None = None,
     ) -> OperationResult[Incident]:
         """Write the named fields; a severity change appends its entry to ``timeline``.
 
@@ -376,7 +383,10 @@ class InMemoryIncidentStore(IncidentStore):
         stored = self._incidents.get(incident_id)
         if stored is None:
             return no_such_incident()
-        updated = self._write(stored, apply_changes(stored, changes))
+        desired = apply_changes(stored, changes)
+        if desired != stored and not holds(stored, expected or {}):
+            return record_conflict()
+        updated = self._write(stored, desired)
         entry = severity_entry(stored, updated, by=by, at=at)
         if entry is not None:
             await self.timeline.append(entry)

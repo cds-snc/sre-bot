@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-14T20:23:00Z'
-updated_date: '2026-12-14T21:00:00Z'
+updated_date: '2026-12-14T21:54:00Z'
 labels:
   - incident
 milestone: m-7
@@ -44,6 +44,8 @@ From TASK-165.2 plan v2 (approved 2026-12-14, human).
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-14: implemented. AC #4: Slack's developer page says a command is typed in a conversation's message box and carries that conversation's channel_id, and its help says only a private channel's members can open it; no page states the combination in one sentence. A public channel is open to the whole workspace (TASK-218). Every Slack read starts from the conversation, so no read had to change; status-update buttons carry an id the bot wrote into a view opened there. Found: the incident list sheet shows security incidents' titles and channel links to whoever can open it (added to TASK-218). Limit: anyone in the conversation can assign roles, so the check stops mistakes, not a determined person. Gates: ruff and nine repository checks; mypy 28 errors in 8 untouched files (main's baseline); full pytest 10667 passed, 8 skipped.
+
+2026-12-14 (#2004 review): the write that turns the flag off is conditional on the flag and the role holders the check read (IncidentStore.update_fields expected), so a role handed over or the flag turned on in between is a conflict.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

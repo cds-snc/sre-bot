@@ -348,7 +348,13 @@ def test_incident_store_signatures_carry_only_domain_types_and_operation_results
         "expected_vendor_id": str | None,
     }
     assert inspect.signature(store.replace_reference).return_annotation == OperationResult[api.Incident]
-    assert params(store.update_fields) == {"incident_id": str, "changes": api.IncidentChanges, "by": str, "at": datetime}
+    assert params(store.update_fields) == {
+        "incident_id": str,
+        "changes": api.IncidentChanges,
+        "by": str,
+        "at": datetime,
+        "expected": Mapping[str, object] | None,
+    }
     assert params(store.set_roles) == {"incident_id": str, "roles": Mapping[IncidentRole, str | None]}
     assert params(store.set_status) == {"incident_id": str, "status": IncidentStatus, "at": datetime}
     for write in (store.update_fields, store.set_roles, store.set_status):

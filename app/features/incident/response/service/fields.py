@@ -106,7 +106,11 @@ async def update_fields(
             return OperationResult.error(status=allowed.status, message=allowed.message or "", error_code=allowed.error_code)
         role = allowed.data
 
-    written = await incidents.update_fields(found.data.id, changes, by=by, at=at)
+    # What the role check read has to hold at the write too: a role moved, or the flag turned on, in between is a conflict.
+    checked = {"security_incident", *security_flag_change_roles} if changes.named().get("security_incident") is False else set()
+    written = await incidents.update_fields(
+        found.data.id, changes, by=by, at=at, expected={field: getattr(found.data, field) for field in sorted(checked)}
+    )
     if not written.is_success or written.data is None:
         log.warning("incident_fields_record_write_failed", operation_status=written.status.value, error_code=written.error_code)
         return OperationResult.error(
