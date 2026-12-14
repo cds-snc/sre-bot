@@ -23,5 +23,7 @@ generic
 
 ## Feature consumers
 
-None yet. The webhooks capability reads it for the SNS sender-account floor (TASK-210.2.2); the
-AWS account health and spending features read it when they leave the legacy modules (TASK-88).
+- capabilities.webhooks
+
+The webhooks capability reads it for the SNS sender-account floor. The AWS account health and spending
+features read it when they leave the legacy modules (TASK-88).

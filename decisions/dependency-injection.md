@@ -38,6 +38,8 @@ Current code:
 
 **No `lru_cache` provider functions across layers.** A cached module-level function that returns a shared instance is the pattern being replaced; features and capabilities do not import one from another layer. Singleton lifetime, where a service needs it, is the host's registration choice (`register_value` or a factory closing over one instance), not a cache on a function.
 
+**A value refreshed while the process runs reaches a service as a read-only view.** The service takes the view through its constructor and reads it at each use; it never keeps the value it read, and never reads it once at construction. Only the refresher holds the writing side. This is .NET's `IOptionsMonitor.CurrentValue` beside `IOptions.Value` ([options pattern](https://learn.microsoft.com/dotnet/core/extensions/options)). Settings slices are not such a value: configuration files are read once ([configuration.md](configuration.md)). First use: the webhooks `SenderAccounts` view.
+
 **Tests register fakes against the same Protocols.** A test builds a registry, registers a Protocol-conforming fake for each contract it needs, and passes it to the app or the entry point. Fakes that satisfy the Protocol are preferred over `MagicMock`. No test clears global caches.
 
 ## Consequences
@@ -83,3 +85,4 @@ Tolerated until closed:
 - 2026-11-26: the opener for webhook consumers and approval handlers comes through the extension-point context's `service_scopes`; `initialize` resolves as wiring, with a resolver closed on return (TASK-113).
 - 2026-12-07: HTTP routes obtain the caller from the `Authenticator` contract through their own dependency (`HTTPBearer`, `DepContainer`); a shared route dependency lives in its entry point, never in `contracts/`; the in-place line corrected (the ingress resolves from a container) (TASK-116.1).
 - 2026-12-08: route dependencies raise `OperationFailed` for an authentication or permission refusal; the `Authorizer` is registered in the lifespan and the fixture registers a deny-by-default fake (TASK-131.1, TASK-28.5).
+- 2026-12-14: a value refreshed at runtime is injected as a read-only view read at each use, never captured at construction (TASK-210.2, human).

@@ -341,11 +341,24 @@ class TestCapabilityReadme:
 
     @pytest.mark.parametrize(
         "consumers",
-        ["", "\n## Feature consumers\n\nNone yet.\n", "\n## Feature consumers\n\n- features.billing\n"],
+        [
+            "",
+            "\n## Feature consumers\n\nNone yet.\n",
+            "\n## Feature consumers\n\n- features.billing\n",
+            "\n## Feature consumers\n\n- capabilities.billing\n",
+            "\n## Feature consumers\n\n- capabilities.people\n",
+        ],
     )
     def test_no_resolvable_consumer_fails(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, consumers: str) -> None:
         readme = "# People\n\n## Classification\n\ngeneric\n" + consumers
         assert self._run(tmp_path, monkeypatch, readme) == {"capabilities/people:readme-consumers"}
+
+    def test_another_capability_is_a_consumer(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A capability may be consumed by a capability alone; itself or a missing one does not count (above)."""
+        files = self._capability("# People\n\n## Classification\n\ngeneric\n\n## Feature consumers\n\n- capabilities.webhooks\n")
+        files |= {"capabilities/webhooks/__init__.py": CAPABILITY_INIT, "capabilities/webhooks/README.md": VALID_README}
+        entry_points = {"people": "capabilities.people.plugin", "incident": "features.incident"}
+        assert _violations(tmp_path, monkeypatch, files, entry_points) == set()
 
     def test_features_need_no_classification(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         files = _feature("rant", {"features/rant/README.md": "# Rant\n"})

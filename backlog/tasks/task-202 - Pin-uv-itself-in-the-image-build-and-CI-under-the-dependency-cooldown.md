@@ -1,10 +1,10 @@
 ---
 id: TASK-202
 title: Pin uv itself in the image build and CI, under the dependency cooldown
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-30T15:46:00Z'
-updated_date: '2026-12-10T17:10:00Z'
+updated_date: '2026-12-14T14:47:00Z'
 labels:
   - toolchain
   - security
@@ -37,7 +37,7 @@ Blast radius: the production image build; a defect fails the build before deploy
 <!-- AC:BEGIN -->
 - [x] #1 The image build installs a pinned uv version, verified by digest or hash (check)
 - [x] #2 CI installs a pinned uv version, verified by checksum or hash (check)
-- [ ] #3 Renovate proposes uv updates under the 7-day cooldown, shown by a PR or its dependency dashboard (review)
+- [x] #3 Renovate proposes uv updates under the 7-day cooldown, shown by a PR or its dependency dashboard (review)
 - [x] #4 decisions/toolchain.md drops the tolerated line for unpinned uv (review)
 - [x] #5 The runtime image holds no pip: Trivy 0.69.3, the scanner the SBOM upload uses, lists no pip package and no pip vulnerability in the built image (check)
 - [x] #6 bin/backlog_issue_sync.py resolves its inline dependency under the 7-day cooldown ([tool.uv] exclude-newer in its script metadata) (check)
@@ -61,4 +61,12 @@ Approved 2026-12-10 (human: pin uv as planned, and remove the base image's pip f
 2026-12-10: moved into the security block (doc-11 row SEC.1c) after TASK-212 and TASK-160: an unpinned installer is a pipeline-poisoning path.
 
 2026-12-10: implemented. Image built locally: uv absent from the runtime, pip absent, the app venv imports. Trivy 0.69.3: base image python:3.14-slim@cea0e604 lists pip 26.1.2 (CVE-2026-13346, medium); the new image lists no pip (the ensurepip bundled wheel is not counted as installed). Renovate config validator (renovate 41): valid. renovate --platform=local stops at an interactive prompt, so AC #3 is checked after merge on the Dependency Dashboard (a 'uv' group entry or PR). setup-uv is a built-in github-actions update target (version input). Gates: ruff clean, mypy 28 errors in 8 files (baseline), pytest 9903 passed; tests reading the Dockerfile and CI (bin, tooling) 527 passed. Found, out of scope: the pinned base digest (2026-11-17, Debian 13.6) has 3 critical and 56 high OS findings with a Debian fix; the current python:3.14-slim (Debian 13.8, pushed 2026-12-09) has none critical and 5 fixable; Renovate's 7-day age counts from the tag's last push, so a tag re-pushed within a week never matures.
+
+2026-12-14: AC #3 shown by Renovate's uv PR #1997: 0.13.12 to 0.13.13 in CI and the Dockerfile stage, released 2026-12-04, opened 2026-12-12, with 0.13.15 held as pending under the cooldown.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+uv is pinned by digest or checksum in the image build and CI, the runtime image holds no pip, and Renovate proposes uv updates under the 7-day cooldown (#1973, shown by #1997).
+<!-- SECTION:FINAL_SUMMARY:END -->

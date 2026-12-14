@@ -19,7 +19,13 @@ from capabilities.webhooks.domain.inbox import InboxItem, ItemKind, ProtocolDeli
 from capabilities.webhooks.domain.kinds import AuthTier, Destination, Owner, TeamConversation, WebhookInstance
 from capabilities.webhooks.domain.messages import OutboundMessage
 from capabilities.webhooks.schemas import sender_kinds_content_kind
-from capabilities.webhooks.service import RegisteredConsumer, WebhookExtensions, WebhookProcessor
+from capabilities.webhooks.service import (
+    RegisteredConsumer,
+    SenderAccounts,
+    SenderSnapshots,
+    WebhookExtensions,
+    WebhookProcessor,
+)
 from capabilities.webhooks.settings import get_webhooks_settings
 from capabilities.webhooks.store import RecordInboxStore, inbox_table
 from contracts.languages import MultilingualText
@@ -164,6 +170,7 @@ def world(
     records: RecordStore | None = None,
     kinds: Sequence[dict[str, Any]] = (),
     handlers: Mapping[str, EventHandler] = MappingProxyType({}),
+    senders: SenderAccounts | None = None,
 ) -> World:
     catalogue = InMemoryContentCatalogue()
     catalogue.add(sender_kinds_content_kind(), "budget-alert", build_kind(kind_document()))
@@ -187,6 +194,7 @@ def world(
         extensions=extensions,
         posters={WorkplaceSystem.SLACK: poster},
         confirmer=confirmer,
+        senders=senders or SenderAccounts(get_webhooks_settings(), SenderSnapshots()),
         settings=get_webhooks_settings(),
         clock=clock,
         new_token=lambda: next(tokens),

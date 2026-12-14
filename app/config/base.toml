@@ -508,6 +508,13 @@ sns_certificate_cache_size = 32
 # notification from one is reported (report_only) or refused (enforce). None listed by default.
 sns_sender_accounts = []
 sns_sender_account_mode = "report_only"
+# Account groups (an AWS organisational unit id) whose active accounts join the list above, read from
+# the organisation by a job on each replica; an excluded group leaves its whole subtree out. The last
+# good read counts until the maximum age, then the list above alone. No group listed runs no job.
+sns_sender_account_groups = []
+sns_sender_excluded_account_groups = []
+sns_sender_groups_refresh_minutes = 15
+sns_sender_groups_max_age_minutes = 360
 sns_topic_arn_max_chars = 320
 sns_unlisted_sender_memory = 1000
 # The control plane (WebhookAdmin): the listing's instance limit and page sizes, the delivery list, text bounds,

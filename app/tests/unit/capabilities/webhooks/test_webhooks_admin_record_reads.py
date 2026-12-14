@@ -15,6 +15,7 @@ from capabilities.audit.api import AuditOutcome
 from capabilities.webhooks.domain.admin import InstanceField, InstancePatch
 from capabilities.webhooks.domain.kinds import PROTOCOLS, InstanceState
 from capabilities.webhooks.entrypoints.http import build_protocols
+from capabilities.webhooks.service import sns_sender_accounts
 from capabilities.webhooks.settings import get_webhooks_settings
 from contracts.operations.codes import ErrorCode
 from tests.unit.capabilities.webhooks.admin_fakes import CALLER, admin, named, stored_instance
@@ -113,4 +114,4 @@ async def test_an_absent_revision_reads_as_zero_and_its_first_write_stores_one()
 
 def test_the_known_protocols_are_the_ones_ingress_serves() -> None:
     """The read model's closed set and the ingress route's protocols are the same names."""
-    assert set(build_protocols(object(), get_webhooks_settings())) == PROTOCOLS  # type: ignore[arg-type]
+    assert set(build_protocols(object(), get_webhooks_settings(), sns_sender_accounts())) == PROTOCOLS  # type: ignore[arg-type]

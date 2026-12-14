@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-10T19:05:00Z'
-updated_date: '2026-12-11T15:01:00Z'
+updated_date: '2026-12-14T14:47:00Z'
 labels:
   - webhooks
   - security
@@ -26,11 +26,11 @@ Today the SNS sender-account floor reads one static list, [webhooks] sns_sender_
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 With no account source available, the effective list is the configured list and behaviour is unchanged (tests)
-- [ ] #2 With the source available, the effective list adds only ACTIVE accounts under the configured included account groups and outside the configured excluded groups; a sandbox account stays refused (tests)
-- [ ] #3 A source failure or timeout keeps the last good read within its maximum age, then the configured list alone; the floor never accepts an account neither list holds (tests)
-- [ ] #4 The webhooks capability reads organisation accounts only through the cloud_accounts capability's api.py; the AWS Organizations adapter lives in that capability and nothing outside it imports it (import contracts, fake coverage)
-- [ ] #5 security.md states the account-group filter and the sandbox rule; reliability.md the per-replica read cache rule; dependency-injection.md the refreshed-view rule; managed-content.md and webhooks.md the per-instance topic_arns ruling (review)
+- [x] #1 With no account source available, the effective list is the configured list and behaviour is unchanged (tests)
+- [x] #2 With the source available, the effective list adds only ACTIVE accounts under the configured included account groups and outside the configured excluded groups; a sandbox account stays refused (tests)
+- [x] #3 A source failure or timeout keeps the last good read within its maximum age, then the configured list alone; the floor never accepts an account neither list holds (tests)
+- [x] #4 The webhooks capability reads organisation accounts only through the cloud_accounts capability's api.py; the AWS Organizations adapter lives in that capability and nothing outside it imports it (import contracts, fake coverage)
+- [x] #5 security.md states the account-group filter and the sandbox rule; reliability.md the per-replica read cache rule; dependency-injection.md the refreshed-view rule; managed-content.md and webhooks.md the per-instance topic_arns ruling (review)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -55,4 +55,6 @@ Order: TASK-210.2.1 (dark, no consumer), TASK-210.2.2 (the floor reads the effec
 2026-12-11 planning: the description's contracts/ Protocol registered as a plugin is superseded by D2 (plan v2); AC #2 and #4 reworded accordingly (tag filter dropped, account groups configurable). Notes on TASK-88 and TASK-37.6.1.3.
 
 2026-12-11 (human-approved): no manual organisations-role check before the configuration PR. The bot's task role already assumes the organisation role, and the floor fails safe, so the configuration PR lists the account groups while sns_sender_account_mode stays report_only. Its evidence is the refresh log line after the deploy: an account count above 0 and no UNAUTHORIZED. A denial logs a WARNING, the floor keeps the configured list, and the grant goes to the organisation account's own repository.
+
+2026-12-14: all ACs met by TASK-210.2.1 (#1986) and TASK-210.2.2. Stays In Progress for the configuration PR that lists production's account groups; its evidence is webhook_sns_sender_groups_refresh with outcome ok and account_count above 0 on every replica.
 <!-- SECTION:NOTES:END -->

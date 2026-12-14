@@ -28,7 +28,7 @@ from capabilities.webhooks.entrypoints.http_aws_sns import AwsSnsProtocol
 from capabilities.webhooks.entrypoints.http_legacy_slack_json import LegacySlackJsonProtocol
 from capabilities.webhooks.interfaces import SnsCertificates, WebhookStore
 from capabilities.webhooks.providers import build_processor, build_webhook_store, get_sns_http
-from capabilities.webhooks.service import IngestOutcome, WebhookProcessor
+from capabilities.webhooks.service import IngestOutcome, SenderAccounts, WebhookProcessor, sns_sender_accounts
 from capabilities.webhooks.settings import WebhooksSettings, get_webhooks_settings
 from contracts.operations import OperationStatus
 
@@ -68,10 +68,12 @@ class Ingress:
     settings: WebhooksSettings
 
 
-def build_protocols(certificates: SnsCertificates, settings: WebhooksSettings) -> Mapping[str, WireProtocol]:
+def build_protocols(
+    certificates: SnsCertificates, settings: WebhooksSettings, senders: SenderAccounts
+) -> Mapping[str, WireProtocol]:
     """The closed set of wire protocols, by the name an instance declares."""
     protocols: tuple[WireProtocol, ...] = (
-        AwsSnsProtocol(certificates, settings, clock=lambda: datetime.now(UTC)),
+        AwsSnsProtocol(certificates, settings, senders, clock=lambda: datetime.now(UTC)),
         LegacySlackJsonProtocol(settings),
     )
     return {protocol.name: protocol for protocol in protocols}
@@ -84,7 +86,7 @@ def get_ingress(services: svcs.fastapi.DepContainer) -> Ingress:
     return Ingress(
         instances=build_webhook_store(services),
         processor=build_processor(services, confirmer=sns),
-        protocols=build_protocols(sns, settings),
+        protocols=build_protocols(sns, settings, sns_sender_accounts()),
         settings=settings,
     )
 

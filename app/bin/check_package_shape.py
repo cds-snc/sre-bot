@@ -35,8 +35,9 @@ Rules, each reported as one key:
     (``<name>:entry-point-name``);
   - a capability's README.md has a ``## Classification`` section whose first
     line is ``generic`` or ``supporting``, and a ``## Feature consumers``
-    section listing ``- features.<feature>[.<subdomain>]`` bullets that each
-    resolve to a directory under features/
+    section listing ``- features.<feature>[.<subdomain>]`` bullets, or
+    ``- capabilities.<name>`` for another capability that reaches it through
+    its api.py (import contract s), each resolving to a directory
     (``<path>:readme-missing|readme-classification|readme-consumers``).
 
 The names come from bin/package_layout.toml, the machine copy of the layout
@@ -226,10 +227,11 @@ def _check_readme(capability: Path) -> set[str]:
         violations.add(f"{key}:readme-classification")
 
     consumers = [line.removeprefix("- ") for line in _section(lines, rules.consumers_heading) or [] if line.startswith("- ")]
+    roots = (f"{rules.roots.features}.", f"{rules.roots.capabilities}.")
     resolved = [
         consumer
         for consumer in consumers
-        if consumer.startswith(f"{layout().roots.features}.") and (APP_ROOT.joinpath(*consumer.split("."))).is_dir()
+        if consumer.startswith(roots) and consumer != _module(capability) and APP_ROOT.joinpath(*consumer.split(".")).is_dir()
     ]
     if not consumers or len(resolved) != len(consumers):
         violations.add(f"{key}:readme-consumers")
