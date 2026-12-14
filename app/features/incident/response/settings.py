@@ -4,10 +4,10 @@ The declare path's Slack ids are deployment configuration, committed in the envi
 file. The handbook id is a non-public value (decisions/configuration.md): declared empty in
 base.toml, set only from the environment as INCIDENT_RESPONSE__HANDBOOK_ID; so is the Notify
 placement folder id (INCIDENT_RESPONSE__NOTIFY_MANAGEMENT_PLACEMENT_ID). A declared incident's
-initial status is organisation policy, so it is a key here, never a code constant. The legacy
-declare path in modules/incident reads this slice until it is deleted. The upgrade_* keys
-drive the incident legacy upgrade job the plugin registers; TASK-145.13 deletes them with it.
-The list_rebuild_* keys drive the daily incident list rebuild, the list projection's
+initial status and the roles that may turn its security flag off are organisation policy, so they
+are keys here, never code constants. The legacy declare path in modules/incident reads this
+slice until it is deleted. The upgrade_* keys drive the incident legacy upgrade job the plugin
+registers; TASK-145.13 deletes them with it. The list_rebuild_* keys drive the daily incident list rebuild, the list projection's
 standing reconcile (decisions/workplace-systems.md, rule 5).
 """
 
@@ -18,7 +18,7 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
 from contracts.configuration import ConfigurationSlice, env_only
-from features.incident.common.vocabulary import IncidentStatus
+from features.incident.common.vocabulary import IncidentRole, IncidentStatus
 
 
 class UpgradeMode(StrEnum):
@@ -46,6 +46,8 @@ class IncidentResponseSettings(ConfigurationSlice):
         policy_group_id: user group (@incident-policy) invited when policy help is requested; empty for none.
         notify_management_group_id: user group invited to a Notify product incident; empty for none.
         initial_status: the status a declared incident starts in, Open or In Progress; default Open.
+        security_flag_change_roles: incident roles whose holders may turn the security flag off; default the
+            incident commander. The declarer may when nobody holds any of them.
         stale_nudge_schedule: UTC time (HH:MM) the stale nudge runs at each day.
         stale_after_days: days without a person's post that make an open incident stale.
         stale_nudge_lease_ttl_seconds: lease one nudge run holds, sized to the job's longest run.
@@ -79,6 +81,12 @@ class IncidentResponseSettings(ConfigurationSlice):
     notify_management_group_id: str = Field(default="", description="Slack user group id invited to a Notify product incident.")
     initial_status: IncidentStatus = Field(
         default=IncidentStatus.OPEN, description="Status a declared incident starts in: Open or In Progress."
+    )
+    security_flag_change_roles: tuple[IncidentRole, ...] = Field(
+        default=(IncidentRole.INCIDENT_COMMANDER,),
+        description=(
+            "Incident roles whose holders may turn an incident's security flag off; the declarer may when none of them is held."
+        ),
     )
     stale_nudge_schedule: str = Field(
         default="16:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="UTC time (HH:MM) the stale nudge runs at each day."
@@ -127,6 +135,15 @@ class IncidentResponseSettings(ConfigurationSlice):
     def _declarable(cls, value: IncidentStatus) -> IncidentStatus:
         if not value.is_declarable:
             raise ValueError(f"a declared incident starts Open or In Progress, not {value.value}")
+        return value
+
+    @field_validator("security_flag_change_roles")
+    @classmethod
+    def _roles_once_each(cls, value: tuple[IncidentRole, ...]) -> tuple[IncidentRole, ...]:
+        if not value:
+            raise ValueError("needs at least one incident role")
+        if len(set(value)) != len(value):
+            raise ValueError("lists a role more than once")
         return value
 
     @model_validator(mode="after")

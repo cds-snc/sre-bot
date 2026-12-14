@@ -10,9 +10,10 @@ An Update button acks, reads the incident again and pushes the field's modal ove
 information modal. Its submission acks first (the pushed view closes), then writes the
 record, the commit point: the status through ``change_status`` (then the report status
 line, the list row and the notice), any other field through ``update_fields`` (then
-the notice). The notice is posted to the incident's channel, a shared conversation, in
-the instance languages and order (decisions/languages.md); a refusal, a lost guard and a follower that
-failed or was skipped are told to the submitter privately in the modal's locale.
+the notice). Turning the security flag off needs a configured incident role. The notice
+is posted to the incident's channel, a shared conversation, in the instance languages
+and order (decisions/languages.md); a refusal, a lost guard and a follower that failed
+or was skipped are told to the submitter privately in the modal's locale.
 Finally the information modal is refreshed from the incident as written; a refresh
 that fails because the user closed it is expected and only logged.
 
@@ -280,6 +281,7 @@ async def _submit(
             by=user_id,
             at=at,
             notice=_notice(user_id, field, shown_value, notice_languages),
+            security_flag_change_roles=providers.security_flag_change_roles(),
         )
         if not changed.is_success or changed.data is None:
             return _carry(changed)
@@ -396,7 +398,14 @@ def _refusal(result: OperationResult[Any], locales: Sequence[str]) -> str:
             return _render(locales, "conflict")
         case ErrorCode.INCIDENT_RECORD_UNREADABLE:
             return _render(locales, "unreadable")
+        case ErrorCode.INCIDENT_ROLE_REQUIRED:
+            return "\n".join(_role_required(locale) for locale in locales)
     return _render(locales, "unavailable")
+
+
+def _role_required(locale: str) -> str:
+    roles = ", ".join(_t(f"role.{role.value}", locale) for role in providers.security_flag_change_roles())
+    return _t("security.role_required", locale, roles=roles)
 
 
 def _tell(reply: SlackReplySender, channel_id: str, user_id: str, text: str, log: structlog.stdlib.BoundLogger) -> None:
