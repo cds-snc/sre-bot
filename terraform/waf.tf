@@ -296,47 +296,6 @@ resource "aws_wafv2_web_acl" "sre-bot" {
     }
   }
 
-  # Labels webhook requests so the logging filter below can leave the allowed ones out: their path holds the
-  # URL token (decisions/security.md, Edge). Counts only. Sampling is off so this rule keeps no URI itself.
-  rule {
-    name     = "WebhookPathLabel"
-    priority = 9
-
-    action {
-      count {}
-    }
-
-    rule_label {
-      name = local.waf_webhook_path_label
-    }
-
-    statement {
-      or_statement {
-        dynamic "statement" {
-          for_each = local.webhook_path_prefixes
-          content {
-            byte_match_statement {
-              search_string = statement.value
-              field_to_match {
-                uri_path {}
-              }
-              text_transformation {
-                priority = 0
-                type     = "NORMALIZE_PATH"
-              }
-              positional_constraint = "STARTS_WITH"
-            }
-          }
-        }
-      }
-    }
-
-    visibility_config {
-      sampled_requests_enabled   = false
-      cloudwatch_metrics_enabled = true
-      metric_name                = "WebhookPathLabel"
-    }
-  }
   # Runs after the Common Rule Set, whose label it reads. Labels are case-sensitive, and AWS spells this one
   # SizeRestrictions_Body although the rule is SizeRestrictions_BODY:
   # https://docs.aws.amazon.com/waf/latest/developerguide/aws-managed-rule-groups-baseline.html
@@ -432,6 +391,48 @@ resource "aws_wafv2_web_acl" "sre-bot" {
       metric_name                = "ApiRateLimit"
     }
   }
+  # Labels webhook requests so the logging filter below leaves them out: their path holds the URL token
+  # (decisions/security.md, Edge). It must stay the last rule: a request another rule blocks never reaches it,
+  # so the label marks allowed requests only. Counts only. Sampling is off so this rule keeps no URI itself.
+  rule {
+    name     = "WebhookPathLabel"
+    priority = 100
+
+    action {
+      count {}
+    }
+
+    rule_label {
+      name = local.waf_webhook_path_label
+    }
+
+    statement {
+      or_statement {
+        dynamic "statement" {
+          for_each = local.webhook_path_prefixes
+          content {
+            byte_match_statement {
+              search_string = statement.value
+              field_to_match {
+                uri_path {}
+              }
+              text_transformation {
+                priority = 0
+                type     = "NORMALIZE_PATH"
+              }
+              positional_constraint = "STARTS_WITH"
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      sampled_requests_enabled   = false
+      cloudwatch_metrics_enabled = true
+      metric_name                = "WebhookPathLabel"
+    }
+  }
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = "sre-bot"
@@ -475,8 +476,9 @@ resource "aws_wafv2_web_acl_logging_configuration" "sre-bot" {
   log_destination_configs = [aws_cloudwatch_log_group.sre_bot_waf_log_group.arn]
   provider                = aws.core_services
 
-  # Drops allowed webhook requests, which the app's access line records by route. Blocked requests stay,
-  # webhook ones included. The condition needs the label's fully qualified name.
+  # Drops the requests WebhookPathLabel marked, which the app's access line records by route. No action condition:
+  # AWS does not document ALLOW as matching a request that only the default action allowed. The condition needs
+  # the label's fully qualified name.
   logging_filter {
     default_behavior = "KEEP"
 
@@ -484,11 +486,6 @@ resource "aws_wafv2_web_acl_logging_configuration" "sre-bot" {
       behavior    = "DROP"
       requirement = "MEETS_ALL"
 
-      condition {
-        action_condition {
-          action = "ALLOW"
-        }
-      }
       condition {
         label_name_condition {
           label_name = "awswaf:${data.aws_caller_identity.current.account_id}:webacl:${aws_wafv2_web_acl.sre-bot.name}:${local.waf_webhook_path_label}"

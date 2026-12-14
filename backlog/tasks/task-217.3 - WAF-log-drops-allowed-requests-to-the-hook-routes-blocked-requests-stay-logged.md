@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-11T18:23:00Z'
-updated_date: '2026-12-14T20:29:00Z'
+updated_date: '2026-12-14T22:55:00Z'
 labels:
   - webhooks
   - security
@@ -47,4 +47,6 @@ waf.tf is shared with Lane A's SEC.2d (TASK-215): whichever merges second rebase
 
 <!-- SECTION:NOTES:BEGIN -->
 Implemented 2026-12-14 on branch task-217.3-waf-log-webhook-paths from origin/main bf27f05f (TASK-217.2 #1994 and TASK-215 #1995 merged). Rule WebhookPathLabel at priority 9 (count, NORMALIZE_PATH, sampled requests off) over local.webhook_path_prefixes, which reuses TASK-215's api_webhook_path_prefix; logging_filter drops ALLOW records carrying the fully qualified label and keeps the rest. Rules 10 and 11 (TASK-215) run after it and only block, so the records they block stay logged. security.md: Edge paragraph, identity rule, Checks and Changes. terraform fmt and validate pass; no Python changed, so the gates are ruff and the tests that read terraform. Open: AC 1 (the pull request's Terraform Plan, read before merge), AC 2 (human read-only queries after the apply). Records written before the apply keep their paths until the log group's 30-day retention removes them.
+
+2026-12-14, #2005 review (Copilot): the ALLOW action condition was unsafe. AWS's log example shows a counted then default-allowed request as ALLOW, but AWS does not document that an ALLOW condition matches a request only the default action allowed, and an answer on AWS re:Post says it does not. WebhookPathLabel moved from priority 9 to 100, the last rule, so only requests no rule blocked carry the label, and the filter drops on the label alone. Copilot's COUNT condition was not taken: it could also drop requests a later rule blocks. The first Terraform Plan changed only the web ACL and its logging configuration, in place; AC 1 waits on the plan of the fix.
 <!-- SECTION:NOTES:END -->
