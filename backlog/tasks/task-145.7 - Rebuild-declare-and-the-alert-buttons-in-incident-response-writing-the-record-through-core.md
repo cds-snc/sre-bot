@@ -3,10 +3,10 @@ id: TASK-145.7
 title: >-
   Rebuild declare and the alert buttons in incident/response, writing the record
   through core
-status: To Do
+status: Done
 assignee: []
 created_date: 2026-10-09 16:43
-updated_date: '2026-12-11T16:34:00Z'
+updated_date: '2026-12-14T22:39:00Z'
 labels:
   - incident
   - features
@@ -56,20 +56,20 @@ RECORD SHAPE (decisions/incident-management.md Stored form and Migration)
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 features/incident/response/ is registered as incident.response and handles /incident, the declare modal, the locale toggle and the alert buttons; the legacy registrations are gone
-- [ ] #2 Declare writes the record first (the commit point), then the conversation and its binding (attach_conversation), then every other reference as it is created (revised 2026-11-10, TASK-145.7.7 R5); a failing resource is logged and leaves its reference empty without aborting the rest; a failing conversation creates no record
+- [x] #1 features/incident/response/ is registered as incident.response and handles /incident, the declare modal, the locale toggle and the alert buttons; the legacy registrations are gone
+- [x] #2 Declare writes the record first (the commit point), then the conversation and its binding (attach_conversation), then every other reference as it is created (revised 2026-11-10, TASK-145.7.7 R5); a failing resource is logged and leaves its reference empty without aborting the rest; a failing conversation creates no record
 - [x] #3 features/incident/meet is deleted and the video-call adapter lives in core/adapters/
-- [ ] #4 The pinned declare and alert-button behaviour passes unchanged
-- [ ] #5 create stamps RECORD_VERSION (2: the end-state shape with its binding) from core/store.py and writes only end-state attribute names, the nested reference maps, channel_id as the lookup copy and security_incident as a bool from the modal; the conversation map and channel_id are set in the record's put
-- [ ] #6 No legacy reader of incident items remains when declare cuts over (TASK-145.8 cuts them over first); declare writes only the end-state shape (no dual-write); source_alert is a MessageReference with a url hint (SourceAlertReference deleted); app/models/incidents.py is deleted with the legacy declare
-- [ ] #7 create imports RECORD_VERSION and OPEN_BUCKET from core/store.py and sets record_version, open_bucket and opened_at in the same write; opened_at comes from format_stored_time in core/adapters/incident_items.py (fixed-width ISO-8601 UTC, isoformat(timespec="microseconds"), +00:00), tested for width and offset
-- [ ] #8 ruff, mypy (no new errors in touched files), lint-imports and pytest tests --ignore=tests/smoke pass
+- [x] #4 The pinned declare and alert-button behaviour passes unchanged
+- [x] #5 create stamps RECORD_VERSION (2: the end-state shape with its binding) from core/store.py and writes only end-state attribute names, the nested reference maps, channel_id as the lookup copy and security_incident as a bool from the modal; the conversation map and channel_id are set in the record's put
+- [x] #6 No legacy reader of incident items remains when declare cuts over (TASK-145.8 cuts them over first); declare writes only the end-state shape (no dual-write); source_alert is a MessageReference with a url hint (SourceAlertReference deleted); app/models/incidents.py is deleted with the legacy declare
+- [x] #7 create imports RECORD_VERSION and OPEN_BUCKET from core/store.py and sets record_version, open_bucket and opened_at in the same write; opened_at comes from format_stored_time in core/adapters/incident_items.py (fixed-width ISO-8601 UTC, isoformat(timespec="microseconds"), +00:00), tested for width and offset
+- [x] #8 ruff, mypy (no new errors in touched files), lint-imports and pytest tests --ignore=tests/smoke pass
 - [x] #9 The new-incident policy (INCIDENT_CORE__NEW_INCIDENT_SYSTEM) resolves at startup against the configured-systems read (TASK-145.5.9): set, or unset with one configured system; when the named system is unconfigured, none is configured, or the policy is unset with several, boot fails with one CRITICAL plugin_boot_failed event naming the key (declare is the feature's core path, so an enabled incident feature requires it: decisions/plugins.md, TASK-172) (tested); production.toml sets [incident_core] new_incident_system = "google" in the same PR
 - [x] #10 incident.response reads the handbook id from [incident_response] handbook_id (features/incident/response/settings.py) and states it as required when it registers (decisions/plugins.md: a plugin states what it requires by resolving it; boot fails naming the key when it is empty). The key itself is already in place (TASK-111.10.3: non-public, declared empty in base.toml, value from the environment only)
-- [ ] #11 Cutover per decisions/migration.md step 4 and decisions/testing.md seams: the pins pass with assertions unchanged, their fixtures rewired to the target Protocol fakes with the matching seam-baseline entries removed; legacy_only_* tests for behaviour this task ends are deleted; modal-internal ids take the incident.<subdomain> prefix and ids on posted messages stay registered as legacy aliases; new tests pass make check-test-seams; the host registrar registers posted-message ids (the alert buttons, the stale-nudge archive button) as legacy aliases of the new listeners and lists them for TASK-145.13
-- [ ] #12 find_incident_for_conversation reads the IncidentBinding by_conversation index first and falls back to channel_id/by_channel until TASK-145.13, failing closed on ambiguity; a binding whose record is missing is not an incident (tested)
+- [x] #11 Cutover per decisions/migration.md step 4 and decisions/testing.md seams: the pins pass with assertions unchanged, their fixtures rewired to the target Protocol fakes with the matching seam-baseline entries removed; legacy_only_* tests for behaviour this task ends are deleted; modal-internal ids take the incident.<subdomain> prefix and ids on posted messages stay registered as legacy aliases; new tests pass make check-test-seams; the host registrar registers posted-message ids (the alert buttons, the stale-nudge archive button) as legacy aliases of the new listeners and lists them for TASK-145.13
+- [x] #12 find_incident_for_conversation reads the IncidentBinding by_conversation index first and falls back to channel_id/by_channel until TASK-145.13, failing closed on ambiguity; a binding whose record is missing is not an incident (tested)
 - [x] #13 The TASK-145.5.7 job puts one binding per item and raises the marker to 2 in one pass, idempotently (tested); it is switched on in production (dry run, then apply) after TASK-145.8's cutovers deploy and before the declare cutover
-- [ ] #14 Declare invites the on-call people through capabilities.oncall.api (TASK-146.3) with the schedule resolved by an incident-owned schedule-source port; no module in the incident umbrella imports integrations.opsgenie
+- [x] #14 Declare invites the on-call people through capabilities.oncall.api (TASK-146.3) with the schedule resolved by an incident-owned schedule-source port; no module in the incident umbrella imports integrations.opsgenie
 - [x] #15 The alert-button producer (api/v1/routes/webhooks.py) posts the new id only in a separate PR merged after the declare cutover has baked
 <!-- AC:END -->
 
@@ -217,6 +217,8 @@ L0 TASK-145.7.1; L1 TASK-145.7.2; L2a TASK-145.7.3; L2b TASK-145.7.4; L3 TASK-14
 2026-11-26: AC #13 checked. The tested part shipped with TASK-145.7.4; the production part is TASK-145.7.8's apply (five runs, 331 upgraded, pending 0; report in TASK-145.7.8's notes), done before the declare cutover (TASK-145.7.10).
 
 2026-12-11 (human rule, decisions/testing.md): no test reads production.toml or pins its values. The plan's 'production.toml resolves to google: a configuration test loading production.toml' (L1, shipped by TASK-145.7.2) is superseded: the production and local configuration check left pytest for make check-deploy-configuration (its own CI step, decisions/plugins.md), which runs the configuration phase and the plugin requirement resolution on the file without asserting its values; the new-incident policy resolves at boot in the incident.response warmup. L8 and any later production.toml PR (upgrade_mode, list_rebuild_mode) is configuration-only: no test change, review plus that CI step.
+
+2026-12-14 (human: validated tasks are closed): all thirteen subtasks Done; checked on main 34cbd86d: features/incident/meet and models/incidents.py are gone, SourceAlertReference is gone and no incident module imports integrations.opsgenie. AC #2's last clause was replaced by the approved TASK-145.7.9 AC #1: a failing conversation leaves an open incident with no conversation.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

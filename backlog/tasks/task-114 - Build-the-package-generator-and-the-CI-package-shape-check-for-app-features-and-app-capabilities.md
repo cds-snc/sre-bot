@@ -3,10 +3,10 @@ id: TASK-114
 title: >-
   Build the package generator and the CI package-shape check for app/features/
   and app/capabilities/
-status: To Do
+status: Done
 assignee: []
 created_date: 2026-09-24 19:59
-updated_date: '2026-11-19T17:29:00Z'
+updated_date: '2026-12-14T22:38:00Z'
 labels:
   - plugin-architecture
   - tooling
@@ -43,11 +43,11 @@ Operator tooling lives in app/bin/ (decisions/migration.md). Follow the existing
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The generator creates a feature, a capability, an umbrella subdomain, or an umbrella's core/ in the layout-table shape; plugins get their entry-point line and enablement key, core/ gets neither; a generated package boots and passes the gates unchanged
-- [ ] #2 The CI shape check fails on a top-level name outside the feature-packages.md table in any package under app/features/ or app/capabilities/, on a non-empty umbrella __init__.py, on an umbrella core/ with entrypoints/, hookimpls or an entry point, and on an umbrella common/ holding adapters/, a store or a provider module
-- [ ] #3 Capability packages are checked for README classification and at least one named feature consumer (plugin-architecture.md Checks)
-- [ ] #4 The check is a script under app/bin/ with a make target and a blocking CI step
-- [ ] #5 The generator asks for the plugin's product area (one of decisions/product-scope.md's four) and writes the enablement key into that area's [plugins.<area>] table in base.toml, and adds the entry-point module to the import-linter protected-plugins contract
+- [x] #1 The generator creates a feature, a capability, an umbrella subdomain, or an umbrella's core/ in the layout-table shape; plugins get their entry-point line and enablement key, core/ gets neither; a generated package boots and passes the gates unchanged
+- [x] #2 The CI shape check fails on a top-level name outside the feature-packages.md table in any package under app/features/ or app/capabilities/, on a non-empty umbrella __init__.py, on an umbrella core/ with entrypoints/, hookimpls or an entry point, and on an umbrella common/ holding adapters/, a store or a provider module
+- [x] #3 Capability packages are checked for README classification and at least one named feature consumer (plugin-architecture.md Checks)
+- [x] #4 The check is a script under app/bin/ with a make target and a blocking CI step
+- [x] #5 The generator asks for the plugin's product area (one of decisions/product-scope.md's four) and writes the enablement key into that area's [plugins.<area>] table in base.toml, and adds the entry-point module to the import-linter protected-plugins contract
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -81,6 +81,8 @@ Correction 2026-11-06: TASK-138 is superseded (TASK-169 D5); its dependency was 
 2026-10-29 (TASK-175 planning, human): register_requirements returns Requirement declarations the host resolves (decisions/plugins.md, feature-packages.md); the generator's __init__.py stub returns an empty list instead of resolving and raising.
 
 2026-11-19 (human, #1877 review of TASK-25.10.2): the text-generation capability is named ai_writing: capabilities/ai_writing, Protocol AIWriter with is_available() and write(source, *, instructions, max_output_tokens=None), get_ai_writer(), error code AI_WRITING_UNAVAILABLE, log events openai_write_*. Its purpose is AI-written text only; any other AI use is a separate capability named for its purpose (plugin-architecture.md). Read 'text generation', TextGenerator and generate in this task as AI writing, AIWriter and write.
+
+2026-12-14 (human: validated tasks are closed): all six subtasks Done; checked on main 34cbd86d: make check-package-shape is a blocking CI step and make new-package writes the area's enablement key and the protected-plugins entry.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

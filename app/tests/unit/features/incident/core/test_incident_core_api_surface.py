@@ -210,6 +210,7 @@ def test_conversation_interface_is_async_on_the_reference_with_operation_results
             "invite",
             "archive",
             "is_writable",
+            "is_private",
             "set_topic",
             "create_canvas",
             "group_members",
@@ -226,6 +227,7 @@ def test_conversation_interface_is_async_on_the_reference_with_operation_results
     find_own = inspect.signature(api.IncidentConversation.find_own)
     assert inspect.iscoroutinefunction(api.IncidentConversation.find_own)
     assert find_own.parameters["name"].annotation is api.ConversationName
+    assert find_own.parameters["private"].kind is inspect.Parameter.KEYWORD_ONLY
     assert find_own.return_annotation == OperationResult[api.ConversationReference | None]
     assert inspect.signature(methods["group_members"]).return_annotation == OperationResult[tuple[str, ...]]
     assert inspect.signature(methods["members"]).return_annotation == OperationResult[tuple[str, ...]]
@@ -237,6 +239,7 @@ def test_conversation_interface_is_async_on_the_reference_with_operation_results
         assert signature.parameters["conversation"].annotation is api.ConversationReference
     assert inspect.signature(methods["post"]).return_annotation == OperationResult[api.MessageReference]
     assert inspect.signature(methods["is_writable"]).return_annotation == OperationResult[bool]
+    assert inspect.signature(methods["is_private"]).return_annotation == OperationResult[bool]
     assert inspect.signature(methods["invite"]).parameters["account_ids"].annotation == Sequence[str]
     assert inspect.signature(api.conversation_is_writable).parameters["conversation"].annotation == (
         api.ConversationReference | None

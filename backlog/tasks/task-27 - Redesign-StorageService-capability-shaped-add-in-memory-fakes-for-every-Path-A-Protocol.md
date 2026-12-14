@@ -3,10 +3,10 @@ id: TASK-27
 title: >-
   Redesign the records contract capability-shaped; add in-memory fakes for every
   Path A Protocol
-status: To Do
+status: Done
 assignee: []
-created_date: '2026-07-07 19:56'
-updated_date: '2026-10-13 19:59'
+created_date: 2026-07-07 19:56
+updated_date: '2026-12-14T22:39:00Z'
 labels:
   - infrastructure
   - phase-4
@@ -15,7 +15,7 @@ milestone: m-4
 dependencies: []
 references:
   - decisions/cloud-portability.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1281'
+  - https://github.com/cds-snc/sre-bot/issues/1281
   - app/infrastructure/idempotency/factory.py
   - app/infrastructure/records/protocol.py
   - decisions/plugin-architecture.md
@@ -41,16 +41,16 @@ Steps:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 RecordStore signatures contain no vendor query strings or vendor types; grep KeyConditionExpression appears only inside the DynamoDB implementation (TASK-27.1)
-- [ ] #2 The vendor-neutral surface covers what its consumers actually need: a typed key-condition read (TASK-27.1), and an atomic single-attribute update, an atomic numeric increment and a bounded full-table list (TASK-27.2); every operation lands with a real consumer and a two-plausible-provider justification, never speculatively
-- [ ] #3 Every hosting contract and every externally facing capability api.py Protocol has an in-memory fake exercised by tests, enforced by the CI fake-coverage check (TASK-27.1 for records, TASK-27.3 for the check; directory and audit fakes land with their capability moves, TASK-119 and TASK-122)
-- [ ] #4 Conformance suites pass against fake and DynamoDB implementations (TASK-27.1, TASK-27.2, TASK-27.3)
+- [x] #1 RecordStore signatures contain no vendor query strings or vendor types; grep KeyConditionExpression appears only inside the DynamoDB implementation (TASK-27.1)
+- [x] #2 The vendor-neutral surface covers what its consumers actually need: a typed key-condition read (TASK-27.1), and an atomic single-attribute update, an atomic numeric increment and a bounded full-table list (TASK-27.2); every operation lands with a real consumer and a two-plausible-provider justification, never speculatively
+- [x] #3 Every hosting contract and every externally facing capability api.py Protocol has an in-memory fake exercised by tests, enforced by the CI fake-coverage check (TASK-27.1 for records, TASK-27.3 for the check; directory and audit fakes land with their capability moves, TASK-119 and TASK-122)
+- [x] #4 Conformance suites pass against fake and DynamoDB implementations (TASK-27.1, TASK-27.2, TASK-27.3)
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 All consumers migrated; tests green
-- [ ] #2 PR references decisions/cloud-portability.md
+- [x] #1 All consumers migrated; tests green
+- [x] #2 PR references decisions/cloud-portability.md
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -79,6 +79,14 @@ EXPLICIT NON-GOALS ACROSS THE SERIES
 
 VERIFICATION (every child PR, from app/): uv run ruff check . ; uv run mypy . --exclude '(?:^|/)\.venv(?:/|$)' ; uv run pytest tests --ignore=tests/smoke
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-14 (human: validated tasks are closed): all five subtasks Done; checked on main 34cbd86d: KeyConditionExpression appears only in the DynamoDB implementation, the conformance suites cover the fake and DynamoDB, make check-fake-coverage passes with only directory, drive and spreadsheets listed, each named with its own task.
+
+DoD: no StorageService consumer is left; #1586 references decisions/cloud-portability.md.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

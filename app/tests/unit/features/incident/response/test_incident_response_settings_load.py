@@ -13,7 +13,7 @@ is accepted. The list rebuild keys are declared in base.toml with the mode off; 
 file sets them, so each resolves the rebuild off at 07:00 UTC with a 600 s lease. The incident API's
 page sizes are declared in base.toml, and a default above the maximum is refused. The roles that
 may turn the security flag off are organisation policy: the incident commander by default, at least
-one, each named once.
+one, each named once. Whether a security incident's conversation is private is too: public by default.
 A value outside its range fails naming the key. An unknown key fails naming it.
 """
 
@@ -29,6 +29,7 @@ from features.incident.common.vocabulary import IncidentRole, IncidentStatus
 from features.incident.response.settings import (
     IncidentResponseSettings,
     ListRebuildMode,
+    SecurityIncidentConversation,
     UpgradeMode,
     get_incident_response_settings,
 )
@@ -37,11 +38,11 @@ from server.configuration.loader import CONFIG_DIR, load_configuration_files
 pytestmark = pytest.mark.unit
 
 _FIELDS = ("handbook_id", "notify_management_placement_id")
-_SLACK_IDS = ("announcement_channel_id", "security_group_id", "policy_group_id", "notify_management_group_id")
+_SLACK_IDS = ("announcement_channel_id", "security_group_id", "admin_group_id", "policy_group_id", "notify_management_group_id")
 _UPGRADE_KEYS = {"upgrade_mode": "off", "upgrade_interval_minutes": 30, "upgrade_lease_ttl_seconds": 900}
 _REBUILD_KEYS = {"list_rebuild_mode": "off", "list_rebuild_schedule": "07:00", "list_rebuild_lease_ttl_seconds": 600}
 _DECLARE_KEYS = {"initial_status": "Open"}
-_SECURITY_KEYS = {"security_flag_change_roles": ["incident_commander"]}
+_SECURITY_KEYS = {"security_flag_change_roles": ["incident_commander"], "security_incident_conversation": "public"}
 _API_KEYS = {"api_page_size_default": 50, "api_page_size_max": 200}
 _NUDGE_KEYS = {"stale_nudge_schedule": "16:00", "stale_after_days": 14, "stale_nudge_lease_ttl_seconds": 1800}
 _SUMMARY_KEYS = {
@@ -191,7 +192,7 @@ def test_local_and_ci_configure_no_slack_id(environment: str) -> None:
 
     settings = IncidentResponseSettings()
 
-    assert [getattr(settings, field) for field in _SLACK_IDS] == ["", "", "", ""]
+    assert [getattr(settings, field) for field in _SLACK_IDS] == [""] * len(_SLACK_IDS)
 
 
 def test_a_prefixed_environment_variable_beats_the_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -337,3 +338,14 @@ def test_security_flag_roles_that_are_empty_repeated_or_unknown_fail_naming_the_
 
     with pytest.raises(ConfigurationError, match="security_flag_change_roles"):
         IncidentResponseSettings()
+
+
+def test_a_security_incidents_conversation_is_public_unless_configured_private() -> None:
+    assert IncidentResponseSettings().security_incident_conversation is SecurityIncidentConversation.PUBLIC
+    configured = IncidentResponseSettings(security_incident_conversation="private")  # type: ignore[arg-type]
+    assert configured.security_incident_conversation is SecurityIncidentConversation.PRIVATE
+
+
+def test_an_unknown_security_incident_conversation_is_refused_naming_the_key() -> None:
+    with pytest.raises(ConfigurationError, match="security_incident_conversation"):
+        IncidentResponseSettings(security_incident_conversation="secret")  # type: ignore[arg-type]

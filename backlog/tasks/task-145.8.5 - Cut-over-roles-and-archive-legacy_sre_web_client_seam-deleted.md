@@ -1,10 +1,10 @@
 ---
 id: TASK-145.8.5
 title: 'Cut over roles and archive (coordinator: TASK-145.8.5.1 to 145.8.5.3)'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-09T19:06:00Z'
-updated_date: '2026-11-16T19:54:00Z'
+updated_date: '2026-12-14T22:38:00Z'
 labels:
   - incident
   - features
@@ -32,8 +32,8 @@ Stack L L7a, split 2026-11-16 (human, OQ1-OQ8 approved; assessment and rulings i
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Roles cut over with the Drive roles read bridge (TASK-145.8.5.1)
-- [ ] #2 Value-scoped legacy attachment aliases in the Slack transport (TASK-145.8.5.2)
-- [ ] #3 Archive and /sre incident close cut over; close_incident and incident_status.py deleted; one Sentinel event with a minimal payload (TASK-145.8.5.3)
+- [x] #2 Value-scoped legacy attachment aliases in the Slack transport (TASK-145.8.5.2)
+- [x] #3 Archive and /sre incident close cut over; close_incident and incident_status.py deleted; one Sentinel event with a minimal payload (TASK-145.8.5.3)
 - [x] #4 Reassignments recorded on their tasks: the seam and baseline line 20 (TASK-145.13), update_incident_document_status (TASK-145.8.3), ignore (TASK-145.9.2), the Drive roles backfill (TASK-145.7.12)
 <!-- AC:END -->
 
@@ -47,6 +47,8 @@ APPROVED 2026-11-16 (human): coordinator plan. Program-scope plan and rulings: c
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-16: AC #1 checked (TASK-145.8.5.1 implemented, gates green, In Progress, PR to open above L6b); AC #4 checked (reassignments recorded on TASK-145.13, 145.8.3, 145.9.2, 145.7.12 and 145.10, comment on TASK-171).
+
+2026-12-14 (human: validated tasks are closed): AC #2 and #3 are delivered by TASK-145.8.5.2 and TASK-145.8.5.3 (#1866), both Done.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

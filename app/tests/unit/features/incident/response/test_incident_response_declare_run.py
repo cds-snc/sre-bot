@@ -86,6 +86,7 @@ from features.incident.response.service.declare import (
     incident_id_for,
 )
 from features.incident.response.service.status import StageOutcome
+from features.incident.response.settings import SecurityIncidentConversation
 from infrastructure.coordination.in_memory import InMemoryConditionalWriteStore
 from tests.factories.incident import GOOGLE_TENANT, SLACK_TENANT
 
@@ -106,13 +107,20 @@ ALERT = MessageReference(
     message_id="1700000000.000100",
     url="https://slack.example/archives/C0ALERTS/p1700000000000100",
 )
-GROUPS = {"S0SEC": ["U0SEC1", DECLARER], "S0POLICY": ["U0POL1", "U0SEC1"], "S0NOTIFY": ["U0NOTIFY"]}
+GROUPS = {
+    "S0SEC": ["U0SEC1", DECLARER],
+    "S0ADMIN": ["U0ADMIN", "U0SEC1"],
+    "S0POLICY": ["U0POL1", "U0SEC1"],
+    "S0NOTIFY": ["U0NOTIFY"],
+}
 ACCOUNTS = {"oncall@example.org": "U0ONCALL"}
 POLICY = DeclarePolicy(
     initial_status=IncidentStatus.OPEN,
     production=True,
     announcement_channel_id=ANNOUNCEMENTS,
     security_group_id="S0SEC",
+    admin_group_id="",
+    security_incident_conversation=SecurityIncidentConversation.PUBLIC,
     policy_group_id="S0POLICY",
     notify_management_group_id="S0NOTIFY",
     notify_management_placement_id="F0NOTIFY",
@@ -152,6 +160,9 @@ class Texts:
 
     def announcement(self, incident: Incident, conversation: ConversationReference, languages: tuple[str, ...]) -> str:
         return f"announce {incident.id} in {conversation.vendor_id}{_in(languages)}"
+
+    def private_announcement(self, incident: Incident, languages: tuple[str, ...]) -> str:
+        return f"a security incident, ask {incident.declared_by}{_in(languages)}"
 
     def severity_warning(self, incident: Incident, languages: tuple[str, ...]) -> str | None:
         return None if incident.severity is None else f"severity {incident.severity.name}{_in(languages)}"
@@ -1023,3 +1034,73 @@ async def test_a_retry_after_a_raise_leaves_the_report_filled_and_posts_nothing_
     assert world.reports.placeholders_of(stored.report)["{{on-call}}"] == "2"
     assert world.conversations.posts_in(_channel(retried)).count("report D0REPORT") == 1
     assert "meet https://meet.google.com/call-1" in world.conversations.posts_in(_channel(retried))
+
+
+PRIVATE = replace(POLICY, security_incident_conversation=SecurityIncidentConversation.PRIVATE)
+ANNOUNCED_IN = ConversationReference(system=WorkplaceSystem.SLACK, tenant=SLACK_TENANT, vendor_id=ANNOUNCEMENTS)
+
+
+@pytest.mark.parametrize(
+    ("policy", "security_incident", "private"),
+    [(PRIVATE, True, True), (PRIVATE, False, False), (POLICY, True, False)],
+    ids=["security_incident", "other_incident", "public_by_configuration"],
+)
+async def test_only_a_security_incident_under_the_private_setting_gets_a_private_conversation(
+    policy: DeclarePolicy, security_incident: bool, private: bool
+) -> None:
+    world = _world()
+
+    declared = await _declare(world, _request(security_incident=security_incident), policy=policy)
+
+    assert (await world.conversations.is_private(_channel(declared))).data is private
+
+
+async def test_a_private_conversations_announcement_names_only_whom_to_ask() -> None:
+    world = _world()
+
+    await _declare(world, _request(security_incident=True), policy=PRIVATE)
+
+    assert world.conversations.posts_in(ANNOUNCED_IN) == (f"a security incident, ask {DECLARER} [fr-FR, en-US]",)
+
+
+@pytest.mark.parametrize("policy", [PRIVATE, POLICY], ids=["private", "public"])
+async def test_a_security_incident_invites_the_declarer_the_security_and_admin_groups_and_who_is_on_call(
+    policy: DeclarePolicy,
+) -> None:
+    world = _world()
+
+    declared = await _declare(world, _request(security_incident=True), policy=replace(policy, admin_group_id="S0ADMIN"))
+
+    assert world.conversations.invited_to(_channel(declared)) == (DECLARER, "U0SEC1", "U0ADMIN", "U0ROT", "U0ONCALL")
+
+
+class NoPrivate(InMemoryIncidentConversation):
+    """Slack refuses every private channel, as it does without the scope to create one."""
+
+    async def create(self, name: ConversationName, *, private: bool) -> OperationResult[ConversationReference]:
+        if private:
+            return OperationResult.permanent_error("Slack create failed: missing_scope", "missing_scope")
+        return await super().create(name, private=private)
+
+
+async def test_a_refused_private_conversation_is_never_replaced_by_a_public_one() -> None:
+    world = _world(conversations=NoPrivate(tenant=SLACK_TENANT, open_ids=[ANNOUNCEMENTS], groups=GROUPS))
+
+    declared = await _declare(world, _request(security_incident=True), policy=PRIVATE)
+
+    assert declared.conversation.outcome is StageOutcome.FAILED
+    assert declared.incident.conversation is None
+    assert world.conversations.created_names == []
+    assert world.conversations.posts_in(ANNOUNCED_IN) == ()
+
+
+async def test_declaring_a_private_incident_again_keeps_its_conversation_and_announces_once() -> None:
+    world = _world()
+    request = _request(security_incident=True)
+
+    first = await _declare(world, request, policy=PRIVATE)
+    again = await _declare(world, request, policy=PRIVATE)
+
+    assert _channel(again) == _channel(first)
+    assert len(world.conversations.created_names) == 1
+    assert len(world.conversations.posts_in(ANNOUNCED_IN)) == 1

@@ -4,10 +4,10 @@ title: >-
   Bring OpenAI onto the outbound-client contract: classify_openai_error returns
   the standard tuple, and the Summarizer port and implementation move to the
   text-generation capability
-status: To Do
+status: Done
 assignee: []
 created_date: 2026-09-18 16:51
-updated_date: '2026-11-19T17:29:00Z'
+updated_date: '2026-12-14T22:39:00Z'
 labels:
   - clients
   - phase-3
@@ -58,15 +58,15 @@ TARGET. integrations/openai/ exports build_openai_client (timeout plus a retry p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 integrations/openai/ contains only __init__.py, client.py and settings.py; classify_openai_error returns (OperationStatus, error_code, retry_after); every openai entry in bin/baselines/vendor_package_contract.txt is removed
-- [ ] #2 The port and its OpenAI implementation live in app/capabilities/text_generation/ (api.py, adapters/openai.py, an in-memory fake, README with classification and feature consumers); the package passes the TASK-114 shape check and its vocabulary is feature-free; the capability always provides an implementation, a no-op answering is_available() false when the OpenAI tenant entry is absent, never an error; features/incident/scribe/service.py imports only its api.py; comms' local TextGenerator interface and adapters/text_generation.py are deleted and comms depends on the capability's api.py Protocol (incident-management.md:128); behaviour is unchanged (comms treats text generation as optional and falls back when it is unavailable; scribe requires it while scribe exists, TASK-172) and covered by their existing tests; the 'features.incident.scribe.service -> integrations.openai' import-linter ignore is removed
+- [x] #1 integrations/openai/ contains only __init__.py, client.py and settings.py; classify_openai_error returns (OperationStatus, error_code, retry_after); every openai entry in bin/baselines/vendor_package_contract.txt is removed
+- [x] #2 The port and its OpenAI implementation live in app/capabilities/text_generation/ (api.py, adapters/openai.py, an in-memory fake, README with classification and feature consumers); the package passes the TASK-114 shape check and its vocabulary is feature-free; the capability always provides an implementation, a no-op answering is_available() false when the OpenAI tenant entry is absent, never an error; features/incident/scribe/service.py imports only its api.py; comms' local TextGenerator interface and adapters/text_generation.py are deleted and comms depends on the capability's api.py Protocol (incident-management.md:128); behaviour is unchanged (comms treats text generation as optional and falls back when it is unavailable; scribe requires it while scribe exists, TASK-172) and covered by their existing tests; the 'features.incident.scribe.service -> integrations.openai' import-linter ignore is removed
 - [x] #3 The OpenAI client's retry policy is explicit at construction (or explicitly none, with the reason recorded), alongside its timeout
 - [x] #4 Classification tests cover each mapped HTTP status family and Retry-After, plus one unmapped exception propagating; no 'from __future__ import annotations' remains in touched files
-- [ ] #5 decisions/outbound-clients.md no longer lists OpenAI as a tolerated divergence; ruff, mypy, lint-imports, pytest tests --ignore=tests/smoke and make check-vendor-package-contract pass, with output recorded in notes
-- [ ] #6 The capability has its pyproject entry point and an enablement key in the base configuration file (decisions/plugins.md); if it is the first package under app/capabilities/, the same PR adds capabilities to the import-linter root_packages
-- [ ] #7 integrations/openai/settings.py holds the connection only: [openai] timeout_seconds (plus the retry policy of AC #3) and [openai.tenant] base_url, with OPENAI__API_KEY; max_output_tokens, temperature and the tenant's model are gone from the vendor slice, and production.toml and local.toml move model to the capability's table in the same PR
-- [ ] #8 capabilities/text_generation/settings.py holds the model ([text_generation] model): empty in base.toml, set in production.toml and local.toml (the organisation's value, configuration.md); an unset model makes the capability report unavailable, and a required consumer declares Requirement('text_generation.model'); each feature use case passes its own output budget from its own settings (scribe's catch-up summary gains one, 3000 as today, so production sends the same); the port carries an optional per-call temperature, omitted when unset; decisions/configuration.md drops the generation-parameters tolerance
-- [ ] #9 The text-generation capability is created with make new-package (TASK-114.2; after TASK-114.4 it emits only the parts it uses); its README names its feature consumers; its enablement key sits in [plugins.incident_response] (one consuming area, product-scope.md 2026-11-06)
+- [x] #5 decisions/outbound-clients.md no longer lists OpenAI as a tolerated divergence; ruff, mypy, lint-imports, pytest tests --ignore=tests/smoke and make check-vendor-package-contract pass, with output recorded in notes
+- [x] #6 The capability has its pyproject entry point and an enablement key in the base configuration file (decisions/plugins.md); if it is the first package under app/capabilities/, the same PR adds capabilities to the import-linter root_packages
+- [x] #7 integrations/openai/settings.py holds the connection only: [openai] timeout_seconds (plus the retry policy of AC #3) and [openai.tenant] base_url, with OPENAI__API_KEY; max_output_tokens, temperature and the tenant's model are gone from the vendor slice, and production.toml and local.toml move model to the capability's table in the same PR
+- [x] #8 capabilities/text_generation/settings.py holds the model ([text_generation] model): empty in base.toml, set in production.toml and local.toml (the organisation's value, configuration.md); an unset model makes the capability report unavailable, and a required consumer declares Requirement('text_generation.model'); each feature use case passes its own output budget from its own settings (scribe's catch-up summary gains one, 3000 as today, so production sends the same); the port carries an optional per-call temperature, omitted when unset; decisions/configuration.md drops the generation-parameters tolerance
+- [x] #9 The text-generation capability is created with make new-package (TASK-114.2; after TASK-114.4 it emits only the parts it uses); its README names its feature consumers; its enablement key sits in [plugins.incident_response] (one consuming area, product-scope.md 2026-11-06)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -83,6 +83,8 @@ Parent ACs, by slice: #1 (tuple: .1; files and baseline: .2), #2 .2, #3 .1, #4 .
 2026-11-09 (human): AC #2 rewording approved as proposed in comment #1 (comms' local TextGenerator and adapters/text_generation.py deleted; comms depends on the capability's api.py Protocol), and aligned with the OQ3 ruling (no-op implementation plus is_available()). OQ6 ruled: the model is the organisation's value, so [text_generation] model is empty in base.toml and set in production.toml and local.toml; unset means unavailable, plus Requirement('text_generation.model') for required consumers; AC #8 reworded ('holds the default model' replaced). OQ4 ruled: TASK-114.3 as proposed (row 15g, before 25.10.2). TASK-25.10.1 merged (#1838, d3778e0a, 2026-11-09 15:06 UTC): ACs #3 and #4 checked (slice .1 only); #1 and #5 wait on .2 (and #5 on .3).
 
 2026-11-19 (human, #1877 review of TASK-25.10.2): the text-generation capability is named ai_writing: capabilities/ai_writing, Protocol AIWriter with is_available() and write(source, *, instructions, max_output_tokens=None), get_ai_writer(), error code AI_WRITING_UNAVAILABLE, log events openai_write_*. Its purpose is AI-written text only; any other AI use is a separate capability named for its purpose (plugin-architecture.md). Read 'text generation', TextGenerator and generate in this task as AI writing, AIWriter and write.
+
+2026-12-14 (human: validated tasks are closed): all three subtasks Done; checked on main 34cbd86d: the capability is ai_writing (named so on 2026-11-19), integrations/openai holds only client.py and settings.py, no openai baseline entry, the model is [ai_writing] model and scribe requires it.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

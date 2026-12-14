@@ -10,7 +10,8 @@ An Update button acks, reads the incident again and pushes the field's modal ove
 information modal. Its submission acks first (the pushed view closes), then writes the
 record, the commit point: the status through ``change_status`` (then the report status
 line, the list row and the notice), any other field through ``update_fields`` (then
-the notice). Turning the security flag off needs a configured incident role. The notice
+the notice). Turning the security flag off needs a configured incident role; turning it on
+reminds a public channel to be made private where the settings ask for that. The notice
 is posted to the incident's channel, a shared conversation, in the instance languages
 and order (decisions/languages.md); a refusal, a lost guard and a follower that failed
 or was skipped are told to the submitter privately in the modal's locale.
@@ -282,6 +283,7 @@ async def _submit(
             at=at,
             notice=_notice(user_id, field, shown_value, notice_languages),
             security_flag_change_roles=providers.security_flag_change_roles(),
+            public_reminder=_public_reminder(notice_languages),
         )
         if not changed.is_success or changed.data is None:
             return _carry(changed)
@@ -314,6 +316,13 @@ def _notice(user_id: str, field: Field, value: str | datetime, languages: Sequen
         return _t("notice", locale, user=f"<@{user_id}>", field=field.value, value=shown)
 
     return MultilingualText.of(languages, line)
+
+
+def _public_reminder(languages: Sequence[str]) -> MultilingualText | None:
+    """The line asking a person to make the channel private; ``None`` where security incidents keep public channels."""
+    if not providers.security_incidents_are_private():
+        return None
+    return MultilingualText.of(languages, lambda locale: _t("security.public_reminder", locale))
 
 
 def _read_shown(scopes: ServiceScopeOpener, channel_id: str) -> OperationResult[_Shown]:

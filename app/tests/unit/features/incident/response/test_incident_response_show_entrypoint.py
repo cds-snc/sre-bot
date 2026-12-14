@@ -461,6 +461,25 @@ def test_flipping_the_security_flag_writes_it_and_announces_it_with_no_other_act
     assert surface.private_lines() == []
 
 
+def test_turning_the_flag_on_reminds_a_public_channel_when_security_incidents_are_private(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("INCIDENT_RESPONSE__SECURITY_INCIDENT_CONVERSATION", "private")
+    get_incident_response_settings.cache_clear()
+    surface = _Surface(monkeypatch)
+
+    surface.update("security_incident", option="yes")
+
+    [_, reminder] = surface.posts()
+    assert reminder == (
+        ":lock: This is now a security incident, but this channel is still public: anyone in the workspace can read it. "
+        "Ask a Slack workspace owner or admin to make it private.\n"
+        ":lock: Ceci est maintenant un incident de sécurité, mais ce canal est toujours public : "
+        "toute personne de l'espace de travail peut le lire. "
+        "Demandez à un propriétaire ou à un administrateur de l'espace de travail Slack de le rendre privé."
+    )
+
+
 ROLE_REFUSAL_EN = (
     "The security flag was not changed. Only someone holding one of these roles can turn it off: {roles}. "
     "If nobody holds them, the person who declared the incident can. Use `/sre incident roles manage` to assign roles."

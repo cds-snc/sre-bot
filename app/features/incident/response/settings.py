@@ -37,17 +37,27 @@ class ListRebuildMode(StrEnum):
     APPLY = "apply"
 
 
+class SecurityIncidentConversation(StrEnum):
+    """Who can find and read the conversation created for an incident declared as a security incident."""
+
+    PUBLIC = "public"
+    PRIVATE = "private"
+
+
 class IncidentResponseSettings(ConfigurationSlice):
     """Where a new incident is announced, which groups it invites, and the documents it links to.
 
     Keys of [incident_response]:
         announcement_channel_id: channel new incidents are announced in; empty for none.
         security_group_id: user group invited to a security incident; empty for none.
+        admin_group_id: user group of the bot's administrators, invited to a security incident too; empty for none.
         policy_group_id: user group (@incident-policy) invited when policy help is requested; empty for none.
         notify_management_group_id: user group invited to a Notify product incident; empty for none.
         initial_status: the status a declared incident starts in, Open or In Progress; default Open.
         security_flag_change_roles: incident roles whose holders may turn the security flag off; default the
             incident commander. The declarer may when nobody holds any of them.
+        security_incident_conversation: whether an incident declared as a security incident gets a public or a
+            private conversation; default public.
         stale_nudge_schedule: UTC time (HH:MM) the stale nudge runs at each day.
         stale_after_days: days without a person's post that make an open incident stale.
         stale_nudge_lease_ttl_seconds: lease one nudge run holds, sized to the job's longest run.
@@ -75,6 +85,9 @@ class IncidentResponseSettings(ConfigurationSlice):
 
     announcement_channel_id: str = Field(default="", description="Slack channel id new incidents are announced in.")
     security_group_id: str = Field(default="", description="Slack user group id invited to a security incident.")
+    admin_group_id: str = Field(
+        default="", description="Slack user group id of the bot's administrators, invited to a security incident too."
+    )
     policy_group_id: str = Field(
         default="", description="Slack user group id (@incident-policy) invited when policy help is requested."
     )
@@ -87,6 +100,10 @@ class IncidentResponseSettings(ConfigurationSlice):
         description=(
             "Incident roles whose holders may turn an incident's security flag off; the declarer may when none of them is held."
         ),
+    )
+    security_incident_conversation: SecurityIncidentConversation = Field(
+        default=SecurityIncidentConversation.PUBLIC,
+        description="Conversation an incident declared as a security incident gets: public or private.",
     )
     stale_nudge_schedule: str = Field(
         default="16:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="UTC time (HH:MM) the stale nudge runs at each day."

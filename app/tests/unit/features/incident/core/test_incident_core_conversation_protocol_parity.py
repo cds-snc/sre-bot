@@ -193,6 +193,7 @@ async def test_inviting_nobody_succeeds(conversations: IncidentConversation) -> 
         lambda c: c.invite(GOOGLE, ["U1"]),
         lambda c: c.archive(GOOGLE),
         lambda c: c.is_writable(GOOGLE),
+        lambda c: c.is_private(GOOGLE),
         lambda c: c.purpose(GOOGLE),
         lambda c: c.set_topic(GOOGLE, "topic"),
         lambda c: c.create_canvas(GOOGLE, "# Canvas"),
@@ -265,6 +266,50 @@ async def test_find_own_finds_a_channel_just_created(conversations: IncidentConv
     await conversations.create(NEW_NAME, private=False)
 
     assert (await conversations.find_own(NEW_NAME)).data == NEW
+
+
+async def test_a_private_lookup_never_finds_a_public_channel_of_the_name(conversations: IncidentConversation) -> None:
+    found = await conversations.find_own(OPEN_NAME, private=True)
+
+    assert found.is_success
+    assert found.data is None
+
+
+@pytest.mark.parametrize("asked_private", [False, True])
+async def test_a_private_channel_the_bot_created_is_found_either_way(
+    conversations: IncidentConversation, asked_private: bool
+) -> None:
+    await conversations.create(NEW_NAME, private=True)
+
+    assert (await conversations.find_own(NEW_NAME, private=asked_private)).data == NEW
+
+
+@pytest.mark.parametrize("private", [False, True])
+async def test_a_conversation_says_whether_it_is_private(conversations: IncidentConversation, private: bool) -> None:
+    await conversations.create(NEW_NAME, private=private)
+
+    assert (await conversations.is_private(NEW)).data is private
+
+
+async def test_an_unknown_conversations_privacy_is_not_found(conversations: IncidentConversation) -> None:
+    assert (await conversations.is_private(UNKNOWN)).status is OperationStatus.NOT_FOUND
+
+
+async def test_every_later_step_works_in_a_private_channel(conversations: IncidentConversation) -> None:
+    await conversations.create(NEW_NAME, private=True)
+
+    results: list[Any] = [
+        await conversations.set_topic(NEW, "Incident: breach"),
+        await conversations.set_purpose(NEW, "Breach"),
+        await conversations.create_canvas(NEW, "# Incident canvas"),
+        await conversations.add_bookmark(NEW, "Incident report", "https://docs.example/d/1"),
+        await conversations.invite(NEW, ["U1", "U2"]),
+        await conversations.post(NEW, "Next steps"),
+        await conversations.join(NEW),
+        await conversations.archive(NEW),
+    ]
+
+    assert all(result.is_success for result in results)
 
 
 async def test_topic_canvas_and_blocks_on_an_open_conversation_succeed(conversations: IncidentConversation) -> None:

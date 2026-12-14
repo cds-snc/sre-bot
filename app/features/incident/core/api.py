@@ -335,8 +335,11 @@ class IncidentConversation(Protocol):
         """
         ...
 
-    async def find_own(self, name: ConversationName) -> OperationResult[ConversationReference | None]:
+    async def find_own(self, name: ConversationName, *, private: bool = False) -> OperationResult[ConversationReference | None]:
         """Return the bot's own open conversation named exactly as ``name`` renders, or ``None``.
+
+        With ``private`` only a private one is returned, so a caller that asked for a
+        private conversation never takes a public one over.
 
         Run after a create that did not succeed, before trying another name: the
         platform may have created the conversation before the failure.
@@ -441,6 +444,10 @@ class IncidentConversation(Protocol):
 
     async def is_writable(self, conversation: ConversationReference) -> OperationResult[bool]:
         """Say whether the bot can write to the conversation (not archived, a member), without changing it."""
+        ...
+
+    async def is_private(self, conversation: ConversationReference) -> OperationResult[bool]:
+        """Say whether only the conversation's members can find and read it."""
         ...
 
 
