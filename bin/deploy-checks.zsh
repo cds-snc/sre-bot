@@ -17,21 +17,20 @@
 #               or 401 with WWW-Authenticate: Bearer on an authenticated route); /docs and /openapi.json answer 200;
 #               on an authenticated route a bad token gets 401; with SREBOT_PROBE_TOKEN in the environment (a Backstage
 #               token, never printed) a valid token gets neither 401 nor 403; jwt_validation_failed count (informational).
+#               Body limits (TASK-215): a 9 KiB body to EDGE_PROBE_PATH is answered by the app, 600 KiB to /hook/x by
+#               the app's 413, and 9 KiB to /version by the WAF's 403 (the 8 KB body rule outside /api/v1/).
 #               Kept until the first authenticated /api/v1 route has run it with a token (TASK-163; TASK-164 moves it to CI)
 #   google      post: every running task logged the google_workspace configuration_slice with a tenant, the credential
 #               source each uses (aws_federation, key or application_default, read from which tenant fields are set:
 #               names only), and no google_token_refused since the rollout (counted by cause). google:federation also
 #               requires aws_federation on every task, after the cutover. TASK-180 and TASK-180.1; TASK-183 deletes it
-#   ratelimit   post: every running task logged rate_limit_store_ready since the rollout (its boot probe reached the
-#               rate-limit store), and no task logged rate_limit_store_unavailable (counted by error type: names only).
-#               TASK-31.2; deleted when TASK-31 is Done (or moved to CI by TASK-164)
 # Output: tmp/deploy-checks/<phase>-<UTC timestamp>.txt (gitignored, never commit it)
 # Rollback: docs/runbooks/roll-back-a-deployment.md, with the image_tag printed by pre.
 
 setopt no_unset
 unsetopt xtrace verbose
 
-TASK_CHECKS=(summary edge google google:federation ratelimit)
+TASK_CHECKS=(summary edge google google:federation)
 PRE_CHECKS=()  # task checks with a pre part
 phase=${1:-}
 [[ $phase == pre || $phase == post ]] || { print -u2 "usage: $0 pre | post [${(j:|:)TASK_CHECKS} ...]"; exit 2 }
@@ -81,6 +80,13 @@ probe() {
   else
     curl -s -o /dev/null -w $fmt $BASE_URL$1
   fi
+}
+
+# Body probe: body_probe <path> <bytes>; POSTs that many bytes of "a" as JSON and prints "<status> <content type>".
+# The body is generated, so it carries nothing a content rule matches.
+body_probe() {
+  head -c $2 /dev/zero | tr '\0' a \
+    | curl -s -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary @- -w '%{http_code} %{content_type}' $BASE_URL$1
 }
 
 primary_deployment() {
@@ -195,18 +201,6 @@ if [[ $phase == post ]]; then
     [[ $leaked == 0 ]] && result summary_no_token_in_boot PASS || result summary_no_token_in_boot "FAIL ($leaked boot lines carry a token-shaped value; rerun the query by hand)"
   fi
 
-  if (( ${checks[(Ie)ratelimit]} )); then  # TASK-31.2
-    section "Rate-limit store (TASK-31.2: the boot probe per task; event counts and error types only)"
-    rows=$(li $since 'filter event = "rate_limit_store_ready" | stats count() as n by @logStream')
-    streams=$(print -r -- $rows | jq -s 'length')
-    print "tasks running=$tasks; log streams with rate_limit_store_ready since the rollout=$streams"
-    (( streams >= tasks && streams > 0 )) && result ratelimit_ready PASS || result ratelimit_ready "FAIL ($streams of $tasks tasks)"
-    unavailable=$(li_count $since 'filter event = "rate_limit_store_unavailable"')
-    li $since 'filter event = "rate_limit_store_unavailable" | stats count() as n by error_type'
-    [[ $unavailable == 0 ]] && result ratelimit_no_unavailable PASS \
-      || result ratelimit_no_unavailable "FAIL ($unavailable lines; error types above: IAM, TLS, cluster mode or the user's ACL)"
-  fi
-
   section "HTTP"
   version=$(curl -s $BASE_URL/version)
   print "version=$version head_sha=$head_sha"
@@ -266,6 +260,19 @@ if [[ $phase == post ]]; then
       result edge_bad_token "SKIPPED (set EDGE_PROBE_PATH to an authenticated /api/v1 route once one is live)"
     fi
     print "jwt_validation_failed lines since the rollout (informational): $(li_count $since 'filter event = "jwt_validation_failed"')"
+
+    section "Edge body limits (TASK-215: the app's cap on /api/v1/ and /hook/, the WAF's 8 KB rule elsewhere)"
+    read -r code ctype <<< "$(body_probe $edge_path 9216)"
+    print "POST $edge_path, 9 KiB: $code $ctype"
+    if [[ $ctype == application/json* || $ctype == application/problem+json* ]]; then result edge_body_api_reaches_app "PASS ($code)"
+    else result edge_body_api_reaches_app "FAIL ($code $ctype: a WAF 403 is text/html)"; fi
+    read -r code ctype <<< "$(body_probe /hook/x 614400)"
+    print "POST /hook/x, 600 KiB: $code $ctype"
+    [[ $code == 413 ]] && result edge_body_hook_app_cap PASS || result edge_body_hook_app_cap "FAIL ($code $ctype: expected the app's 413)"
+    read -r code ctype <<< "$(body_probe /version 9216)"
+    print "POST /version, 9 KiB: $code $ctype"
+    [[ $code == 403 && $ctype == text/html* ]] && result edge_body_waf_outside_api PASS \
+      || result edge_body_waf_outside_api "FAIL ($code $ctype: expected the WAF's 403; 405 means the body rule no longer blocks outside /api/v1/)"
   fi
 fi
 

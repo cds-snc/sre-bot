@@ -47,6 +47,10 @@ resource "aws_lb" "sre_bot" {
   internal                   = false #tfsec:ignore:AWS005
   load_balancer_type         = "application"
   enable_deletion_protection = true
+  # Security Hub ELB.12: desync mitigation defensive or stricter. Invalid header fields are kept, as AWS
+  # advises for ELB.4 when ELB.12 holds (decisions/security.md, Edge limits).
+  desync_mitigation_mode     = "defensive"
+  drop_invalid_header_fields = false
 
   security_groups = [
     aws_security_group.sre_bot_load_balancer.id

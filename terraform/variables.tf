@@ -31,6 +31,26 @@ variable "landing_page_max_query_string_bytes" {
   default     = 256
 }
 
+variable "waf_rate_limit_per_address" {
+  description = "Requests one address may make in 5 minutes outside the authenticated API (/api/v1/ except /api/v1/hook/) before the WAF blocks it"
+  type        = number
+  default     = 1000
+  validation {
+    condition     = var.waf_rate_limit_per_address >= 10
+    error_message = "AWS WAF rate-based rules need a limit of at least 10."
+  }
+}
+
+variable "waf_api_rate_limit_per_address" {
+  description = "Requests one address may make in 5 minutes to the authenticated API (/api/v1/ except /api/v1/hook/) before the WAF blocks it; kept above one principal's app limit over the same window"
+  type        = number
+  default     = 6000
+  validation {
+    condition     = var.waf_api_rate_limit_per_address >= 10
+    error_message = "AWS WAF rate-based rules need a limit of at least 10."
+  }
+}
+
 variable "slack_webhook_url" {
   description = "The URL of the Slack webhook."
   type        = string

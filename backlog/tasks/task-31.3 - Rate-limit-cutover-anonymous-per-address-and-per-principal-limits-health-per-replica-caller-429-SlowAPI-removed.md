@@ -3,10 +3,10 @@ id: TASK-31.3
 title: >-
   Rate-limit cutover: anonymous per-address and per-principal limits, health per
   replica, caller 429, SlowAPI removed
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-11T14:23:00Z'
-updated_date: '2026-12-11T19:48:00Z'
+updated_date: '2026-12-11T21:58:00Z'
 labels:
   - security
 milestone: m-4
@@ -30,7 +30,7 @@ SEC.2c.3 (doc-11), last of TASK-31's three PRs (plan v2, approved 2026-12-11); c
 - [x] #4 Authenticated callers are limited per (kind, issuer, subject), another principal from the same address is admitted, and a refused token, a missing token on a protected route and a get_current_user route count per address (test)
 - [x] #5 /health and /version keep 50/min per address and the legacy /hook 300/min per webhook id and address, both counted in each replica's memory; the webhook id never reaches the shared store (test)
 - [x] #6 security.md, health-checks.md, errors-and-http.md and configuration.md are amended
-- [ ] #7 zsh bin/deploy-checks.zsh post ratelimit edge is clean after the deploy
+- [x] #7 zsh bin/deploy-checks.zsh post ratelimit edge is clean after the deploy
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -47,4 +47,14 @@ Implemented 2026-12-11 on main fbcce7fb. Decisions at implementation: the policy
 Gates: ruff clean; lint-imports 20 kept; settings-key-ownership, package-shape, test-seams, fake-coverage, task-references, runtime-imports and deploy-configuration checks pass; mypy 28 errors in 8 files (main's baseline); full pytest 10504 passed, 8 skipped (no Valkey service locally; CI runs them).
 
 Open: AC 7 after the deploy; TASK-31 closes with it.
+
+2026-12-11 21:11 UTC: AC 7 verified on 99cb38ef (#1993): bin/deploy-checks.zsh post ratelimit edge passed; rate_limit_store_ready on 2 of 2 tasks, no rate_limit_store_unavailable, no boot or runtime error line, and the RateLimitStoreProbe close warning is gone. Anonymous volume over the 14 days before the cutover: at most 4 requests a minute from one address on the legacy public routes.
+
+2026-12-11 (TASK-215): the ratelimit check AC #7 names passed on 99cb38ef and was then deleted from bin/deploy-checks.zsh, since TASK-31 is Done; the command in that AC is the record of what ran and no longer exists. Use deploy-checks post edge.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Rate limits moved from SlowAPI to the RateLimiter contract: 600 a minute per principal and 60 a minute per address on the shared Valkey store, health and the legacy webhook route per replica; 429 problem details with Retry-After (#1993).
+<!-- SECTION:FINAL_SUMMARY:END -->
