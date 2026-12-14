@@ -243,8 +243,8 @@ dev = [
     "google-api-python-client-stubs>=1.40.0",
     "import-linter>=2.15",
     "tomlkit>=0.15.2",
-    "schemathesis==4.35.0",
-    "hypothesis==6.170.28",
+    "schemathesis==4.35.2",
+    "hypothesis==6.170.32",
 ]
 
 [tool.hatch.build.targets.wheel]
