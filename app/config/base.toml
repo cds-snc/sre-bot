@@ -5,6 +5,9 @@
 [logging]
 log_level = "INFO"
 redaction_extra_keys = []
+# Routes whose last path segment is a credential: an access line logs a path under one of them
+# as the template, query keys kept and values dropped (decisions/observability.md).
+redacted_route_templates = ["/hook/{webhook_id}", "/api/v1/hook/{webhook_id}"]
 
 [server]
 public_base_url = "http://127.0.0.1:8000"
