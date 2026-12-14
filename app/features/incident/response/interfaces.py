@@ -84,6 +84,10 @@ class DeclareTexts(Protocol):
         """The announcement posted in the announcement channel, naming the incident's conversation."""
         ...
 
+    def private_announcement(self, incident: Incident, languages: tuple[str, ...]) -> str | MultilingualText:
+        """The announcement of an incident whose conversation is private: whom to ask, never its title, product or conversation."""
+        ...
+
     def severity_warning(self, incident: Incident, languages: tuple[str, ...]) -> str | MultilingualText | None:
         """The warning posted when the incident is declared with a severity; ``None`` when there is none."""
         ...

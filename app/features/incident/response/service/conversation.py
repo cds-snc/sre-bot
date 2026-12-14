@@ -8,7 +8,8 @@ for the incident before the call, and a name another incident holds is skipped;
 own conversation bound to this incident, or unbound while this incident holds the
 name, is reused; (4) the same name may always be retried, the next name only when
 the conversation is proven another incident's or not the bot's; (5) an unknown
-outcome with nothing found is reported without moving on.
+outcome with nothing found is reported without moving on. A private request never
+creates or reuses a public conversation.
 
 A claimed name is completed at once with the incident id, so a retry of the same
 incident sees its own claim. Completed claims expire (the coordination record
@@ -61,7 +62,7 @@ async def ensure_conversation(
         claims: Holds each candidate name for the incident.
         names: The candidate names, in order (``incident_conversation_names``).
         tenant: The chat tenant the names are claimed in.
-        private: Whether a new conversation is private.
+        private: Whether the conversation is private; a public one of the same name is passed over.
 
     Returns:
         The conversation (not yet attached: the caller attaches it), or a classified
@@ -77,7 +78,7 @@ async def ensure_conversation(
         created = await _create(conversations, name, private=private, incident_id=incident.id)
         if created.is_success and created.data is not None:
             return OperationResult.success(created.data)
-        found = await conversations.find_own(name)
+        found = await conversations.find_own(name, private=private)
         if not found.is_success:
             return _failed(found)
         if found.data is not None:

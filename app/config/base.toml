@@ -332,6 +332,7 @@ list_sheet_id = ""
 # production workspace, so no production id is a default here.
 announcement_channel_id = ""
 security_group_id = ""
+admin_group_id = ""
 policy_group_id = ""
 notify_management_group_id = ""
 # The status a declared incident starts in: Open or In Progress (organisation policy).
@@ -339,6 +340,10 @@ initial_status = "Open"
 # The incident roles whose holders may turn an incident's security flag off, which lets more people
 # see it (decisions/incident-coordination.md). The declarer may when nobody holds any of them.
 security_flag_change_roles = ["incident_commander"]
+# The conversation an incident declared as a security incident gets: "public", or "private", which
+# only invited people can find and read and whose announcement names no title, product or channel.
+# Private needs the bot's groups:write, groups:read and groups:history Slack scopes.
+security_incident_conversation = "public"
 # Non-public: set from the environment as INCIDENT_RESPONSE__HANDBOOK_ID.
 handbook_id = ""
 # Non-public: the report placement (Drive folder) whose incidents invite the Notify management

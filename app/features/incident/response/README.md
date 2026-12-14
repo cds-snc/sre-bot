@@ -313,6 +313,9 @@ The bot must be able to read channel history and look up users:
 - `channels:history` (public channels) / `groups:history` (private channels)
 - `users:read`
 
+`[incident_response] security_incident_conversation = "private"` also needs `groups:write` (create,
+invite, archive) and `groups:read`.
+
 The bot must be a member of the channel (or have `channels:history` via an
 appropriate install). After changing scopes, reinstall the app and restart the
 bot so the Web API client picks up the new token.

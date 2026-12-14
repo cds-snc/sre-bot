@@ -15,6 +15,10 @@ failed or skipped notice is reported and never rolls the record back.
 Turning the security flag off lowers who may see the incident, so only a holder of a
 configured role may (decisions/incident-coordination.md); turning it on is open to
 everyone. The audit log line is asserted on captured structlog events.
+
+Turning it on never converts the channel (only a person can on Slack): when the caller
+gives a reminder and the channel is public, the reminder follows the notice. A
+check that fails posts no reminder and is logged.
 """
 
 from collections.abc import Mapping
@@ -62,6 +66,7 @@ async def _update(
     projection: InMemoryIncidentListProjection | None = None,
     by: str = USER_ID,
     security_flag_change_roles: tuple[IncidentRole, ...] = (IncidentRole.INCIDENT_COMMANDER,),
+    public_reminder: str | None = None,
 ) -> OperationResult[FieldsChange]:
     return await update_fields(
         store,
@@ -73,6 +78,7 @@ async def _update(
         at=AT,
         notice=NOTICE,
         security_flag_change_roles=security_flag_change_roles,
+        public_reminder=public_reminder,
     )
 
 
@@ -487,3 +493,61 @@ async def test_another_field_of_a_security_incident_needs_no_role() -> None:
     _changed(await _update(store, InMemoryIncidentConversation(open_ids=[CHANNEL_ID]), IncidentChanges(severity=Severity.SEV1)))
 
     assert (await _stored(store)).severity is Severity.SEV1
+
+
+REMINDER = "This channel is still public"
+FLAG_ON = IncidentChanges(security_incident=True)
+
+
+async def test_turning_the_flag_on_in_a_public_channel_posts_the_reminder_after_the_notice() -> None:
+    conversations = InMemoryIncidentConversation(open_ids=[CHANNEL_ID])
+
+    _changed(await _update(_store(), conversations, FLAG_ON, public_reminder=REMINDER))
+
+    assert _posts(conversations) == (NOTICE, REMINDER)
+
+
+async def test_turning_the_flag_on_in_a_private_channel_posts_no_reminder() -> None:
+    conversations = InMemoryIncidentConversation(private_ids=[CHANNEL_ID])
+
+    _changed(await _update(_store(), conversations, FLAG_ON, public_reminder=REMINDER))
+
+    assert _posts(conversations) == (NOTICE,)
+
+
+@pytest.mark.parametrize(
+    ("was_on", "changes", "reminder"),
+    [
+        (False, FLAG_ON, None),
+        (True, FLAG_ON, REMINDER),
+        (False, IncidentChanges(severity=Severity.SEV1), REMINDER),
+        (True, IncidentChanges(security_incident=False), REMINDER),
+    ],
+    ids=["no_reminder_given", "already_on", "another_field", "turned_off"],
+)
+async def test_no_reminder_unless_the_flag_is_turned_on_and_one_is_given(
+    was_on: bool, changes: IncidentChanges, reminder: str | None
+) -> None:
+    conversations = InMemoryIncidentConversation(open_ids=[CHANNEL_ID])
+    incident = replace(incident_on(CHANNEL_ID, INCIDENT_ID), security_incident=was_on, incident_commander=USER_ID)
+
+    _changed(await _update(_store(incident), conversations, changes, public_reminder=reminder))
+
+    assert _posts(conversations) == (NOTICE,)
+
+
+async def test_a_failed_privacy_check_keeps_the_change_posts_no_reminder_and_is_logged() -> None:
+    class Unchecked(InMemoryIncidentConversation):
+        async def is_private(self, conversation: ConversationReference) -> OperationResult[bool]:
+            return OperationResult.transient_error("Slack read timed out", "ratelimited")
+
+    store = _store()
+    conversations = Unchecked(open_ids=[CHANNEL_ID])
+
+    with capture_logs() as logs:
+        _changed(await _update(store, conversations, FLAG_ON, public_reminder=REMINDER))
+
+    assert (await _stored(store)).security_incident is True
+    assert _posts(conversations) == (NOTICE,)
+    [failed] = [log for log in logs if log["event"] == "incident_fields_stage_failed"]
+    assert (failed["stage"], failed["error_code"]) == ("public_reminder", "ratelimited")

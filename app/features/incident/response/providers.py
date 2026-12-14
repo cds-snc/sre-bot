@@ -44,7 +44,7 @@ from features.incident.response.service.declare import ChatSurface, DeclarePolic
 from features.incident.response.service.list_rebuild import ListRebuildPorts
 from features.incident.response.service.nudge import NudgePorts
 from features.incident.response.service.summary import SummaryPolicy
-from features.incident.response.settings import get_incident_response_settings
+from features.incident.response.settings import SecurityIncidentConversation, get_incident_response_settings
 
 
 def incident_report() -> IncidentReport:
@@ -100,6 +100,11 @@ def offered_severities() -> tuple[Severity, ...]:
 def security_flag_change_roles() -> tuple[IncidentRole, ...]:
     """Return the incident roles whose holders may turn the security flag off, read now."""
     return get_incident_response_settings().security_flag_change_roles
+
+
+def security_incidents_are_private() -> bool:
+    """Say whether an incident declared as a security incident gets a private conversation, read now."""
+    return get_incident_response_settings().security_incident_conversation is SecurityIncidentConversation.PRIVATE
 
 
 def oncall_lookup() -> OnCallLookup:

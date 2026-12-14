@@ -66,6 +66,12 @@ class SlackDeclareTexts:
             ),
         )
 
+    def private_announcement(self, incident: Incident, languages: tuple[str, ...]) -> MultilingualText:
+        """Who opened a security incident, the person to ask to be added."""
+        return MultilingualText.of(
+            languages, lambda language: _t("post.private_announcement", language, user=f"<@{incident.declared_by}>")
+        )
+
     def severity_warning(self, incident: Incident, languages: tuple[str, ...]) -> MultilingualText | None:
         """The severity the incident was declared with; ``None`` while not rated."""
         severity = incident.severity

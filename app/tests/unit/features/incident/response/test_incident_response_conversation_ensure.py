@@ -77,6 +77,7 @@ async def _ensure(
     incident_id: str = "inc-1",
     store: InMemoryIncidentStore | None = None,
     claims: ThreadedClaims | None = None,
+    private: bool = False,
 ) -> OperationResult[ConversationReference]:
     store = store if store is not None else InMemoryIncidentStore()
     return await ensure_conversation(
@@ -86,6 +87,7 @@ async def _ensure(
         claims=claims if claims is not None else _claims(),
         names=NAMES,
         tenant=SLACK_TENANT,
+        private=private,
     )
 
 
@@ -215,3 +217,23 @@ async def test_a_name_held_in_progress_by_another_run_is_skipped() -> None:
 
     assert result.is_success
     assert conversations.attempts == [2]
+
+
+async def test_a_private_request_moves_past_the_bots_public_channel_of_the_name() -> None:
+    """The bot's own unbound public channel holds the first name: reusing it would open the incident to everyone."""
+    conversations = ScriptedConversation(tenant=SLACK_TENANT, open_ids=["C0PUBLIC"], names={FIRST: "C0PUBLIC"})
+
+    result = await _ensure(conversations, private=True)
+
+    assert result.data == slack_conversation("C0NEW1")
+    assert conversations.attempts == [1, 2]
+    assert (await conversations.is_private(slack_conversation("C0NEW1"))).data is True
+
+
+async def test_a_private_create_that_landed_before_failing_is_reused() -> None:
+    conversations = ScriptedConversation({1: "created_then_transient"}, tenant=SLACK_TENANT)
+
+    result = await _ensure(conversations, private=True)
+
+    assert result.data == slack_conversation("C0NEW1")
+    assert conversations.attempts == [1]

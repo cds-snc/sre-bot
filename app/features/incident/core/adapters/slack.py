@@ -385,7 +385,8 @@ _SLACKBOT = "USLACKBOT"
 _MEMBERS_PAGE = 200
 _NO_USER = frozenset({"user_not_found"})
 _NAME_TAKEN = "name_taken"
-_OWN_CONVERSATION_TYPES = "public_channel,private_channel"
+_PRIVATE_CONVERSATION_TYPE = "private_channel"
+_OWN_CONVERSATION_TYPES = f"public_channel,{_PRIVATE_CONVERSATION_TYPE}"
 _OWN_CONVERSATIONS_PAGE = 200
 _CHANNEL_NAME_MAX = 80
 _CHANNEL_NAME_REFUSED = re.compile(r"[^a-z0-9_-]+")
@@ -473,16 +474,17 @@ class SlackIncidentConversation:
             ConversationReference(system=WorkplaceSystem.SLACK, tenant=self._tenant, vendor_id=str(channel.get("id")))
         )
 
-    async def find_own(self, name: ConversationName) -> OperationResult[ConversationReference | None]:
-        """Page through the bot's non-archived channels, public and private, for one named ``slack_channel_name(name)``."""
+    async def find_own(self, name: ConversationName, *, private: bool = False) -> OperationResult[ConversationReference | None]:
+        """Page through the bot's non-archived channels, only the private ones when ``private``, for ``slack_channel_name(name)``."""
         if self._tenant is None:
             return _slack_not_configured()
         channel_name = slack_channel_name(name)
+        types = _PRIVATE_CONVERSATION_TYPE if private else _OWN_CONVERSATION_TYPES
         cursor: str | None = None
         while True:
             try:
                 response = await self._reads.users_conversations(
-                    types=_OWN_CONVERSATION_TYPES, exclude_archived=True, limit=_OWN_CONVERSATIONS_PAGE, cursor=cursor
+                    types=types, exclude_archived=True, limit=_OWN_CONVERSATIONS_PAGE, cursor=cursor
                 )
             except SlackApiError as exc:
                 return _named_failure("find_own", channel_name, exc)
@@ -737,6 +739,17 @@ class SlackIncidentConversation:
             return _conversation_failure("is_writable", conversation, exc)
         channel: Mapping[str, Any] = response.get("channel") or {}
         return OperationResult.success(not channel.get("is_archived") and channel.get("is_member") is True)
+
+    async def is_private(self, conversation: ConversationReference) -> OperationResult[bool]:
+        """Say whether the channel is private, from ``conversations.info``."""
+        if conversation.system is not WorkplaceSystem.SLACK:
+            return _conversation_unsupported(conversation)
+        try:
+            response = await self._reads.conversations_info(channel=conversation.vendor_id)
+        except SlackApiError as exc:
+            return _conversation_failure("is_private", conversation, exc)
+        channel: Mapping[str, Any] = response.get("channel") or {}
+        return OperationResult.success(channel.get("is_private") is True)
 
 
 def build_incident_conversation() -> SlackIncidentConversation:

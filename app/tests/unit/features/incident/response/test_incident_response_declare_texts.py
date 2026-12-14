@@ -43,6 +43,15 @@ def test_the_announcement_names_the_declarer_product_and_channel_in_each_languag
     )
 
 
+def test_a_private_incidents_announcement_names_only_whom_to_ask() -> None:
+    text = SlackDeclareTexts(PLACEMENT, primary="en-US").private_announcement(INCIDENT, ("en-US", "fr-FR"))
+
+    assert text.plain_text() == (
+        ":lock: <@U0DECLARER> has opened a security incident. Contact them to be added.\n"
+        ":lock: <@U0DECLARER> a ouvert un incident de sécurité. Communiquez avec cette personne pour y être ajouté."
+    )
+
+
 def test_without_a_placement_the_product_reads_as_none_chosen() -> None:
     texts = SlackDeclareTexts(None, primary="en-US")
 

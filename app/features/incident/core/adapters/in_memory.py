@@ -666,8 +666,8 @@ class InMemoryIncidentConversation:
     """Hold Slack conversations in a dict keyed by channel id; every write is recorded for assertions.
 
     Built with the Slack tenant it stands in for and the ids of open, archived and
-    non-member conversations, and private ones the bot left (``private_non_member_ids``,
-    whose join is refused); any other id is not found. ``joined`` lists the
+    non-member conversations, private ones the bot is in (``private_ids``) and private ones it
+    left (``private_non_member_ids``, whose join is refused); any other id is not found. ``joined`` lists the
     conversations a join made the bot a member of. Posts get ``ts`` values
     ``1700000000.00000<n>`` in order. ``checked`` lists the conversations whose
     writability was asked.
@@ -690,6 +690,7 @@ class InMemoryIncidentConversation:
         open_ids: Sequence[str] = (),
         archived_ids: Sequence[str] = (),
         non_member_ids: Sequence[str] = (),
+        private_ids: Sequence[str] = (),
         private_non_member_ids: Sequence[str] = (),
         names: Mapping[str, str] | None = None,
         foreign_names: Sequence[str] = (),
@@ -710,6 +711,8 @@ class InMemoryIncidentConversation:
             self._conversations[vendor_id] = _StoredConversation(archived=True, member=True)
         for vendor_id in non_member_ids:
             self._conversations[vendor_id] = _StoredConversation(archived=False, member=False)
+        for vendor_id in private_ids:
+            self._conversations[vendor_id] = _StoredConversation(archived=False, member=True, private=True)
         for vendor_id in private_non_member_ids:
             self._conversations[vendor_id] = _StoredConversation(archived=False, member=False, private=True)
         self._posted = 0
@@ -727,10 +730,6 @@ class InMemoryIncidentConversation:
     def canvas_of(self, conversation: ConversationReference) -> str | None:
         """Return the markdown ``conversation``'s canvas was created from."""
         return self._conversations[conversation.vendor_id].canvas
-
-    def is_private(self, conversation: ConversationReference) -> bool:
-        """Say whether ``conversation`` was created private."""
-        return self._conversations[conversation.vendor_id].private
 
     def blocks_in(self, conversation: ConversationReference) -> Sequence[tuple[Mapping[str, object], ...]]:
         """Return the blocks of each post to ``conversation``, in order (empty for a text-only post)."""
@@ -750,11 +749,11 @@ class InMemoryIncidentConversation:
             ConversationReference(system=WorkplaceSystem.SLACK, tenant=self._tenant, vendor_id=vendor_id)
         )
 
-    async def find_own(self, name: ConversationName) -> OperationResult[ConversationReference | None]:
-        """Return the open conversation named as ``name`` renders where the bot is a member, or ``None``."""
+    async def find_own(self, name: ConversationName, *, private: bool = False) -> OperationResult[ConversationReference | None]:
+        """Return the open conversation named as ``name`` renders where the bot is a member, or ``None``; only a private one when ``private``."""
         vendor_id = self._names.get(slack_channel_name(name))
         stored = self._conversations.get(vendor_id) if vendor_id is not None else None
-        if vendor_id is None or stored is None or stored.archived or not stored.member:
+        if vendor_id is None or stored is None or stored.archived or not stored.member or (private and not stored.private):
             return OperationResult.success(None)
         return OperationResult.success(
             ConversationReference(system=WorkplaceSystem.SLACK, tenant=self._tenant, vendor_id=vendor_id)
@@ -934,6 +933,11 @@ class InMemoryIncidentConversation:
             return stored
         self.checked.append(conversation)
         return OperationResult.success(not stored.archived and stored.member)
+
+    async def is_private(self, conversation: ConversationReference) -> OperationResult[bool]:
+        """Answer whether the conversation was created or seeded private."""
+        stored = self._known(conversation)
+        return stored if isinstance(stored, OperationResult) else OperationResult.success(stored.private)
 
     def _known(self, conversation: ConversationReference) -> _StoredConversation | OperationResult[Any]:
         if conversation.system is not WorkplaceSystem.SLACK:

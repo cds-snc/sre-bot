@@ -107,6 +107,14 @@ async def test_find_own_reads_every_page_of_the_bots_open_conversations(stub_sla
     assert first["exclude_archived"] is True
 
 
+async def test_find_own_asks_slack_for_private_channels_only_when_private(stub_slack: Callable[..., Any]) -> None:
+    stub = stub_slack()
+
+    await _adapter(stub).find_own(BREACH, private=True)
+
+    assert stub.reads.users_conversations.await_args.kwargs["types"] == "private_channel"
+
+
 async def test_a_failed_lookup_is_classified(stub_slack: Callable[..., Any]) -> None:
     found = await _adapter(stub_slack(fail_with="ratelimited")).find_own(PAYMENTS)
 

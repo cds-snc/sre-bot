@@ -81,7 +81,7 @@ from features.incident.core.api import (
 from features.incident.response.interfaces import Claims, DeclareTexts
 from features.incident.response.service.conversation import ensure_conversation
 from features.incident.response.service.status import StageOutcome, StageResult, stage_result
-from features.incident.response.settings import IncidentResponseSettings
+from features.incident.response.settings import IncidentResponseSettings, SecurityIncidentConversation
 
 logger = structlog.get_logger()
 
@@ -154,6 +154,8 @@ class DeclarePolicy:
     production: bool
     announcement_channel_id: str
     security_group_id: str
+    admin_group_id: str
+    security_incident_conversation: SecurityIncidentConversation
     policy_group_id: str
     notify_management_group_id: str
     notify_management_placement_id: str
@@ -169,6 +171,8 @@ class DeclarePolicy:
             production=production,
             announcement_channel_id=settings.announcement_channel_id,
             security_group_id=settings.security_group_id,
+            admin_group_id=settings.admin_group_id,
+            security_incident_conversation=settings.security_incident_conversation,
             policy_group_id=settings.policy_group_id,
             notify_management_group_id=settings.notify_management_group_id,
             notify_management_placement_id=settings.notify_management_placement_id,
@@ -435,6 +439,7 @@ class _Steps:
             claims=self._ports.claims,
             names=names,
             tenant=chat.tenant,
+            private=self._private(),
         )
         if not ensured.is_success or ensured.data is None:
             return stage_result(ensured)
@@ -576,7 +581,12 @@ class _Steps:
             channel = ConversationReference(
                 system=conversation.system, tenant=conversation.tenant, vendor_id=self._policy.announcement_channel_id
             )
-            announcement = self._texts.announcement(incident, conversation, _languages(chat, channel))
+            languages = _languages(chat, channel)
+            announcement = (
+                self._texts.private_announcement(incident, languages)
+                if self._private()
+                else self._texts.announcement(incident, conversation, languages)
+            )
             announced = await self._once("announcement", lambda: talk.post(channel, announcement))
             if announced.outcome is StageOutcome.DONE:
                 self.announced_after_s = self._clock.since_start()
@@ -674,13 +684,18 @@ class _Steps:
             results.append(stage_result(await talk.invite(conversation, remaining)))
         return _first_failure(results)
 
+    def _private(self) -> bool:
+        """Whether this incident's conversation is private: a security incident where the organisation configured it so."""
+        configured = self._policy.security_incident_conversation is SecurityIncidentConversation.PRIVATE
+        return self.incident.security_incident and configured
+
     def _groups(self) -> list[str]:
-        """The configured groups this incident invites: security, policy help, Notify placement."""
+        """The configured groups this incident invites: security and administrators, policy help, Notify placement."""
         policy = self._policy
         placement = self._request.placement
         groups: list[str] = []
-        if self.incident.security_incident and policy.security_group_id:
-            groups.append(policy.security_group_id)
+        if self.incident.security_incident:
+            groups.extend(group_id for group_id in (policy.security_group_id, policy.admin_group_id) if group_id)
         if self._request.policy_help and policy.policy_group_id:
             groups.append(policy.policy_group_id)
         notify = (

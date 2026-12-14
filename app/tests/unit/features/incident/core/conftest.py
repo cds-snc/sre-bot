@@ -159,17 +159,20 @@ class StubSlack:
             raise slack_error("name_taken")
         self._created += 1
         channel_id = f"C0NEW{self._created}"
-        self.channels[channel_id] = {"is_archived": False, "is_member": True}
+        self.channels[channel_id] = {"is_archived": False, "is_member": True, "is_private": is_private}
         self.names[name] = channel_id
         return {"ok": True, "channel": {"id": channel_id, "name": name, "is_private": is_private}}
 
-    async def _own_conversations(self, *, cursor: str | None = None, **_: Any) -> dict[str, Any]:
+    async def _own_conversations(self, *, types: str, cursor: str | None = None, **_: Any) -> dict[str, Any]:
         if self.fail_with:
             raise slack_error(self.fail_with)
+        asked = types.split(",")
         own = [
             {"id": channel_id, "name": name}
             for name, channel_id in self.names.items()
-            if self.channels[channel_id]["is_member"] and not self.channels[channel_id]["is_archived"]
+            if self.channels[channel_id]["is_member"]
+            and not self.channels[channel_id]["is_archived"]
+            and ("private_channel" if self.channels[channel_id].get("is_private") else "public_channel") in asked
         ]
         start = int(cursor) if cursor else 0
         end = start + self.page_size

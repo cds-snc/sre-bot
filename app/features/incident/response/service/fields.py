@@ -13,7 +13,9 @@ is logged with who made it. The list sheet projects the three times (F to J), so
 a change naming one of them writes the time cells of the incident's list row (its
 full row when it has none keyed), never its status; any other change skips it. A
 lost guard is already re-read and recomputed once inside the store, so nothing
-here retries (decisions/outbound-clients.md). The notice goes to the record's
+here retries (decisions/outbound-clients.md). Turning the flag on never
+converts the conversation, which only a person can do: the caller's reminder is
+posted while it is public. The notice goes to the record's
 conversation only when it is writable; a failed list write or a failed or skipped
 notice is reported and never rolls the record back. Repeating a value writes no
 change and posts the notice again.
@@ -67,6 +69,7 @@ async def update_fields(
     at: datetime,
     notice: str | MultilingualText,
     security_flag_change_roles: Collection[IncidentRole],
+    public_reminder: str | MultilingualText | None = None,
 ) -> OperationResult[FieldsChange]:
     """Write ``changes`` to the conversation's incident, then its list row on a time change, then post ``notice``.
 
@@ -80,6 +83,8 @@ async def update_fields(
         at: When the change is made.
         notice: The text posted to the record's conversation, rendered by the caller.
         security_flag_change_roles: The incident roles that may turn the security flag off; at least one.
+        public_reminder: The text posted when the change turns the security flag on while the conversation is
+            public; ``None`` posts none.
 
     Returns:
         The committed change with the list's and the notice's outcomes; the
@@ -131,7 +136,12 @@ async def update_fields(
         projection=listed,
         channel=await channel_stage(conversations, written.data, notice),
     )
-    for name, stage in (("projection", change.projection), ("channel", change.channel)):
+    reminded = (
+        await _remind(conversations, written.data, public_reminder)
+        if flag_changes and flag is True and public_reminder is not None
+        else StageResult(StageOutcome.SKIPPED, reason="not_needed")
+    )
+    for name, stage in (("projection", change.projection), ("channel", change.channel), ("public_reminder", reminded)):
         if stage.outcome is StageOutcome.FAILED:
             log.warning(
                 "incident_fields_stage_failed",
@@ -141,3 +151,15 @@ async def update_fields(
             )
     log.info("incident_fields_updated", projection=change.projection.outcome.value, channel=change.channel.outcome.value)
     return OperationResult.success(change)
+
+
+async def _remind(conversations: IncidentConversation, incident: Incident, reminder: str | MultilingualText) -> StageResult:
+    """Post ``reminder`` to the incident's conversation while it is public; a failed check posts nothing."""
+    if incident.conversation is None:
+        return StageResult(StageOutcome.SKIPPED, reason="no_conversation")
+    private = await conversations.is_private(incident.conversation)
+    if not private.is_success:
+        return stage_result(private)
+    if private.data:
+        return StageResult(StageOutcome.SKIPPED, reason="private")
+    return await channel_stage(conversations, incident, reminder)

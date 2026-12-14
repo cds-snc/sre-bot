@@ -37,6 +37,8 @@ One function, `can_view` in the incident feature's `core/`, decides, and every r
 - `incident.read_restricted` is privileged, so membership is re-checked on every use. A check that cannot be made is a no.
 - **Hidden and absent look the same from outside:** one 404 for both ([errors-and-http.md](errors-and-http.md)). A listing gives no total, fills its pages past what it hides and never names a hidden incident in a page token. A record that cannot be read counts as a security incident's. A link between two incidents never shows the title of one the reader may not see.
 - **In chat, the conversation decides.** A command run in the incident's own conversation may read that incident, for a person and for the AI writer alike: a command carries the id of the conversation it was typed in ([Slack](https://docs.slack.dev/interactivity/implementing-slash-commands/)), and only a private conversation's members can open it ([Slack](https://slack.com/help/articles/360017938993-What-is-a-channel)). A public conversation is therefore open to the whole workspace, whatever the flag says.
+- **A security incident's conversation is private where the organisation says so**: `[incident_response] security_incident_conversation` is `public` (the default) or `private`. A private one is never replaced by a public one: when the platform refuses it, the incident has no conversation and the declarer is told. The declarer, the security and administrator groups and the people on call are invited; its announcement says only that a security incident is open and whom to ask. What the setting protects is the exchanges and their history. The incident list stays open to the organisation and shows security incidents like any other.
+- Turning the flag on never converts a public conversation: on Slack only a workspace owner or admin, or a channel manager, can ([Slack](https://slack.com/help/articles/213185467-Convert-a-channel-to-private-or-public)). The bot asks for it in the conversation.
 - Who may lower an incident's protection is organisation policy, so it is configuration with a default: turning the security flag off needs a role named in `[incident_response] security_flag_change_roles`, by default the incident commander, or the declarer when nobody holds one. Anyone who may change the incident may raise it. Each change is announced in the conversation and logged with who made it. The **coordinator** is the incident commander of the coordinating incident, not another role.
 
 ### Members
@@ -55,7 +57,8 @@ One function, `can_view` in the incident feature's `core/`, decides, and every r
 
 - A read path that skips `can_view` is a leak, so each one needs a test that a hidden incident stays hidden.
 - Until membership exists, a responder outside the permission's group works a security incident in Slack and gets a 404 from the API.
-- The API hides a security incident, but its Slack channel is created public and its announcement names it. Making that conversation private is a setting of its own (TASK-218) and comes before the API opens to anyone.
+- The API hides a security incident, but the incident list still shows its title and links to everyone who can open the sheet (accepted, TASK-218).
+- An incident flagged after it was declared keeps its public conversation, and the announcement that names it, until a person acts.
 - The role check stops a mistake, not a determined responder: anyone in the incident's conversation can assign roles, so someone can make themselves commander first. Both steps are visible in the conversation.
 - A hidden incident takes slightly longer to answer than a missing one, because the permission is checked. Incident ids are opaque, so there is nothing to guess with.
 - A listing may read more records than it returns. Open incidents are few, so this stays small.
@@ -66,15 +69,16 @@ One function, `can_view` in the incident feature's `core/`, decides, and every r
 - Tests: a hidden, an unreadable and an unknown incident answer identically, and a listing's pages and tokens reveal no hidden incident (`app/tests/unit/features/incident/response/test_incident_response_read_visible.py`, `test_incident_response_api_read_routes.py`).
 - Test: each use of a store method that returns incident data goes through the policy or is listed with the reason it may not (`app/tests/unit/features/incident/core/test_incident_core_visibility_read_paths.py`).
 - Tests: only a configured role, or the declarer when none is held, turns the security flag off (`app/tests/unit/features/incident/response/test_incident_response_fields_update.py`).
+- Tests: a private request never creates or reuses a public conversation, and its announcement names no title, product or conversation (`app/tests/unit/features/incident/response/test_incident_response_conversation_ensure.py`, `test_incident_response_declare_run.py`, `test_incident_response_declare_texts.py`).
 - grep: no task or action-item record type outside the incident feature's `core/`.
 
 ## Migration
 
 Ticket: TASK-165. Tolerated until it closes:
 
-- the incident list sheet holds a row for every incident, security incidents included, and is limited only by who can open the sheet (TASK-218);
 - no members, engagements, findings or embargo, so only the two permissions and the conversation decide.
 
 **Changes:**
 - 2026-12-14: Accepted (TASK-165.2 plan v2, human).
 - 2026-12-14: TASK-165.2.2 (TASK-165.2 plan v2, human): a command reads the incident of the conversation it is run in; turning the security flag off needs a configured role.
+- 2026-12-14: TASK-218 (human): a security incident's conversation can be private by configuration; the incident list stays open to the organisation and shows security incidents.
