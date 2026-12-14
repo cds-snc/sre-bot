@@ -318,17 +318,31 @@ class GoogleCalendarMeetingScheduler:
             return _failed("incident_meeting_patch_failed", exc)
         return _meeting("incident_meeting_patch_failed", payload)
 
-    async def delete(self, meeting_id: str) -> OperationResult[None]:
-        """Delete the meeting, notifying the invitees; an already deleted one (410) is done, an unknown one NOT_FOUND."""
+    async def delete(self, meeting_id: str, *, if_version: str | None = None) -> OperationResult[None]:
+        """Delete the meeting, notifying the invitees; an already deleted one (410) is done, an unknown one NOT_FOUND.
+
+        ``if_version`` is sent as ``If-Match``, in one attempt: a retry after a deletion that
+        landed could answer 412 and read as a change.
+        """
 
         def remove() -> None:
-            self._events().delete(calendarId=self._calendar_id, eventId=meeting_id, sendUpdates="all").execute()
+            request = self._events().delete(calendarId=self._calendar_id, eventId=meeting_id, sendUpdates="all")
+            if if_version is None:
+                request.execute()
+                return
+            request.headers["If-Match"] = if_version
+            request.execute(num_retries=0)
 
         try:
             await asyncio.to_thread(remove)
         except HttpError as exc:
             if _http_status(exc) == 410:
                 return OperationResult.success()
+            if _http_status(exc) == 412:
+                logger.info("incident_meeting_delete_conflict", meeting_id=meeting_id)
+                return OperationResult.permanent_error(
+                    f"meeting {meeting_id} changed since it was read", ErrorCode.WRITE_CONFLICT
+                )
             return _failed("incident_meeting_delete_failed", exc)
         except GoogleCredentialsRefused as exc:
             return _failed("incident_meeting_delete_failed", exc)

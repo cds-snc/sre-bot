@@ -8,6 +8,8 @@ The assertions pin these rules:
 - The role check runs before any calendar call; a failing calendar shows it.
 - Only the meeting the person confirmed is deleted: when the record names another, or
   none, nothing is.
+- The deletion applies only to the meeting as it was read: one changed in the calendar
+  meanwhile stays.
 - An ended meeting is never deleted, and one gone from the calendar is an outcome.
 - The meeting is deleted first, then its reference removed by compare-and-set; the
   notice and one cancelled event follow the deletion, whatever the reference write did.
@@ -76,8 +78,8 @@ class RacingScheduler(InMemoryMeetingScheduler):
         self._store = store
         self._rival = rival
 
-    async def delete(self, meeting_id: str) -> OperationResult[None]:
-        deleted = await super().delete(meeting_id)
+    async def delete(self, meeting_id: str, *, if_version: str | None = None) -> OperationResult[None]:
+        deleted = await super().delete(meeting_id, if_version=if_version)
         await self._store.set_reference("INC1", ReferenceKind.POSTMORTEM_MEETING, self._rival)
         return deleted
 
@@ -96,6 +98,7 @@ def _meeting(start: datetime = START) -> ScheduledMeeting:
         url="https://calendar.example/meeting1",
         video_url=None,
         attendees=("ic@example.org",),
+        version='"read"',
     )
 
 
@@ -255,6 +258,27 @@ async def test_a_meeting_unknown_to_the_calendar_at_the_deletion_is_missing() ->
     result = await _cancel(ports)
 
     assert result.data.state is CancelState.MISSING
+    await _assert_untouched(ports)
+
+
+async def test_a_meeting_moved_in_the_calendar_after_it_was_read_is_not_deleted() -> None:
+    """A hand edit to a past time lands between the cancel's read and its deletion: an ended meeting is never deleted."""
+    ports = _ports()
+    scheduler = _scheduler(ports)
+    read = scheduler.get
+
+    async def get_then_moved(meeting_id: str) -> OperationResult[ScheduledMeeting]:
+        answer = await read(meeting_id)
+        scheduler.edit_by_hand(meeting_id, start=NOW - timedelta(days=1), end=NOW - timedelta(hours=23))
+        return answer
+
+    scheduler.get = get_then_moved  # type: ignore[method-assign]
+
+    result = await _cancel(ports)
+
+    assert result.data.state is CancelState.CHANGED
+    assert MEETING_ID in scheduler.meetings
+    assert await _stored_id(ports) == MEETING_ID
     await _assert_untouched(ports)
 
 

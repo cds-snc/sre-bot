@@ -170,6 +170,22 @@ async def test_delete_notifies_and_keeps_the_factory_retries(
     assert call.num_retries is None
 
 
+async def test_a_delete_at_a_version_sends_it_as_if_match_in_one_attempt(
+    stub_calendar: StubCalendar, scheduler: GoogleCalendarMeetingScheduler
+) -> None:
+    """A retry after a delete that landed could answer 412 and read as a change, so there is none."""
+    meeting_id = await _booked(scheduler)
+    read = await scheduler.get(meeting_id)
+    assert read.data is not None
+
+    result = await scheduler.delete(meeting_id, if_version=read.data.version)
+
+    assert result.status is OperationStatus.SUCCESS
+    (call,) = stub_calendar.calls_to("delete")
+    assert call.headers["If-Match"] == read.data.version
+    assert call.num_retries == 0
+
+
 async def test_deleting_an_already_deleted_event_succeeds(
     stub_calendar: StubCalendar, scheduler: GoogleCalendarMeetingScheduler
 ) -> None:

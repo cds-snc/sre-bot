@@ -28,12 +28,14 @@ meeting (decisions/incident-management.md, Postmortem).
 ``cancel`` deletes the upcoming meeting the person confirmed, after the same role check:
 1. It reads the record and the meeting again. When the record names another meeting, or
    the meeting has ended or is gone, that is an outcome and nothing is deleted.
-2. It deletes the meeting (the commit point; the calendar tells the invitees). A failed
-   deletion changes nothing.
+2. It deletes the meeting at the version read (the commit point; the calendar tells the
+   invitees). A meeting changed in between, moved to the past for example, stays and is an
+   outcome. A failed deletion changes nothing. Only a booking that finds the meeting ended
+   or gone replaces the reference, so no other meeting takes its place while it is upcoming.
 3. It removes the incident's reference by compare-and-set on that meeting's id, so a
-   meeting booked meanwhile keeps its reference. A failed removal is logged and never
-   undoes the cancel: the reference then names a missing meeting, which the next
-   schedule replaces.
+   meeting booked once this one was gone keeps its reference. A failed removal is logged
+   and never undoes the cancel: a reference still naming the deleted meeting is replaced
+   by the next schedule.
 4. It posts the channel notice when the conversation is writable and sends one
    cancelled event.
 
@@ -215,7 +217,8 @@ class CancelOutcome:
     """A cancel's outcome.
 
     Attributes:
-        state: What the cancel did; ``CHANGED`` when the record names another meeting than the one confirmed.
+        state: What the cancel did; ``CHANGED`` when the record names another meeting than the one
+            confirmed, or the meeting changed in the calendar after it was read.
         meeting: The meeting as it stood when cancelled, with ``CANCELLED``.
         notice_posted: Whether the channel notice was posted.
     """
@@ -459,9 +462,12 @@ async def cancel(
         return OperationResult.success(CancelOutcome(CancelState.MISSING))
     meeting = view.data.meeting
 
-    deleted = await ports.scheduler.delete(meeting.id)
+    deleted = await ports.scheduler.delete(meeting.id, if_version=meeting.version)
     if deleted.status is OperationStatus.NOT_FOUND:
         return OperationResult.success(CancelOutcome(CancelState.MISSING))
+    if deleted.error_code == ErrorCode.WRITE_CONFLICT:
+        logger.info("postmortem_meeting_cancel_conflict", incident_id=incident.id, meeting_id=meeting.id)
+        return OperationResult.success(CancelOutcome(CancelState.CHANGED))
     if not deleted.is_success:
         return as_failure(deleted)
     removed = await ports.incidents.replace_reference(

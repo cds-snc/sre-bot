@@ -135,6 +135,25 @@ async def test_a_patch_at_a_stale_version_is_a_write_conflict_and_changes_nothin
     assert now.data is not None and now.data.title == "First"
 
 
+async def test_a_delete_at_a_version_removes_only_the_meeting_as_it_was_read(scheduler: MeetingScheduler) -> None:
+    created = await scheduler.create(_request())
+    assert created.data is not None
+    meeting_id = created.data.meeting.id
+    read = await scheduler.get(meeting_id)
+    assert read.data is not None
+    changed = await scheduler.patch(meeting_id, MeetingChange(title="Moved"))
+    assert changed.data is not None
+
+    stale = await scheduler.delete(meeting_id, if_version=read.data.version)
+    kept = await scheduler.get(meeting_id)
+    current = await scheduler.delete(meeting_id, if_version=changed.data.version)
+
+    assert (stale.status, stale.error_code) == (OperationStatus.PERMANENT_ERROR, ErrorCode.WRITE_CONFLICT)
+    assert kept.is_success
+    assert current.is_success
+    assert (await scheduler.get(meeting_id)).status is OperationStatus.NOT_FOUND
+
+
 async def test_a_deleted_meeting_is_gone_and_its_key_cannot_book_again(scheduler: MeetingScheduler) -> None:
     created = await scheduler.create(_request())
     assert created.data is not None

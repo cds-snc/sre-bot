@@ -763,7 +763,7 @@ def test_a_cancel_that_fails_ends_on_the_failure_never_on_the_working_view(
     surface.book()
     if crash:
 
-        async def broken(meeting_id: str) -> OperationResult[None]:
+        async def broken(meeting_id: str, *, if_version: str | None = None) -> OperationResult[None]:
             raise RuntimeError("calendar client broke")
 
         monkeypatch.setattr(surface.scheduler, "delete", broken)

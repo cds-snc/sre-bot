@@ -37,7 +37,7 @@ incident_postmortem:
   result.limit_reached: "This incident already has as many retro meetings as it can have, so no meeting was booked."
   result.cancelled: "The retro planned for {when} is cancelled."
   result.cancel_not_posted: "The incident channel was not told that the retro is cancelled. Please tell people there."
-  result.cancel_changed: "Another retro was booked while this window was open, so nothing was cancelled. Use `/sre incident schedule` to see it."
+  result.cancel_changed: "The retro changed while this window was open, so nothing was cancelled. Use `/sre incident schedule` to see it as it is now."
   error.not_an_incident: "This channel is not an incident channel, so it has no retro to schedule."
   error.failed: "The retro could not be scheduled. Please try again later."
   command.description: "Schedule this incident's retro meeting"

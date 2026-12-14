@@ -266,8 +266,8 @@ class StubCalendar:
     same id, deleted or not, is a 409), adds ``htmlLink``, ``hangoutLink`` and a confirmed status;
     ``get`` of an unknown id is a 404 and of a deleted event a minimal cancelled resource;
     ``patch`` merges the body (arrays replace) and, with an ``If-Match`` header that is not the
-    event's ``etag``, is a 412; every stored change gives the event a new ``etag``; ``delete`` cancels the event, and a second delete
-    is a 410. ``freebusy().query`` answers each requested calendar from ``busy`` (intervals as
+    event's ``etag``, is a 412; every stored change gives the event a new ``etag``; ``delete`` cancels the event (a 412 on a
+    stale ``If-Match``), and a second delete is a 410. ``freebusy().query`` answers each requested calendar from ``busy`` (intervals as
     ``(start, end)`` aware datetimes, clipped to the window), ``calendar_errors`` (a reason per
     address) or omits addresses in ``omitted``. ``fail`` maps a method name (``insert``, ``get``,
     ``patch``, ``delete``, ``query``) to the exception its ``execute`` raises, and ``transform``
@@ -353,10 +353,14 @@ class StubCalendar:
                 raise google_http_error(404)
             if event["status"] == "cancelled":
                 raise google_http_error(410)
+            if_match = request.headers.get("If-Match")
+            if if_match is not None and if_match != event["etag"]:
+                raise google_http_error(412)
             event["status"] = "cancelled"
             return ""
 
-        return _CalendarRequest(self, "delete", params, run)
+        request = _CalendarRequest(self, "delete", params, run)
+        return request
 
     def _query(self, **params: Any) -> _CalendarRequest:
         def run() -> dict[str, Any]:

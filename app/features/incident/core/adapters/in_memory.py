@@ -1085,14 +1085,16 @@ class InMemoryMeetingScheduler(MeetingScheduler):
         self.changes.append((meeting_id, change))
         return OperationResult.success(updated)
 
-    async def delete(self, meeting_id: str) -> OperationResult[None]:
-        """Delete the meeting; a repeated delete succeeds and an unknown meeting is not found."""
+    async def delete(self, meeting_id: str, *, if_version: str | None = None) -> OperationResult[None]:
+        """Delete the meeting; a repeated delete succeeds, an unknown meeting is not found, a stale version a conflict."""
         if (failure := self._failure("delete")) is not None:
             return failure
         if meeting_id in self.deleted:
             return OperationResult.success()
         if meeting_id not in self.meetings:
             return _meeting_not_found(meeting_id)
+        if if_version is not None and self.meetings[meeting_id].version != if_version:
+            return OperationResult.permanent_error(f"meeting {meeting_id} changed since it was read", ErrorCode.WRITE_CONFLICT)
         del self.meetings[meeting_id]
         self.deleted.add(meeting_id)
         self.deletions.append(meeting_id)

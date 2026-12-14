@@ -37,7 +37,7 @@ incident_postmortem:
   result.limit_reached: "Cet incident a déjà atteint son nombre maximal de rencontres de rétro; aucune rencontre n'a été réservée."
   result.cancelled: "La rétro prévue le {when} est annulée."
   result.cancel_not_posted: "Le canal de l'incident n'a pas été avisé de l'annulation de la rétro. Veuillez y prévenir les gens."
-  result.cancel_changed: "Une autre rétro a été réservée pendant que cette fenêtre était ouverte; rien n'a été annulé. Utilisez `/sre incident schedule` pour la voir."
+  result.cancel_changed: "La rétro a changé pendant que cette fenêtre était ouverte; rien n'a été annulé. Utilisez `/sre incident schedule` pour la voir telle qu'elle est."
   error.not_an_incident: "Ce canal n'est pas un canal d'incident; il n'y a aucune rétro à planifier."
   error.failed: "La rétro n'a pas pu être planifiée. Veuillez réessayer plus tard."
   command.description: "Planifier la réunion de rétro de cet incident"
