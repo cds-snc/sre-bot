@@ -4,6 +4,7 @@ title: Production declares security incidents in private channels
 status: To Do
 assignee: []
 created_date: '2026-12-14T22:01:00Z'
+updated_date: '2026-12-14T22:39:00Z'
 labels:
   - incident
 milestone: m-7
@@ -25,3 +26,9 @@ Set security_incident_conversation to private and admin_group_id in production.t
 - [ ] #2 production.toml sets security_incident_conversation to private and admin_group_id to the administrators' Slack user group
 - [ ] #3 The PR carries the user announcement and the change notice
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-14 (human): admin_group_id is the @sre user group for now, to be replaced by a better named group later; a change is one line in production.toml.
+<!-- SECTION:NOTES:END -->

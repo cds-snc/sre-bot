@@ -3,10 +3,10 @@ id: TASK-215
 title: >-
   Edge request hygiene: blanket rate rule first and split for the API, 8 KB body
   rule scoped outside /api/v1, explicit ALB attributes, body probes
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-10T22:25:00Z'
-updated_date: '2026-12-14T21:54:00Z'
+updated_date: '2026-12-14T22:38:00Z'
 labels:
   - security
   - infrastructure
@@ -32,7 +32,7 @@ Row SEC.2d (doc-11). Plan v2 approved 2026-12-11 (human, as recommended: D1 (a),
 - [x] #2 SizeRestrictions_BODY counts in the Common Rule Set and BodySizeOutsideApi blocks its label outside /api/v1/; /hook/ is unchanged and the rest of the rule set still blocks; security.md says the app's cap is the body limit on the API paths (plan reviewed; probes C1 and C3)
 - [x] #3 deploy-checks post edge probes 9 KiB to an /api/v1 path and 600 KiB to /hook/x (both 4xx from the app) and 9 KiB to /version (the WAF's 403); the ratelimit check is deleted
 - [x] #4 rate-limit-rule runs first (priority 0) outside the authenticated API at waf_rate_limit_per_address (default 1,000 per 5 min); ApiRateLimit covers /api/v1/ outside the ingress at waf_api_rate_limit_per_address (default 6,000); APIRatesEvaluation is removed; security.md records the edge limits and the uninspected tail past 8 KB
-- [ ] #5 The Terraform Plan changes only aws_wafv2_web_acl.sre-bot in place; deploy-checks pre before the merge and post edge after the apply and deploy pass
+- [x] #5 The Terraform Plan changes only aws_wafv2_web_acl.sre-bot in place; deploy-checks pre before the merge and post edge after the apply and deploy pass
 - [x] #6 ruff, the edge allow-list test, the make checks, mypy (no new errors in touched files) and pytest tests --ignore=tests/smoke pass
 <!-- AC:END -->
 
@@ -59,6 +59,8 @@ Implemented 2026-12-11 on main 99cb38ef. Gates: terraform fmt and validate (1.16
 2026-12-14: #1995 merged (bf27f05f, 20:22 UTC); Terraform Apply succeeded and production /version answers bf27f05f. deploy-checks post edge passed at 20:42 UTC: a 9 KiB body to an /api/v1 path gets the app's 404, 600 KiB to /hook/x the app's 413, 9 KiB to /version the WAF's 403, so the managed rule's label is added under Count (AC #2). AC #5: the pre run at 20:11 UTC read nothing because the AWS session had expired, so there is no before picture; the post run's rollout, boot error, runtime error, Slack and version checks all pass on their own.
 
 2026-12-14 (#2004 review): AC #5 is open again. The pre run gave no result and cannot be made after the merge; closing needs the human to accept the post edge run alone.
+
+2026-12-14 (human: validated tasks are closed): accepted on the post edge run alone; every one of its checks passed in production.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

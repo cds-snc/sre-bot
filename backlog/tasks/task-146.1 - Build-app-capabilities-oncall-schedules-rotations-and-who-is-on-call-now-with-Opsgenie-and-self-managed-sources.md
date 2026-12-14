@@ -3,10 +3,10 @@ id: TASK-146.1
 title: >-
   Build app/capabilities/oncall: schedules, rotations and who is on call now,
   with Opsgenie and self-managed sources
-status: To Do
+status: Done
 assignee: []
 created_date: 2026-10-09 16:44
-updated_date: '2026-11-16T17:08:00Z'
+updated_date: '2026-12-14T22:38:00Z'
 labels:
   - oncall
   - capabilities
@@ -36,16 +36,16 @@ THIS SLICE
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 capabilities/oncall/api.py exposes OnCallLookup, the domain types and the provider; nothing else in the package is imported from outside
-- [ ] #2 Both schedule sources are selected by the reference's system; the in-memory fake covers both
-- [ ] #3 packages/user_rotations no longer exists and no vocabulary from incident or oncall_sync appears in the capability
-- [ ] #4 ruff, mypy (no new errors in touched files), lint-imports and pytest tests --ignore=tests/smoke pass
-- [ ] #5 With no Opsgenie settings the capability registers and the self-managed source answers (boot test, decisions/oncall.md)
-- [ ] #6 Deleting user_rotations also removes its [plugins.incident_response] key, its module from the protected-plugins import contract, and the oncall_sync -> user_rotations ignore entries (repointed to the capability's api)
-- [ ] #7 oncall_sync's job and /sre rotations behave unchanged: the legacy_surface pins pass with assertions unchanged and the rotation files are read from the same packaged directory mechanism
-- [ ] #8 The generator scaffold passes make check-package-shape, check-fake-coverage, check-import-contracts, check-settings-key-ownership and check-test-seams with no new baseline entry
-- [ ] #9 integrations.opsgenie is imported only by capabilities/oncall/adapters/opsgenie.py and the host's settings reads in server/; every other importer is a shrink-only ignore naming its removing task (TASK-127, TASK-145.7.10, TASK-146.2)
-- [ ] #10 An unknown ScheduleReference.system, a source without settings and a failing source each return an error OperationResult and never raise for a classified failure; a response of the wrong shape returns INVALID_RESPONSE; each consumer decides what a failure means
+- [x] #1 capabilities/oncall/api.py exposes OnCallLookup, the domain types and the provider; nothing else in the package is imported from outside
+- [x] #2 Both schedule sources are selected by the reference's system; the in-memory fake covers both
+- [x] #3 packages/user_rotations no longer exists and no vocabulary from incident or oncall_sync appears in the capability
+- [x] #4 ruff, mypy (no new errors in touched files), lint-imports and pytest tests --ignore=tests/smoke pass
+- [x] #5 With no Opsgenie settings the capability registers and the self-managed source answers (boot test, decisions/oncall.md)
+- [x] #6 Deleting user_rotations also removes its [plugins.incident_response] key, its module from the protected-plugins import contract, and the oncall_sync -> user_rotations ignore entries (repointed to the capability's api)
+- [x] #7 oncall_sync's job and /sre rotations behave unchanged: the legacy_surface pins pass with assertions unchanged and the rotation files are read from the same packaged directory mechanism
+- [x] #8 The generator scaffold passes make check-package-shape, check-fake-coverage, check-import-contracts, check-settings-key-ownership and check-test-seams with no new baseline entry
+- [x] #9 integrations.opsgenie is imported only by capabilities/oncall/adapters/opsgenie.py and the host's settings reads in server/; every other importer is a shrink-only ignore naming its removing task (TASK-127, TASK-145.7.10, TASK-146.2)
+- [x] #10 An unknown ScheduleReference.system, a source without settings and a failing source each return an error OperationResult and never raise for a classified failure; a response of the wrong shape returns INVALID_RESPONSE; each consumer decides what a failure means
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -69,6 +69,8 @@ Approved rulings (detail in each subtask plan and the 2026-11-16 notes): lookups
 2026-11-16 (human): split ruled: A and B combined as one PR with a size-gate exception (rule 1 only: ~16 prod files / ~610 LOC, one subsystem, no consumer, so nothing in production calls it); C separate (the only slice that changes production runs). OQ reassessment at program scope (ADRs, doc-11, doc-15, prior and upcoming tasks; PROPOSED, awaiting human): OQ1 ADR wording conflict, oncall.md Checks 'imported only by the adapter' vs host settings reads (server/plugins/requirements.py:25, server/configuration/host_configuration.py:41); fix: protected contract allowed_importers server + the adapter, shrink-only ignores per removing task (import-linter 2.15 protected contract: allowed_importers permanent, ignore_imports with unmatched=error for debt; precedent contracts (j), (m)); oncall.md Checks reworded. OQ8 gap: no typed person reference until TASK-83.4 (Account(platform, tenant, account_id) in capabilities/people/api.py); incident roles are 'an email or platform account today' (incident-management.md:32); vendors return their own account id and email only sometimes (PagerDuty user reference id/summary, GoAlert user id with optional email, Opsgenie participant name); fix: OnCallPerson(email | None, account: Account | None) with Account shaped exactly as 83.4 specifies (tenant optional), moved to people.api by 83.4 (a capability may import a lower capability's api, plugin-architecture.md:39); 83.4 gains a note. OQ9 settled by organisation-content.md:57,77 (rosters become managed content in the TASK-146 re-cut, doc-15 E2; interim in-code files tolerated): C updates the tolerated path. doc-15:22-23,42: coordination (E5) is a third consumer (leads from on-call); README lists it. OQ2-OQ7 settled by ADRs or prior tasks (OQ5: outbound-clients.md:37 and core ports return OperationResult; OQ7: lifespan.py:310).
 
 2026-11-16 (TASK-146.1 rulings, human): plan APPROVED: split into TASK-146.1.1 (A+B, size exception, doc-11 row 18d) and TASK-146.1.2 (C, row 18d.c); OQ1-OQ9 approved as reassessed; ACs #3 and #9 reworded (now #9 and #10). Plan v2 written.
+
+2026-12-14 (human: validated tasks are closed): both subtasks Done; checked on main 34cbd86d: packages/user_rotations is gone, only the capability's adapter imports integrations.opsgenie besides two listed exceptions (TASK-127, TASK-146.2), no baseline entry.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
