@@ -306,7 +306,7 @@ class Incident:
         security_incident: Whether it was declared as a security incident;
             always answered, never a third state.
         product: The affected product, ``None`` while not recorded.
-        severity: Severity level; ``None`` while not rated.
+        severity: Severity level; ``None`` while not rated, or when ``severity_unknown``.
         detected_at: When the problem was detected.
         impact_started_at: When user impact started.
         impact_ended_at: When user impact ended.
@@ -321,6 +321,7 @@ class Incident:
         postmortem_meeting: The postmortem meeting.
         external_case: The external case.
         source_alert: The alert message it was declared from.
+        severity_unknown: Whether the record holds a severity this version cannot read; read only, never stored.
 
     Role fields are named by ``IncidentRole`` values. Every time is
     timezone-aware.
@@ -348,6 +349,7 @@ class Incident:
     postmortem_meeting: PostmortemMeetingReference | None = None
     external_case: ExternalCaseReference | None = None
     source_alert: MessageReference | None = None
+    severity_unknown: bool = False
 
     def __post_init__(self) -> None:
         _require_text(self, "id", "title")
@@ -358,6 +360,32 @@ class Incident:
         if not isinstance(self.security_incident, bool):
             raise ValueError(f"security_incident must be a bool, got {self.security_incident!r}")
         _require_aware(self, *(field.name for field in fields(self) if field.name.endswith("_at")))
+
+
+@dataclass(frozen=True)
+class IncidentViewer:
+    """What a caller was found to hold, from a declared permission or from where a command was run; nothing by default.
+
+    Attributes:
+        may_read: May read incidents that are not restricted.
+        may_read_restricted: May also read restricted ones; grants nothing without ``may_read``.
+    """
+
+    may_read: bool = False
+    may_read_restricted: bool = False
+
+
+def is_restricted(incident: Incident) -> bool:
+    """Whether the incident is hidden from ordinary readers: a security incident is."""
+    return incident.security_incident
+
+
+def can_view(incident: Incident, viewer: IncidentViewer) -> bool:
+    """Whether the viewer may see the incident, its existence included.
+
+    The one policy every read path calls (decisions/incident-coordination.md).
+    """
+    return viewer.may_read and (viewer.may_read_restricted or not is_restricted(incident))
 
 
 class ReferenceKind(StrEnum):

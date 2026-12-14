@@ -1,4 +1,4 @@
-"""The incident.response plugin: its requirements, the new-incident policy check, its Slack commands and listeners, the daily stale nudge, the daily incident list rebuild and the incident legacy upgrade job.
+"""The incident.response plugin: its requirements, the new-incident policy check, the incident read API and its permissions, its Slack commands and listeners, the daily stale nudge, the daily incident list rebuild and the incident legacy upgrade job.
 
 The entry point names this module, not the package, because the host
 configuration phase and the legacy modules read ``response/settings.py`` before
@@ -12,17 +12,21 @@ from datetime import timedelta
 from pathlib import Path
 
 import structlog
+from fastapi import FastAPI
 
 from capabilities.webhooks.api import EventConsumer
 from contracts.i18n.resources import I18nResourceRegistrar, I18nResourceSpec
 from contracts.plugins.namespace import hookimpl
 from contracts.plugins.requirements import Requirement
 from contracts.scheduler.registry import BackgroundJobRegistry
+from contracts.security import Permission, PermissionAction, PermissionLevel
 from contracts.slack.registrar import SlackCommandRegistrar
 from contracts.workplace import ConfiguredSystems
 from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.api import resolve_new_incident_system
 from features.incident.response.entrypoints import slack
+from features.incident.response.entrypoints.http import READ_PERMISSION, READ_RESTRICTED_PERMISSION
+from features.incident.response.entrypoints.http import router as incidents_router
 from features.incident.response.entrypoints.list_rebuild import run_list_rebuild
 from features.incident.response.entrypoints.slack_nudge import run_stale_nudge
 from features.incident.response.legacy_upgrade_job import run_legacy_upgrade
@@ -59,6 +63,24 @@ def startup_warmup(logger: structlog.stdlib.BoundLogger, systems: ConfiguredSyst
     """
     system = resolve_new_incident_system(get_incident_core_settings().new_incident_system, systems)
     logger.debug("incident_new_incident_system_resolved", system=system.value)
+
+
+@hookimpl
+def register_permissions() -> list[Permission]:
+    """Declare incident.read and incident.read_restricted, each granted by a role.
+
+    The second opens security incidents, so it is privileged: membership is re-checked on every use.
+    """
+    return [
+        Permission(READ_PERMISSION, PermissionLevel.ROLE, PermissionAction.READ),
+        Permission(READ_RESTRICTED_PERMISSION, PermissionLevel.ROLE, PermissionAction.READ, privileged=True),
+    ]
+
+
+@hookimpl
+def register_routes(app: FastAPI) -> None:
+    """Mount the /api/v1/incidents read routes."""
+    app.include_router(incidents_router)
 
 
 @hookimpl

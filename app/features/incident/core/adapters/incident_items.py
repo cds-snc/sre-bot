@@ -74,6 +74,7 @@ def parse_incident_item(item: Mapping[str, Any]) -> OperationResult[Incident]:
     def reference[R: ResourceReference](field: str, kind: type[R]) -> R | None:
         return read_reference(item, field, kind, incident_id)
 
+    severity = _optional_severity(item, incident_id)
     try:
         incident = Incident(
             id=_required_text(item, "id"),
@@ -83,7 +84,8 @@ def parse_incident_item(item: Mapping[str, Any]) -> OperationResult[Incident]:
             declared_at=_required_time(item),
             security_incident=_required_bool(item, "security_incident"),
             product=text("product"),
-            severity=_optional_severity(item, incident_id),
+            severity=severity,
+            severity_unknown=severity is None and item.get("severity") is not None,
             detected_at=time("detected_at"),
             impact_started_at=time("impact_started_at"),
             impact_ended_at=time("impact_ended_at"),
@@ -168,7 +170,8 @@ def incident_item(incident: Incident) -> dict[str, Any]:
         item["channel_id"] = incident.conversation.vendor_id
     for field in fields(incident):
         value = getattr(incident, field.name)
-        if value is not None:
+        # severity_unknown only says how the item read; it is no attribute of it.
+        if value is not None and field.name != "severity_unknown":
             item[field.name] = _stored_value(value)
     if incident.status.is_open:
         item["open_bucket"] = OPEN_BUCKET

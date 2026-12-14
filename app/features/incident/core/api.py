@@ -35,7 +35,10 @@ is the posted time of a Slack message id.
 cell); ``get_incident_list_projection`` provides the Google Sheets one.
 ``IncidentListRebuild`` rewrites the whole sheet from incidents in place (``ListRebuildPlan``);
 ``get_incident_list_rebuild`` provides the Google Sheets one. ``IncidentStore.read_all`` is the
-whole-table read a batch job rebuilds from (``IncidentScan``).
+whole-table read a batch job rebuilds from (``IncidentScan``), and ``IncidentStore.list_open_page`` the
+read a listing pages on (``OpenIncidentPage``).
+``can_view`` is the one policy on who may see an incident (``IncidentViewer``), and ``no_such_incident``
+the refusal a hidden incident and an unknown one share.
 ``read_incident_roles`` reads an incident's roles from the record, else through ``LegacyRolesReader``
 (the legacy read bridge, deleted by TASK-145.13).
 ``resolve_new_incident_system`` resolves the new-incident policy against the
@@ -88,6 +91,7 @@ from features.incident.core.domain import (
     Incident,
     IncidentBinding,
     IncidentChanges,
+    IncidentViewer,
     Keep,
     MeetingAttachment,
     MeetingBooking,
@@ -99,6 +103,7 @@ from features.incident.core.domain import (
     ReferenceKind,
     ReportPlacement,
     ReportReference,
+    ResourceReference,
     ScheduledMeeting,
     SectionDraft,
     SeverityChange,
@@ -110,14 +115,18 @@ from features.incident.core.domain import (
     TimelineEntryKind,
     TranscriptMessage,
     VideoCallReference,
+    can_view,
     format_incident_time,
     incident_conversation_names,
+    is_restricted,
     render_transcript,
 )
 from features.incident.core.legacy_upgrade import LegacyUpgrade, RolesRead, UpgradeReport
 from features.incident.core.store import (
     IncidentScan,
     IncidentStore,
+    OpenIncident,
+    OpenIncidentPage,
     RecordIncidentStore,
     RecordStatusUpdateStore,
     RecordTimelineStore,
@@ -125,6 +134,7 @@ from features.incident.core.store import (
     TimelineStore,
     bindings_table,
     incidents_table,
+    no_such_incident,
     status_updates_table,
     timeline_table,
 )
@@ -153,6 +163,7 @@ __all__ = [
     "IncidentReport",
     "IncidentStore",
     "IncidentTranscriptReader",
+    "IncidentViewer",
     "Keep",
     "LegacyRolesReader",
     "LegacyUpgrade",
@@ -164,11 +175,14 @@ __all__ = [
     "MeetingScheduler",
     "MeetingStatus",
     "MessageReference",
+    "OpenIncident",
+    "OpenIncidentPage",
     "PlacementScheduleLookup",
     "PostmortemMeetingReference",
     "ReferenceKind",
     "ReportPlacement",
     "ReportReference",
+    "ResourceReference",
     "ScheduledMeeting",
     "SectionDraft",
     "SecurityCheck",
@@ -191,6 +205,7 @@ __all__ = [
     "build_meeting_scheduler",
     "build_status_update_store",
     "build_timeline_store",
+    "can_view",
     "captured_entry_id",
     "check_incident_role",
     "check_security_confirmation",
@@ -207,6 +222,8 @@ __all__ = [
     "get_placement_schedule_lookup",
     "get_video_call",
     "incident_conversation_names",
+    "is_restricted",
+    "no_such_incident",
     "read_incident_roles",
     "render_transcript",
     "resolve_new_incident_system",

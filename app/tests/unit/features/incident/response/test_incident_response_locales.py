@@ -32,10 +32,13 @@ def test_entry_points_hold_no_sentence_literal() -> None:
     """Reply wording lives in the catalogue only: an entry point passes keys, so no string literal there is a sentence.
 
     Registration descriptions are exempt: the registrar takes a plain description beside its key
-    (decisions/transport-slack.md, parsing and help).
+    (decisions/transport-slack.md, parsing and help). The HTTP binding is exempt too: its text is
+    English protocol text, never a chat reply (decisions/errors-and-http.md).
     """
     offenders = []
     for source in _ENTRYPOINTS_DIR.glob("*.py"):
+        if source.name == "http.py":
+            continue
         tree = ast.parse(source.read_text(encoding="utf-8"))
         registration_literals = {
             id(node)

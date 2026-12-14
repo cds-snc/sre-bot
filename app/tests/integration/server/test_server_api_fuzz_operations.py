@@ -6,8 +6,8 @@ operation production could mount. Schemathesis reads that document in-process an
 operation through the ASGI app, its middleware and exception handlers included.
 
 Stubs: a test lifespan serves a fresh fake service registry on each start (in-memory records,
-the static authenticator, an authorizer granting the fake user webhooks.admin, an empty content
-catalogue), and the dev bypass accepts FAKE_USER_TOKEN for routes that authenticate with
+the static authenticator, an authorizer granting the fake user the webhook and incident read
+permissions, an empty content catalogue), and the dev bypass accepts FAKE_USER_TOKEN for routes that authenticate with
 get_current_user. Every generated request carries that token.
 
 Checks: no 5xx answer (not_a_server_error), no schema-invalid request accepted
@@ -42,6 +42,7 @@ from contracts.content import ContentCatalogue
 from contracts.plugins.hookspecs import FeatureLifecycleSpecs
 from contracts.plugins.namespace import PLUGIN_NAMESPACE
 from contracts.security import Authorizer
+from features.incident.response.entrypoints.http import READ_PERMISSION, READ_RESTRICTED_PERMISSION
 from infrastructure.content.in_memory import InMemoryContentCatalogue
 from infrastructure.security.settings import get_security_settings
 from server.server import create_app
@@ -72,13 +73,15 @@ EXCLUDED_POST_PATHS = [
     "/api/v1/hook/{webhook_id}",
 ]
 
+GRANTED_PERMISSIONS = [ADMIN_PERMISSION, READ_PERMISSION, READ_RESTRICTED_PERMISSION]
+
 # Port 9 (discard) is closed on the runner and the devcontainer; one attempt, so a stray call fails fast.
 UNREACHABLE_AWS_ENDPOINT = "http://127.0.0.1:9"
 
 
 def _fake_services() -> svcs.Registry:
     registry = build_fake_service_registry()
-    registry.register_value(Authorizer, StaticAuthorizer([(FAKE_USER_ACTOR, ADMIN_PERMISSION)]))
+    registry.register_value(Authorizer, StaticAuthorizer([(FAKE_USER_ACTOR, permission) for permission in GRANTED_PERMISSIONS]))
     registry.register_value(ContentCatalogue, InMemoryContentCatalogue())
     return registry
 

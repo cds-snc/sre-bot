@@ -14,7 +14,7 @@ standing reconcile (decisions/workplace-systems.md, rule 5).
 from enum import StrEnum
 from functools import lru_cache
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
 from contracts.configuration import ConfigurationSlice, env_only
@@ -59,6 +59,8 @@ class IncidentResponseSettings(ConfigurationSlice):
         list_rebuild_mode: the incident list rebuild job's mode; off registers nothing.
         list_rebuild_schedule: UTC time (HH:MM) the list rebuild runs at each day.
         list_rebuild_lease_ttl_seconds: lease one rebuild run holds, sized to the job's longest run.
+        api_page_size_default: incidents on a page of the incident API's listing when none is asked for.
+        api_page_size_max: most incidents one page may ask for.
 
     Environment only (non-public values):
         INCIDENT_RESPONSE__HANDBOOK_ID.
@@ -111,6 +113,8 @@ class IncidentResponseSettings(ConfigurationSlice):
         default=24, ge=1, description="Hours a summary reads back when the conversation's start is unknown."
     )
     summary_max_output_tokens: int = Field(default=3000, ge=1, description="Completion budget of one summary.")
+    api_page_size_default: int = Field(default=50, ge=1, description="Incidents on an API listing page when none is asked.")
+    api_page_size_max: int = Field(default=200, ge=1, description="Most incidents one API listing page may ask for.")
     handbook_id: str = env_only("Google Docs id of the incident management handbook.", "codespaces", default="")
     notify_management_placement_id: str = env_only(
         "Drive folder id of the report placement whose incidents invite the Notify management group.",
@@ -124,6 +128,12 @@ class IncidentResponseSettings(ConfigurationSlice):
         if not value.is_declarable:
             raise ValueError(f"a declared incident starts Open or In Progress, not {value.value}")
         return value
+
+    @model_validator(mode="after")
+    def _default_page_fits(self) -> IncidentResponseSettings:
+        if self.api_page_size_default > self.api_page_size_max:
+            raise ValueError("api_page_size_default must not exceed api_page_size_max")
+        return self
 
 
 @lru_cache(maxsize=1)

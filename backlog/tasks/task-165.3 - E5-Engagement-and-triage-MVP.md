@@ -4,7 +4,7 @@ title: E5 Engagement and triage MVP
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-12-11T21:39:00Z'
+updated_date: '2026-12-14T20:24:00Z'
 labels:
   - incident
 milestone: m-7
@@ -31,9 +31,10 @@ Deliver the first coordinated-incident workflow before workstreams or playbooks 
 - [ ] #2 Lead lookup uses only the on-call capability port when configured; without a source, the coordinator can assign a lead and the engagement records that it is unassigned until then.
 - [ ] #3 The coordinating incident has a debounced Slack roll-up and receives durable engagement events through the outbox; integrations receive only neutral engagement intents.
 - [ ] #4 Triage cards and deadlines support acknowledge, affected, not-affected with justification, reassignment, and escalation/reminder behavior.
-- [ ] #5 Embargo can be set and lifted; every relevant read path returns 404 to non-members and notifications disclose only permitted minimum detail.
+- [ ] #5 Embargo can be set and lifted; only the coordinating incident's commander or deputy lifts it, audited; every relevant read path returns 404 to non-members, holders of incident.read_restricted included; notifications disclose only permitted minimum detail; an embargoed incident's conversation is private.
 - [ ] #6 A scripted staging dry run demonstrates a CVE workflow end to end through Slack and the API; a full tabletop is optional.
 - [ ] #7 The engagement and triage HTTP routes pass the TASK-163 edge test with no terraform change, and request bodies stay under the WAF Common Rule Set 8 KB body limit or a recorded scope-down decision covers them
+- [ ] #8 The engagement record and the embargo state are created here through the domain-model evolution gate, through typed contracts and fakes (moved from TASK-165.2, 2026-12-14).
 <!-- AC:END -->
 
 ## Implementation Notes

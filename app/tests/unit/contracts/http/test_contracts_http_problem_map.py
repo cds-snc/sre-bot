@@ -58,6 +58,16 @@ def test_permanent_error_codes_with_a_row_take_its_status(code: ErrorCode, statu
     assert problem.type == f"urn:problem:{code.value.lower().replace('_', '-')}"
 
 
+def test_a_stored_record_the_bot_cannot_read_is_a_generic_500() -> None:
+    problem = problem_for(
+        _result(OperationStatus.PERMANENT_ERROR, ErrorCode.INCIDENT_RECORD_UNREADABLE), request_id=REQUEST_ID, detail="route text"
+    )
+
+    assert problem.status == 500
+    assert problem.type == "urn:problem:internal-server-error"
+    assert "record" not in str(problem.body()) and "route text" not in str(problem.body())
+
+
 def test_missing_credentials_are_401_with_the_bare_bearer_challenge() -> None:
     problem = problem_for(_result(OperationStatus.UNAUTHORIZED, ErrorCode.CREDENTIALS_MISSING), request_id=REQUEST_ID)
 
