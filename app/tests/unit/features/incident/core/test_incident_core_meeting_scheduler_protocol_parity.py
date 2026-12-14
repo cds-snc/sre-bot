@@ -82,6 +82,15 @@ async def test_create_then_get_returns_the_booked_meeting(scheduler: MeetingSche
     assert read.data.video_url is not None
 
 
+async def test_a_keys_meeting_id_is_known_without_its_meeting_before_and_after_a_deletion(scheduler: MeetingScheduler) -> None:
+    before = scheduler.meeting_id("key-1")
+    created = await scheduler.create(_request("key-1"))
+    assert created.data is not None
+    await scheduler.delete(created.data.meeting.id)
+
+    assert before == created.data.meeting.id == scheduler.meeting_id("key-1")
+
+
 async def test_the_meeting_id_depends_only_on_the_key(scheduler: MeetingScheduler) -> None:
     first = await scheduler.create(_request("key-1"))
     replay = await scheduler.create(_request("key-1"))
@@ -124,6 +133,25 @@ async def test_a_patch_at_a_stale_version_is_a_write_conflict_and_changes_nothin
     assert second.error_code == ErrorCode.WRITE_CONFLICT
     now = await scheduler.get(meeting_id)
     assert now.data is not None and now.data.title == "First"
+
+
+async def test_a_delete_at_a_version_removes_only_the_meeting_as_it_was_read(scheduler: MeetingScheduler) -> None:
+    created = await scheduler.create(_request())
+    assert created.data is not None
+    meeting_id = created.data.meeting.id
+    read = await scheduler.get(meeting_id)
+    assert read.data is not None
+    changed = await scheduler.patch(meeting_id, MeetingChange(title="Moved"))
+    assert changed.data is not None
+
+    stale = await scheduler.delete(meeting_id, if_version=read.data.version)
+    kept = await scheduler.get(meeting_id)
+    current = await scheduler.delete(meeting_id, if_version=changed.data.version)
+
+    assert (stale.status, stale.error_code) == (OperationStatus.PERMANENT_ERROR, ErrorCode.WRITE_CONFLICT)
+    assert kept.is_success
+    assert current.is_success
+    assert (await scheduler.get(meeting_id)).status is OperationStatus.NOT_FOUND
 
 
 async def test_a_deleted_meeting_is_gone_and_its_key_cannot_book_again(scheduler: MeetingScheduler) -> None:

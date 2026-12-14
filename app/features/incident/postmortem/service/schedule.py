@@ -1,10 +1,19 @@
 """Schedule the postmortem meeting: one upcoming meeting per incident, on the first slot the rules allow.
 
 ``schedule`` serves the schedule view's submission. It finds the conversation's
-incident (a refusal books nothing). An incident whose meeting is on the calendar is
-shown that meeting and nothing is booked: this service never changes a meeting. A
-meeting deleted outside the bot is recreated under a key naming
-the deleted one. Otherwise the attendees' emails are resolved, the holidays of every
+incident (a refusal books nothing). An incident whose meeting is upcoming (until its end)
+is shown that meeting and nothing is booked: this service never changes a meeting. Once
+the meeting has ended, booking again is a follow-up, which needs one of the roles that
+may change a meeting (``check_incident_role``, before any search); it replaces the
+reference and leaves the ended meeting on the calendar. A first booking, one after a
+cancel and one replacing a meeting deleted outside the bot are open to anyone.
+
+The booking key is derived, never stored: ``booking_key`` names the meeting before (the
+one the record names, or none), and the booking moves on from a key whose meeting was
+deleted or has ended to the key naming that meeting, up to ``max_meetings`` keys
+(``_book``). Retries therefore reach the same key.
+
+Once the incident may have a new meeting, the attendees' emails are resolved, the holidays of every
 year the search spans are read (a failure proceeds without them or refuses, as the
 setting says), the calendars are read once for the whole search, and the domain
 picks the slot. The writes then run in a fixed order: the meeting (the commit
@@ -28,8 +37,8 @@ be counted on before the person submits. ``role_holders`` and the reads, the not
 and the failure helpers below are shared with the reschedule (service/meeting.py).
 """
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
@@ -41,6 +50,7 @@ from contracts.operations import OperationResult
 from contracts.operations.codes import ErrorCode
 from contracts.operations.status import OperationStatus
 from contracts.workplace import WorkplaceSystem
+from features.incident.common.vocabulary import IncidentRole
 from features.incident.core.api import (
     AttendeeBusy,
     CalendarAvailability,
@@ -49,11 +59,13 @@ from features.incident.core.api import (
     IncidentConversation,
     IncidentStore,
     MeetingAttachment,
+    MeetingBooking,
     MeetingRequest,
     MeetingScheduler,
     PostmortemMeetingReference,
     ReferenceKind,
     ScheduledMeeting,
+    check_incident_role,
     conversation_is_writable,
     find_incident_for_conversation,
 )
@@ -90,6 +102,7 @@ class ScheduleState(StrEnum):
     RECREATED = "recreated"
     ALREADY_SCHEDULED = "already_scheduled"
     NO_SLOT = "no_slot"
+    LIMIT_REACHED = "limit_reached"
 
 
 @dataclass(frozen=True)
@@ -122,7 +135,7 @@ class ScheduleOutcome:
 
     Attributes:
         state: What the schedule did.
-        meeting: The meeting booked, recreated or found; ``None`` with no slot.
+        meeting: The meeting booked, recreated or found; ``None`` with no slot or at the limit.
         search: The slot search with the people to name; ``None`` for an existing meeting.
         reason: Why nothing was booked, with ``NO_SLOT``.
         holidays_unavailable: The search ran without holidays because they could not be read.
@@ -154,14 +167,14 @@ def role_holders(incident: Incident) -> tuple[str, ...]:
     return tuple(dict.fromkeys(holder for holder in holders if holder))
 
 
-def first_key(incident_id: str) -> str:
-    """The booking key of an incident's first meeting."""
-    return f"{incident_id}:postmortem:first"
+def booking_key(incident_id: str, after: str | None) -> str:
+    """The booking key of the incident's meeting after the one with id ``after``, or of its first: stable across retries."""
+    return f"{incident_id}:postmortem:first" if after is None else f"{incident_id}:postmortem:after:{after}"
 
 
-def recreated_key(incident_id: str, deleted_meeting_id: str) -> str:
-    """The booking key of the meeting replacing ``deleted_meeting_id``: stable across retries, new per deletion."""
-    return f"{incident_id}:postmortem:after:{deleted_meeting_id}"
+def has_ended(meeting: ScheduledMeeting, now: datetime) -> bool:
+    """Whether the meeting is over: from its end time on, so one in progress has not ended."""
+    return meeting.end <= now
 
 
 async def prepare_schedule(
@@ -228,8 +241,10 @@ async def schedule(
     holiday_failure: HolidayLookupFailure,
     texts: ScheduleTexts,
     meeting_tenant: str,
+    roles: Collection[IncidentRole],
+    max_meetings: int,
 ) -> OperationResult[ScheduleOutcome]:
-    """Book the incident's postmortem meeting, show the existing one, or say why there is none.
+    """Book the incident's postmortem meeting, show the upcoming one, or say why there is none.
 
     Args:
         ports: The ports read and written.
@@ -239,9 +254,12 @@ async def schedule(
         holiday_failure: What a failed holiday read does.
         texts: The meeting's and the notice's wording.
         meeting_tenant: The calendar system's tenant, stored in the meeting reference.
+        roles: The incident roles that may book a follow-up ([incident_postmortem] meeting_change_roles).
+        max_meetings: The booking keys tried before refusing ([incident_postmortem] max_meetings).
 
     Returns:
-        The outcome; the store's refusal, a failed meeting or calendar read, or a failed
+        The outcome; the store's refusal, the role refusal of a follow-up
+        (``INCIDENT_ROLE_REQUIRED``), a failed meeting or calendar read, or a failed
         booking as their classified results, with nothing written.
     """
     found = await find_incident_for_conversation(ports.incidents, conversation)
@@ -249,16 +267,21 @@ async def schedule(
         return as_failure(found)
     incident = found.data
 
-    key = first_key(incident.id)
+    after: str | None = None
     previous: str | None = None
     if incident.postmortem_meeting is not None:
-        existing = await ports.scheduler.get(incident.postmortem_meeting.vendor_id)
+        after = incident.postmortem_meeting.vendor_id
+        existing = await ports.scheduler.get(after)
         if existing.is_success and existing.data is not None:
-            return OperationResult.success(ScheduleOutcome(state=ScheduleState.ALREADY_SCHEDULED, meeting=existing.data))
-        if existing.status is not OperationStatus.NOT_FOUND:
+            if not has_ended(existing.data, request.now):
+                return OperationResult.success(ScheduleOutcome(state=ScheduleState.ALREADY_SCHEDULED, meeting=existing.data))
+            allowed = check_incident_role(incident, request.user_id, roles)
+            if not allowed.is_success:
+                return as_failure(allowed)
+        elif existing.status is OperationStatus.NOT_FOUND:
+            previous = after
+        else:
             return as_failure(existing)
-        previous = incident.postmortem_meeting.vendor_id
-        key = recreated_key(incident.id, previous)
 
     attendees = await read_attendees(ports, conversation, request.required, request.optional)
     if isinstance(attendees, OperationResult):
@@ -283,7 +306,10 @@ async def schedule(
             )
         )
 
-    booked = await ports.scheduler.create(_meeting_request(incident, attendees, search.slot, policy, texts, key))
+    meeting_request = _meeting_request(incident, attendees, search.slot, policy, texts, booking_key(incident.id, after))
+    booked = await _book(ports.scheduler, meeting_request, incident.id, now=request.now, max_meetings=max_meetings)
+    if booked is None:
+        return OperationResult.success(ScheduleOutcome(state=ScheduleState.LIMIT_REACHED))
     if not booked.is_success or booked.data is None:
         return as_failure(booked)
     meeting = booked.data.meeting
@@ -320,6 +346,28 @@ async def schedule(
             notice_posted=notice_posted,
         )
     )
+
+
+async def _book(
+    scheduler: MeetingScheduler, request: MeetingRequest, incident_id: str, *, now: datetime, max_meetings: int
+) -> OperationResult[MeetingBooking] | None:
+    """Book under the request's key, or under the first later key that is free; ``None`` when ``max_meetings`` keys are used.
+
+    A key is used when its meeting was deleted (a permanent NOT_FOUND; a calendar that is
+    not there is a NOT_FOUND status and a failure) or when it answers a meeting that has
+    ended. The next key names that meeting, so every booking follows the same chain.
+    """
+    for _ in range(max_meetings):
+        booked = await scheduler.create(request)
+        deleted = booked.status is OperationStatus.PERMANENT_ERROR and booked.error_code == ErrorCode.NOT_FOUND
+        ended = booked.is_success and booked.data is not None and booked.data.replayed and has_ended(booked.data.meeting, now)
+        if not deleted and not ended:
+            return booked
+        used = scheduler.meeting_id(request.idempotency_key)
+        logger.info("postmortem_booking_key_passed", incident_id=incident_id, meeting_id=used, ended=ended)
+        request = replace(request, idempotency_key=booking_key(incident_id, used))
+    logger.warning("postmortem_meeting_limit_reached", incident_id=incident_id, max_meetings=max_meetings)
+    return None
 
 
 async def read_attendees(

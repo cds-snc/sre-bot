@@ -58,6 +58,7 @@ _POLICY = {
     "optional_quorum_percent": 50,
     "holiday_lookup_failure": "proceed",
     "meeting_change_roles": ["incident_commander", "operations_lead", "postmortem_owner"],
+    "max_meetings": 10,
 }
 
 
@@ -89,6 +90,7 @@ def test_the_slice_defaults_mirror_base() -> None:
             IncidentRole.OPERATIONS_LEAD,
             IncidentRole.POSTMORTEM_OWNER,
         ),
+        "max_meetings": 10,
     }
 
 
@@ -147,6 +149,8 @@ def test_no_environment_file_holds_an_id(environment: str) -> None:
         ("meeting_change_roles", "[]"),
         ("meeting_change_roles", '["incident_commander", "incident_commander"]'),
         ("meeting_change_roles", '["scribe"]'),
+        ("max_meetings", "0"),
+        ("max_meetings", "51"),
     ],
 )
 def test_an_out_of_range_policy_value_fails_naming_its_field(tmp_path: Path, key: str, value: str) -> None:

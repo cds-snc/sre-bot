@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T22:05:00Z'
-updated_date: '2026-11-30T19:01:00Z'
+updated_date: '2026-12-14T22:56:00Z'
 labels:
   - incident
   - postmortem
@@ -51,6 +51,14 @@ created: 2026-11-30T19:01:00Z
 ---
 
 2026-11-30 (human, TASK-199): the per-severity settings cover the closed set 0-4, not [incident_core] offered_severities, since a stored level can lie outside the offered list.
+
+---
+
+created: 2026-12-14T22:56:00Z
+
+---
+
+2026-12-14 (TASK-145.10.6.3): where an incident's retro stands is derived from the calendar by app/features/incident/postmortem/service/meeting.py meeting_state (none, upcoming, ended, missing); a nudge for an incident without a retro reads it rather than the record's reference alone, which can name a meeting deleted outside the bot. A cancelled retro leaves no reference, so it reads as none. This takes over DRAFT-8's nudge (archived).
 
 ---
 <!-- COMMENTS:END -->

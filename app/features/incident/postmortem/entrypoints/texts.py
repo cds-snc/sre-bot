@@ -104,3 +104,10 @@ class CatalogueScheduleTexts:
                 "notice.rescheduled", language, when=when_text(meeting.start, self._policy, language), url=meeting.url
             ),
         )
+
+    def cancelled_notice(self, meeting: ScheduledMeeting) -> MultilingualText:
+        """``notice.cancelled`` with the time the meeting was at, per language."""
+        return MultilingualText.of(
+            self._languages,
+            lambda language: text("notice.cancelled", language, when=when_text(meeting.start, self._policy, language)),
+        )

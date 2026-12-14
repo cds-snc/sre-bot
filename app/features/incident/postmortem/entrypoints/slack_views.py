@@ -6,11 +6,14 @@ workspace may be added), the number of days before the search starts, the rules
 the search applies (from the [incident_postmortem] settings) and, once a preview
 ran, who cannot be counted on. Each picker and the number of days dispatch their
 changes, so the view is redrawn with a fresh preview. The working, outcome and error
-views replace it after submission. entrypoints/slack.py opens and updates them.
+views replace it after submission. entrypoints/slack.py opens and updates them. When the
+incident had a meeting that ended or was deleted outside the bot, the view's first line
+says so (``previous_line``), in a block of its own so a redraw can keep it.
 
 An upcoming meeting opens the scheduled view instead: its time, link and invitees
-(addresses, shown only in this view private to the viewer), and a Reschedule button
-with no submit. Reschedule pushes the reschedule view, whose inputs carry their own
+(addresses, shown only in this view private to the viewer), and a Reschedule and a
+Cancel button with no submit. Cancel carries the meeting's id and asks for confirmation
+in a Slack dialog; its outcome view replaces the scheduled view. Reschedule pushes the reschedule view, whose inputs carry their own
 ids and dispatch nothing: an optional time the person picks (taken unchecked), the
 number of days, a box that makes the two pickers replace the invitees, the pickers
 prefilled as the schedule view's, and the event's invitees no picker can hold, which
@@ -34,7 +37,14 @@ from features.incident.common.vocabulary import IncidentRole
 from features.incident.core.api import ScheduledMeeting
 from features.incident.postmortem.domain import Attendee, AttendeeOverview, SlotPolicy, SlotSearch, local_time
 from features.incident.postmortem.entrypoints.texts import roles_text, text, when_text
-from features.incident.postmortem.service.meeting import RescheduleOutcome, RescheduleState
+from features.incident.postmortem.service.meeting import (
+    CancelOutcome,
+    CancelState,
+    MeetingState,
+    MeetingView,
+    RescheduleOutcome,
+    RescheduleState,
+)
 from features.incident.postmortem.service.schedule import ScheduleOutcome, ScheduleState
 from features.incident.postmortem.settings import IncidentPostmortemSettings
 
@@ -43,10 +53,12 @@ REQUIRED_BLOCK_ID = "postmortem_required"
 REQUIRED_ACTION_ID = "incident.postmortem.schedule.required"
 OPTIONAL_BLOCK_ID = "postmortem_optional"
 OPTIONAL_ACTION_ID = "incident.postmortem.schedule.optional"
+PREVIOUS_BLOCK_ID = "postmortem_previous"
 START_AFTER_BLOCK_ID = "postmortem_start_after"
 START_AFTER_ACTION_ID = "incident.postmortem.schedule.start_after"
 SCHEDULED_CALLBACK_ID = "incident.postmortem.scheduled"
 RESCHEDULE_ACTION_ID = "incident.postmortem.meeting.reschedule"
+CANCEL_ACTION_ID = "incident.postmortem.meeting.cancel"
 RESCHEDULE_CALLBACK_ID = "incident.postmortem.reschedule"
 PICK_BLOCK_ID = "postmortem_reschedule_pick"
 PICK_ACTION_ID = "incident.postmortem.reschedule.pick"
@@ -72,6 +84,16 @@ def read_metadata(private_metadata: str) -> tuple[str, tuple[str, ...]]:
     return str(data["channel_id"]), tuple(str(language) for language in data["languages"])
 
 
+def previous_line(previous: MeetingView, *, languages: Sequence[str], policy: SlotPolicy) -> str | None:
+    """What became of the incident's previous meeting (ended, or deleted from the calendar); ``None`` without one."""
+    if previous.state is MeetingState.MISSING:
+        return _body("schedule.missing", languages)
+    meeting = previous.meeting
+    if previous.state is not MeetingState.ENDED or meeting is None:
+        return None
+    return _when("schedule.follow_up", meeting, languages, policy)
+
+
 def build_schedule_view(
     *,
     languages: Sequence[str],
@@ -84,13 +106,16 @@ def build_schedule_view(
     overview: AttendeeOverview | None = None,
     start_after_days: int | None = None,
     preview_failed: bool = False,
+    previous: str | None = None,
 ) -> dict[str, Any]:
     """The schedule view, its pickers prefilled; ``overview`` adds the preview's warnings.
 
     ``start_after_days`` keeps the number a person entered (the setting's default
-    otherwise); ``preview_failed`` says the calendars could not be read for the preview.
+    otherwise); ``preview_failed`` says the calendars could not be read for the preview;
+    ``previous`` is the ``previous_line`` shown first.
     """
-    blocks: list[dict[str, Any]] = [
+    blocks: list[dict[str, Any]] = [{**_section(previous), "block_id": PREVIOUS_BLOCK_ID}] if previous else []
+    blocks += [
         _section(_body("schedule.intro", languages)),
         _context(_body("schedule.rules", languages, **_rules(policy, now))),
         _users_input(REQUIRED_BLOCK_ID, REQUIRED_ACTION_ID, "schedule.required", languages, required, optional=False),
@@ -114,9 +139,11 @@ def build_schedule_view(
     }
 
 
-def build_working_view(*, languages: Sequence[str], channel_id: str) -> dict[str, Any]:
-    """The view shown while the search runs."""
-    return _result_view(languages, channel_id, [_section(_body("working.text", languages))], title="working.title")
+def build_working_view(
+    *, languages: Sequence[str], channel_id: str, key: str = "working.text", title: str = "working.title"
+) -> dict[str, Any]:
+    """The view shown while the search (or, under its own ``key`` and ``title``, the cancel) runs."""
+    return _result_view(languages, channel_id, [_section(_body(key, languages))], title=title)
 
 
 def build_outcome_view(
@@ -128,6 +155,8 @@ def build_outcome_view(
     action on it.
     """
     meeting = outcome.meeting
+    if outcome.state is ScheduleState.LIMIT_REACHED:
+        return _result_view(languages, channel_id, [_section(_body("result.limit_reached", languages))])
     if outcome.state is ScheduleState.NO_SLOT or meeting is None:
         blocked = outcome.search.blocking_required if outcome.search is not None else ()
         reason = outcome.reason.value if outcome.reason is not None else "no_candidate"
@@ -151,13 +180,27 @@ def build_outcome_view(
 def build_scheduled_view(
     meeting: ScheduledMeeting, *, languages: Sequence[str], channel_id: str, policy: SlotPolicy
 ) -> dict[str, Any]:
-    """The upcoming meeting: its time, link and invitees, and a Reschedule button; no submit."""
+    """The upcoming meeting: its time, link and invitees, and the Reschedule and Cancel buttons; no submit."""
     blocks = _meeting_blocks(meeting, "scheduled.text", languages, policy)
     blocks.append(
         {
             "type": "actions",
             "elements": [
-                {"type": "button", "action_id": RESCHEDULE_ACTION_ID, "text": _plain(_capped("scheduled.reschedule", languages))}
+                {"type": "button", "action_id": RESCHEDULE_ACTION_ID, "text": _plain(_capped("scheduled.reschedule", languages))},
+                {
+                    "type": "button",
+                    "action_id": CANCEL_ACTION_ID,
+                    "text": _plain(_capped("scheduled.cancel", languages)),
+                    "style": "danger",
+                    "value": meeting.id,
+                    "confirm": {
+                        "title": _plain(_capped("cancel.confirm.title", languages)),
+                        "text": _plain(_body("cancel.confirm.text", languages)),
+                        "confirm": _plain(_capped("cancel.confirm.yes", languages)),
+                        "deny": _plain(_capped("cancel.confirm.no", languages)),
+                        "style": "danger",
+                    },
+                },
             ],
         }
     )
@@ -270,6 +313,24 @@ def build_reschedule_outcome_view(
     return _result_view(languages, channel_id, blocks, title="reschedule.title", callback_id=RESCHEDULE_CALLBACK_ID)
 
 
+def build_cancel_outcome_view(
+    outcome: CancelOutcome, *, languages: Sequence[str], channel_id: str, policy: SlotPolicy
+) -> dict[str, Any]:
+    """The view after a cancel: the meeting cancelled, or why it was not."""
+    if outcome.state is CancelState.CANCELLED and outcome.meeting is not None:
+        blocks = [_section(_when("result.cancelled", outcome.meeting, languages, policy))]
+        if not outcome.notice_posted:
+            blocks.append(_context(_body("result.cancel_not_posted", languages)))
+    else:
+        key = {
+            CancelState.ENDED: "error.meeting_ended",
+            CancelState.MISSING: "error.meeting_missing",
+            CancelState.CHANGED: "result.cancel_changed",
+        }.get(outcome.state, "error.cancel_failed")
+        blocks = [_section(_body(key, languages))]
+    return _result_view(languages, channel_id, blocks, title="cancel.title")
+
+
 def build_error_view(
     key: str,
     *,
@@ -278,9 +339,13 @@ def build_error_view(
     roles: Collection[IncidentRole] = (),
     title: str = "schedule.title",
 ) -> dict[str, Any]:
-    """A refusal or failure under ``key``; ``roles`` fills ``error.role_required``'s roles in each language."""
-    line = _lines(languages, lambda language: text(key, language, roles=roles_text(roles, language)))
-    return _result_view(languages, channel_id, [_section(line)], title=title)
+    """A refusal or failure under ``key``; ``roles`` fills a role refusal's roles in each language."""
+    return _result_view(languages, channel_id, [_section(refusal_text(key, languages, roles))], title=title)
+
+
+def refusal_text(key: str, languages: Sequence[str], roles: Collection[IncidentRole] = ()) -> str:
+    """The refusal or failure ``key``, one line per language, its ``{roles}`` (when it has any) named in each."""
+    return _lines(languages, lambda language: text(key, language, roles=roles_text(roles, language)))
 
 
 def _result_view(
@@ -378,7 +443,7 @@ def _search_lines(search: SlotSearch | None, languages: Sequence[str]) -> list[d
 def _meeting_blocks(meeting: ScheduledMeeting, key: str, languages: Sequence[str], policy: SlotPolicy) -> list[dict[str, Any]]:
     """The meeting's time under ``key``, its link and its invitees' addresses (private views only)."""
     return [
-        _section(_lines(languages, lambda language: text(key, language, when=when_text(meeting.start, policy, language)))),
+        _section(_when(key, meeting, languages, policy)),
         _section(_body("result.link", languages, url=meeting.url)),
         _context(_body("result.attendees", languages, names=", ".join(meeting.attendees))),
     ]
@@ -402,6 +467,11 @@ def _label(key: str, languages: Sequence[str]) -> str:
 def _body(key: str, languages: Sequence[str], **variables: str) -> str:
     """A body text: one line per language."""
     return _lines(languages, lambda language: text(key, language, **variables))
+
+
+def _when(key: str, meeting: ScheduledMeeting, languages: Sequence[str], policy: SlotPolicy) -> str:
+    """A body text naming the meeting's start in each language."""
+    return _lines(languages, lambda language: text(key, language, when=when_text(meeting.start, policy, language)))
 
 
 def _lines(languages: Sequence[str], line: Callable[[str], str]) -> str:

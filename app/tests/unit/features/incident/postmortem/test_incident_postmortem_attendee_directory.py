@@ -13,6 +13,7 @@ import pytest
 
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
+from features.incident.common.vocabulary import IncidentRole
 from features.incident.core.adapters.in_memory import (
     InMemoryCalendarAvailability,
     InMemoryIncidentConversation,
@@ -83,6 +84,8 @@ async def test_a_failed_directory_read_books_nothing() -> None:
         holiday_failure=HolidayLookupFailure.PROCEED,
         texts=_NoTexts(),
         meeting_tenant=GOOGLE_TENANT,
+        roles=(IncidentRole.INCIDENT_COMMANDER,),
+        max_meetings=10,
     )
 
     assert result.status is OperationStatus.TRANSIENT_ERROR

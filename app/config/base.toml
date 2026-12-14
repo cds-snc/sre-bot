@@ -402,6 +402,9 @@ holiday_lookup_failure = "proceed"
 # incident_commander, operations_lead, communications_lead, policy_lead, postmortem_owner);
 # the person who declared the incident may when none of them is held.
 meeting_change_roles = ["incident_commander", "operations_lead", "postmortem_owner"]
+# How many booking keys one booking tries (1-50): each retro an incident had that was cancelled,
+# deleted or held takes one, and the booking is refused once this many are used.
+max_meetings = 10
 
 [talent]
 # Non-public: each id is set from the environment as TALENT__<KEY>.

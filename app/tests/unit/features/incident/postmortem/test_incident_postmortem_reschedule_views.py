@@ -1,8 +1,8 @@
-"""The scheduled view, the reschedule view and the reschedule's outcome views.
+"""The scheduled view, the reschedule view and the outcome views of a reschedule and a cancel.
 
 Pure builders over hand-built inputs, rendered from the EN and FR catalogues the
 conftest loads. Assertions read the Block Kit dicts: the scheduled view shows the
-meeting with one Reschedule button and no submit; the reschedule view's inputs carry
+meeting with a Reschedule and a Cancel button (confirmed in a dialog) and no submit; the reschedule view's inputs carry
 their own ids (so the schedule view's preview handler never fires on them) and
 dispatch nothing; each outcome reads its catalogue line; the role refusal names the
 roles in each language.
@@ -18,6 +18,7 @@ from features.incident.core.api import MeetingStatus, ScheduledMeeting
 from features.incident.postmortem.domain import Attendee, NoSlotReason, SlotPolicy, SlotSearch
 from features.incident.postmortem.entrypoints import slack_views
 from features.incident.postmortem.entrypoints.slack_views import (
+    CANCEL_ACTION_ID,
     PICK_BLOCK_ID,
     REPLACE_BLOCK_ID,
     RESCHEDULE_ACTION_ID,
@@ -26,13 +27,14 @@ from features.incident.postmortem.entrypoints.slack_views import (
     RESCHEDULE_REQUIRED_BLOCK_ID,
     RESCHEDULE_START_AFTER_BLOCK_ID,
     SCHEDULED_CALLBACK_ID,
+    build_cancel_outcome_view,
     build_error_view,
     build_reschedule_outcome_view,
     build_reschedule_view,
     build_scheduled_view,
     read_metadata,
 )
-from features.incident.postmortem.service.meeting import RescheduleOutcome, RescheduleState
+from features.incident.postmortem.service.meeting import CancelOutcome, CancelState, RescheduleOutcome, RescheduleState
 from features.incident.postmortem.settings import IncidentPostmortemSettings
 
 pytestmark = pytest.mark.unit
@@ -89,7 +91,7 @@ def _outcome(outcome: RescheduleOutcome, languages: tuple[str, ...] = ENGLISH) -
 # The scheduled view
 
 
-def test_the_scheduled_view_shows_the_meeting_and_offers_only_reschedule() -> None:
+def test_the_scheduled_view_shows_the_meeting_and_offers_reschedule_and_cancel() -> None:
     view = build_scheduled_view(MEETING, languages=ENGLISH, channel_id="C0INC", policy=_policy())
 
     texts = _texts(view)
@@ -99,8 +101,10 @@ def test_the_scheduled_view_shows_the_meeting_and_offers_only_reschedule() -> No
     assert view["callback_id"] == SCHEDULED_CALLBACK_ID
     assert "submit" not in view
     [actions] = [block for block in view["blocks"] if block["type"] == "actions"]
-    [button] = actions["elements"]
-    assert (button["action_id"], button["text"]["text"]) == (RESCHEDULE_ACTION_ID, "Reschedule")
+    reschedule, cancel = actions["elements"]
+    assert (reschedule["action_id"], reschedule["text"]["text"]) == (RESCHEDULE_ACTION_ID, "Reschedule")
+    assert (cancel["action_id"], cancel["text"]["text"], cancel["style"]) == (CANCEL_ACTION_ID, "Cancel retro", "danger")
+    assert cancel["value"] == "abc123"
     assert read_metadata(view["private_metadata"]) == ("C0INC", ENGLISH)
 
 
@@ -110,6 +114,61 @@ def test_the_scheduled_view_in_two_languages_has_a_line_per_language() -> None:
     texts = _texts(view)
     assert "scheduled for Wednesday" in texts
     assert "prévue le mercredi" in texts
+
+
+def test_the_cancel_button_asks_for_confirmation_in_every_language() -> None:
+    """The dialog's capped labels show the first language, its text a line per language."""
+    view = build_scheduled_view(MEETING, languages=BOTH, channel_id="C0INC", policy=_policy())
+
+    [actions] = [block for block in view["blocks"] if block["type"] == "actions"]
+    confirm = actions["elements"][1]["confirm"]
+    assert {confirm[part]["type"] for part in ("title", "text", "confirm", "deny")} == {"plain_text"}
+    assert (confirm["title"]["text"], confirm["confirm"]["text"], confirm["deny"]["text"], confirm["style"]) == (
+        "Cancel this retro?",
+        "Cancel the retro",
+        "Keep it",
+        "danger",
+    )
+    assert confirm["text"]["text"].split("\n") == [
+        "The meeting is deleted from the calendar and its invitees are told.",
+        "La rencontre est supprimée de l'agenda et les personnes invitées en sont avisées.",
+    ]
+
+
+# The cancel's outcomes
+
+
+def _cancelled(outcome: CancelOutcome, languages: tuple[str, ...] = ENGLISH) -> str:
+    view = build_cancel_outcome_view(outcome, languages=languages, channel_id="C0INC", policy=_policy())
+    assert "submit" not in view
+    return _texts(view)
+
+
+def test_a_cancelled_meeting_names_when_it_was_in_each_language() -> None:
+    texts = _cancelled(CancelOutcome(CancelState.CANCELLED, MEETING, notice_posted=True), BOTH)
+
+    assert texts.split("\n") == [
+        "The retro planned for Wednesday, December 2, 2026 at 13:00 EST is cancelled.",
+        "La rétro prévue le mercredi 2 décembre 2026 à 13:00 EST est annulée.",
+    ]
+
+
+def test_a_cancel_whose_notice_was_not_posted_says_so() -> None:
+    texts = _cancelled(CancelOutcome(CancelState.CANCELLED, MEETING, notice_posted=False))
+
+    assert "The incident channel was not told that the retro is cancelled" in texts
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        (CancelState.ENDED, "already taken place"),
+        (CancelState.MISSING, "no longer on the calendar"),
+        (CancelState.CHANGED, "nothing was cancelled"),
+    ],
+)
+def test_a_cancel_that_deleted_nothing_says_why(state: CancelState, expected: str) -> None:
+    assert expected in _cancelled(CancelOutcome(state))
 
 
 # The reschedule view

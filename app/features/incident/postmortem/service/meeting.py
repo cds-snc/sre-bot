@@ -1,4 +1,4 @@
-"""The booked postmortem meeting: its state, derived from the calendar, and its reschedule.
+"""The booked postmortem meeting: its state, derived from the calendar, its reschedule and its cancel.
 
 ``meeting_state`` reads the meeting the incident's reference names. With no
 reference it is none, without a calendar call. A meeting the calendar no longer
@@ -25,6 +25,20 @@ meeting (decisions/incident-management.md, Postmortem).
    rescheduled event is sent. The incident record is not written: the meeting keeps
    its id.
 
+``cancel`` deletes the upcoming meeting the person confirmed, after the same role check:
+1. It reads the record and the meeting again. When the record names another meeting, or
+   the meeting has ended or is gone, that is an outcome and nothing is deleted.
+2. It deletes the meeting at the version read (the commit point; the calendar tells the
+   invitees). A meeting changed in between, moved to the past for example, stays and is an
+   outcome. A failed deletion changes nothing. Only a booking that finds the meeting ended
+   or gone replaces the reference, so no other meeting takes its place while it is upcoming.
+3. It removes the incident's reference by compare-and-set on that meeting's id, so a
+   meeting booked once this one was gone keeps its reference. A failed removal is logged
+   and never undoes the cancel: a reference still naming the deleted meeting is replaced
+   by the next schedule.
+4. It posts the channel notice when the conversation is writable and sends one
+   cancelled event.
+
 ``prepare_reschedule`` fills the reschedule view after the same role check: the
 pickers default as the schedule view's do, and the event's invitees that none of the
 picked people's addresses account for are named, since replacing the invitees removes
@@ -47,6 +61,7 @@ from features.incident.core.api import (
     Incident,
     MeetingChange,
     MeetingScheduler,
+    ReferenceKind,
     ScheduledMeeting,
     check_incident_role,
     find_incident_for_conversation,
@@ -62,11 +77,12 @@ from features.incident.postmortem.domain import (
     find_slot,
     search_start_date,
 )
-from features.incident.postmortem.interfaces import MeetingRescheduledEvent, ScheduleTexts
+from features.incident.postmortem.interfaces import MeetingCancelledEvent, MeetingRescheduledEvent, ScheduleTexts
 from features.incident.postmortem.service.schedule import (
     SchedulePorts,
     as_failure,
     default_pickers,
+    has_ended,
     post_notice,
     read_attendees,
     read_busy,
@@ -178,6 +194,40 @@ class ReschedulePrefill:
     calendar_only: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class CancelRequest:
+    """A confirmed cancel: who asked, the meeting they were shown, and when."""
+
+    user_id: str
+    meeting_id: str
+    now: datetime
+
+
+class CancelState(StrEnum):
+    """What a cancel did."""
+
+    CANCELLED = "cancelled"
+    ENDED = "ended"
+    MISSING = "missing"
+    CHANGED = "changed"
+
+
+@dataclass(frozen=True)
+class CancelOutcome:
+    """A cancel's outcome.
+
+    Attributes:
+        state: What the cancel did; ``CHANGED`` when the record names another meeting than the one
+            confirmed, or the meeting changed in the calendar after it was read.
+        meeting: The meeting as it stood when cancelled, with ``CANCELLED``.
+        notice_posted: Whether the channel notice was posted.
+    """
+
+    state: CancelState
+    meeting: ScheduledMeeting | None = None
+    notice_posted: bool = False
+
+
 async def prepare_reschedule(
     ports: SchedulePorts,
     conversation: ConversationReference,
@@ -236,7 +286,7 @@ async def meeting_state(scheduler: MeetingScheduler, incident: Incident, *, now:
         return OperationResult.success(MeetingView(MeetingState.MISSING))
     if not read.is_success or read.data is None:
         return as_failure(read)
-    state = MeetingState.ENDED if read.data.end <= now else MeetingState.UPCOMING
+    state = MeetingState.ENDED if has_ended(read.data, now) else MeetingState.UPCOMING
     return OperationResult.success(MeetingView(state, read.data))
 
 
@@ -370,6 +420,79 @@ async def reschedule(
             notice_posted=notice_posted,
         )
     )
+
+
+async def cancel(
+    ports: SchedulePorts,
+    conversation: ConversationReference,
+    request: CancelRequest,
+    *,
+    texts: ScheduleTexts,
+    roles: Collection[IncidentRole],
+) -> OperationResult[CancelOutcome]:
+    """Delete the incident's upcoming meeting and clear its reference, or say why it was not cancelled.
+
+    Args:
+        ports: The ports read and written.
+        conversation: The incident's conversation the view was opened from.
+        request: The confirmed cancel.
+        texts: The notice's wording.
+        roles: The incident roles that may change the meeting ([incident_postmortem] meeting_change_roles).
+
+    Returns:
+        The outcome; the store's refusal, the role refusal (``INCIDENT_ROLE_REQUIRED``), or a
+        failed read or deletion as their classified results, with nothing written.
+    """
+    found = await find_incident_for_conversation(ports.incidents, conversation)
+    if not found.is_success or found.data is None:
+        return as_failure(found)
+    incident = found.data
+    allowed = check_incident_role(incident, request.user_id, roles)
+    if not allowed.is_success:
+        return as_failure(allowed)
+    if incident.postmortem_meeting is not None and incident.postmortem_meeting.vendor_id != request.meeting_id:
+        return OperationResult.success(CancelOutcome(CancelState.CHANGED))
+
+    view = await meeting_state(ports.scheduler, incident, now=request.now)
+    if not view.is_success or view.data is None:
+        return as_failure(view)
+    if view.data.state is MeetingState.ENDED:
+        return OperationResult.success(CancelOutcome(CancelState.ENDED))
+    if view.data.meeting is None:
+        return OperationResult.success(CancelOutcome(CancelState.MISSING))
+    meeting = view.data.meeting
+
+    deleted = await ports.scheduler.delete(meeting.id, if_version=meeting.version)
+    if deleted.status is OperationStatus.NOT_FOUND:
+        return OperationResult.success(CancelOutcome(CancelState.MISSING))
+    if deleted.error_code == ErrorCode.WRITE_CONFLICT:
+        logger.info("postmortem_meeting_cancel_conflict", incident_id=incident.id, meeting_id=meeting.id)
+        return OperationResult.success(CancelOutcome(CancelState.CHANGED))
+    if not deleted.is_success:
+        return as_failure(deleted)
+    removed = await ports.incidents.replace_reference(
+        incident.id, ReferenceKind.POSTMORTEM_MEETING, None, expected_vendor_id=meeting.id
+    )
+    if not removed.is_success:
+        logger.warning(
+            "postmortem_meeting_reference_not_removed",
+            incident_id=incident.id,
+            meeting_id=meeting.id,
+            error_code=removed.error_code,
+        )
+
+    notice_posted = await post_notice(ports, incident, conversation, texts.cancelled_notice(meeting))
+    await ports.events.send_meeting_cancelled(
+        MeetingCancelledEvent(
+            incident_id=incident.id,
+            conversation_id=conversation.vendor_id,
+            user_id=request.user_id,
+            meeting_id=meeting.id,
+            at=request.now,
+        )
+    )
+    logger.info("postmortem_meeting_cancelled", incident_id=incident.id, meeting_id=meeting.id)
+    return OperationResult.success(CancelOutcome(CancelState.CANCELLED, meeting, notice_posted))
 
 
 async def _invited(

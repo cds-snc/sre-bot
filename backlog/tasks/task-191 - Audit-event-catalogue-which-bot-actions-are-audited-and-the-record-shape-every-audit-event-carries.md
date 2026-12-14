@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T22:05:00Z'
-updated_date: '2026-12-11T18:32:00Z'
+updated_date: '2026-12-14T22:56:00Z'
 labels:
   - audit
   - observability
@@ -71,6 +71,14 @@ created: 2026-12-08T18:53:00Z
 ---
 
 2026-12-08 (TASK-191.1, human-approved): the record shape is in observability.md (Audit records). For this catalogue: (1) a 403 is not an audit record; the authorizer's authorization_decision event is, and the audit sink ships audit records plus security_audit events, so list denials as a log-sourced catalogue entry (OWASP authz_fail); every other refusal of an audited action is a record with outcome refused. (2) Action names follow the permission id grammar (<entry-point root>.<entity>.<verb>); legacy snake_case events (incident_security_confirmed, incident_retro_scheduled, incident_channel_archived) stay log events until this catalogue maps them to records.
+
+---
+
+created: 2026-12-14T22:56:00Z
+
+---
+
+2026-12-14 (TASK-145.10.6.3): the postmortem meeting now sends three log events through one sink (app/features/incident/postmortem/adapters/sentinel.py): incident_retro_scheduled, incident_retro_rescheduled (plus previous_start and start) and incident_retro_cancelled, each with incident_id, conversation_id, user_id, meeting_id and at. Map them to audit records incident.postmortem_meeting.schedule, reschedule and cancel with outcome applied; a role refusal (INCIDENT_ROLE_REQUIRED, logged once as incident_role_refused) is the same action with outcome refused. The actor is a chat account (workspace and user id): how an audit record names it is a people-and-accounts.md gap to decide with this catalogue.
 
 ---
 <!-- COMMENTS:END -->

@@ -667,6 +667,13 @@ class MeetingScheduler(Protocol):
     exceptions; a deleted or cancelled meeting is NOT_FOUND with ``ErrorCode.NOT_FOUND``.
     """
 
+    def meeting_id(self, idempotency_key: str) -> str:
+        """Return the id of the meeting booked under the key, whether it is booked, deleted or never was; no call is made.
+
+        A caller chaining its keys names the next one after a deleted meeting, which ``create`` cannot return.
+        """
+        ...
+
     async def create(self, request: MeetingRequest) -> OperationResult[MeetingBooking]:
         """Book the meeting, inviting the attendees, and return it.
 
@@ -696,8 +703,12 @@ class MeetingScheduler(Protocol):
         """
         ...
 
-    async def delete(self, meeting_id: str) -> OperationResult[None]:
-        """Delete the meeting and notify the invitees; deleting a meeting already deleted succeeds."""
+    async def delete(self, meeting_id: str, *, if_version: str | None = None) -> OperationResult[None]:
+        """Delete the meeting and notify the invitees; deleting a meeting already deleted succeeds.
+
+        With ``if_version``, as for ``patch``: one attempt, and a meeting changed since is a
+        PERMANENT_ERROR with ``ErrorCode.WRITE_CONFLICT`` and stays.
+        """
         ...
 
 

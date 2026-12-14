@@ -5,7 +5,8 @@ base.toml, set only from the environment as INCIDENT_POSTMORTEM__CALENDAR_ID. Ev
 meeting search policy, tuning and bound value is a typed field whose default mirrors
 base.toml; an out-of-range value fails the slice at boot, naming the field.
 ``meeting_change_roles`` names the incident roles that may change a booked meeting
-(decisions/incident-management.md, who may change what).
+(decisions/incident-management.md, who may change what), and ``max_meetings`` bounds
+the booking keys one booking tries.
 """
 
 from datetime import time, timedelta
@@ -59,6 +60,15 @@ class IncidentPostmortemSettings(ConfigurationSlice):
         description=(
             "Incident roles whose holders may reschedule, cancel or follow up a booked meeting; "
             "the declarer may when none of them is held."
+        ),
+    )
+    max_meetings: int = Field(
+        default=10,
+        ge=1,
+        le=50,
+        description=(
+            "Booking keys one booking tries: each deleted or ended meeting of the incident uses one, "
+            "and a booking that finds them all used is refused."
         ),
     )
 
