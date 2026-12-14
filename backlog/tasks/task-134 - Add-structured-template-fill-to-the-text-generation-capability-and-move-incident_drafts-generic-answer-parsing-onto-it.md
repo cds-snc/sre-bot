@@ -3,10 +3,10 @@ id: TASK-134
 title: >-
   Add structured template fill to the text-generation capability and move
   incident_draft's generic answer parsing onto it
-status: In Progress
+status: Done
 assignee: []
 created_date: 2026-10-01 14:05
-updated_date: '2026-11-19T21:54:00Z'
+updated_date: '2026-12-14T18:38:00Z'
 labels:
   - plugin-architecture
   - capabilities
@@ -166,3 +166,9 @@ Plan 2026-11-19, proposed AC wording changes (no AC reworded or removed; human d
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Template fill moved onto the AI writing capability; scribe and comms use it (#1880). Closed 2026-12-14: every criterion was checked when the PR merged, the PR is part of production's 99cb38ef (read from /version), and no named risk is left open.
+<!-- SECTION:FINAL_SUMMARY:END -->

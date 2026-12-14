@@ -3,10 +3,10 @@ id: TASK-37.2
 title: >-
   Webhooks slice 2: event model, engines, async ingest and inbox (coordinator of
   37.2.1 and 37.2.2)
-status: To Do
+status: Done
 assignee: []
 created_date: 2026-07-28 18:39
-updated_date: '2026-11-27T16:47:00Z'
+updated_date: '2026-12-14T18:38:00Z'
 labels:
   - migration
   - webhooks
@@ -39,7 +39,7 @@ Both are dark and stacked in Stack W (doc-18). Dependencies: the coordinator car
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 TASK-37.2.1 and TASK-37.2.2 are Done
+- [x] #1 TASK-37.2.1 and TASK-37.2.2 are Done
 <!-- AC:END -->
 
 ## Comments
@@ -102,3 +102,9 @@ created: 2026-11-27T16:47:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Coordinator. TASK-37.2.1 to TASK-37.2.4 are Done: event model, event consumers, async ingest and the inbox table.
+<!-- SECTION:FINAL_SUMMARY:END -->

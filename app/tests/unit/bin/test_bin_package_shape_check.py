@@ -360,6 +360,21 @@ class TestCapabilityReadme:
         entry_points = {"people": "capabilities.people.plugin", "incident": "features.incident"}
         assert _violations(tmp_path, monkeypatch, files, entry_points) == set()
 
+    @pytest.mark.parametrize("consumer", ["capabilities.webhooks.entrypoints", "features.incident.adapters"])
+    def test_a_directory_inside_a_package_is_no_consumer(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, consumer: str
+    ) -> None:
+        """A bullet names the consuming package: one of its layout directories exists on disk but is refused."""
+        files = self._capability(f"# People\n\n## Classification\n\ngeneric\n\n## Feature consumers\n\n- {consumer}\n")
+        files |= {
+            "capabilities/webhooks/__init__.py": CAPABILITY_INIT,
+            "capabilities/webhooks/README.md": VALID_README,
+            "capabilities/webhooks/entrypoints/__init__.py": "",
+            "features/incident/adapters/__init__.py": "",
+        }
+        entry_points = {"people": "capabilities.people.plugin", "incident": "features.incident"}
+        assert _violations(tmp_path, monkeypatch, files, entry_points) == {"capabilities/people:readme-consumers"}
+
     def test_features_need_no_classification(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         files = _feature("rant", {"features/rant/README.md": "# Rant\n"})
         assert _violations(tmp_path, monkeypatch, files, {"rant": "features.rant"}) == set()

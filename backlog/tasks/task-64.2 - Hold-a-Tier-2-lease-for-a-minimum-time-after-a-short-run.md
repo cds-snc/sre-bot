@@ -1,10 +1,10 @@
 ---
 id: TASK-64.2
 title: Hold a Tier-2 lease for a minimum time after a short run
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-18T19:00:00Z'
-updated_date: '2026-11-18T20:52:00Z'
+updated_date: '2026-12-14T18:38:00Z'
 labels:
   - architecture
   - reliability
@@ -143,3 +143,9 @@ Gates: ruff check OK; ruff format applied; make check-import-contracts 14 kept 0
 Also on this branch: TASK-176's stash conflict markers (committed with TASK-64.1) resolved; TASK-100 AC #2 widened (planning).
 Post-merge (human): in production logs, background_job_scheduled shows lease_min_hold_seconds (provision_aws_identity_center 1800, incident_legacy_upgrade 900, daily jobs 1800), and the next upgrade dry-run interval logs one report, not two. Rollback: one git revert; held leases expire on their own (max one TTL).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Tier-2 leases hold for a minimum time after a short run (#1872). Closed 2026-12-14: every criterion was checked when the PR merged, the PR is part of production's 99cb38ef (read from /version), and no named risk is left open.
+<!-- SECTION:FINAL_SUMMARY:END -->

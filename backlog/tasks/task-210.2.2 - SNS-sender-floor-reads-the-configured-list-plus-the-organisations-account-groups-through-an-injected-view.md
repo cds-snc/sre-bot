@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@me'
 created_date: '2026-12-11T14:33:00Z'
-updated_date: '2026-12-14T14:47:00Z'
+updated_date: '2026-12-14T18:41:00Z'
 labels:
   - webhooks
   - security
@@ -57,6 +57,8 @@ Package shape: the README rule accepts - capabilities.<name>; cloud_accounts lis
 ADRs: security.md, reliability.md, dependency-injection.md, managed-content.md, webhooks.md, plugin-architecture.md. The TASK-37.6.1.3 note was already written on 2026-12-11.
 Known limit (registry contract: an interval job first runs one interval after start): after each deploy a replica uses the configured list alone for up to 15 minutes. Harmless in report_only; to settle before sns_sender_account_mode moves to enforce (doc-11).
 Gates (cd app, flock, sequential): ruff and format clean; lint-imports 20 kept; package-shape, settings-key-ownership, test-seams, task-references, fake-coverage, sdk-typing, runtime-imports, deploy-configuration, content-schemas OK; mypy 28 errors in 8 files (baseline, none in touched files); pytest 10557 passed, 8 skipped. No change notice: behaviour is unchanged while no group is listed.
+
+2026-12-14, review of #2001 (Copilot's overview, no thread): the package-shape README rule accepted a layout directory inside a package (capabilities.webhooks.entrypoints) as a consumer; it now refuses one, for features too (test_a_directory_inside_a_package_is_no_consumer). The security.md Changes line moved beside the INF-039 one, so #1994 and #1995 merge without a conflict. Checks: tests/unit/bin 427 passed, ruff and package-shape OK.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
