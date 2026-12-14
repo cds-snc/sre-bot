@@ -391,6 +391,48 @@ resource "aws_wafv2_web_acl" "sre-bot" {
       metric_name                = "ApiRateLimit"
     }
   }
+  # Labels webhook requests so the logging filter below leaves them out: their path holds the URL token
+  # (decisions/security.md, Edge). It must stay the last rule: a request another rule blocks never reaches it,
+  # so the label marks allowed requests only. Counts only. Sampling is off so this rule keeps no URI itself.
+  rule {
+    name     = "WebhookPathLabel"
+    priority = 100
+
+    action {
+      count {}
+    }
+
+    rule_label {
+      name = local.waf_webhook_path_label
+    }
+
+    statement {
+      or_statement {
+        dynamic "statement" {
+          for_each = local.webhook_path_prefixes
+          content {
+            byte_match_statement {
+              search_string = statement.value
+              field_to_match {
+                uri_path {}
+              }
+              text_transformation {
+                priority = 0
+                type     = "NORMALIZE_PATH"
+              }
+              positional_constraint = "STARTS_WITH"
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      sampled_requests_enabled   = false
+      cloudwatch_metrics_enabled = true
+      metric_name                = "WebhookPathLabel"
+    }
+  }
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = "sre-bot"
@@ -433,4 +475,22 @@ resource "aws_wafv2_web_acl_logging_configuration" "sre-bot" {
   resource_arn            = aws_wafv2_web_acl.sre-bot.arn
   log_destination_configs = [aws_cloudwatch_log_group.sre_bot_waf_log_group.arn]
   provider                = aws.core_services
+
+  # Drops the requests WebhookPathLabel marked, which the app's access line records by route. No action condition:
+  # AWS does not document ALLOW as matching a request that only the default action allowed. The condition needs
+  # the label's fully qualified name.
+  logging_filter {
+    default_behavior = "KEEP"
+
+    filter {
+      behavior    = "DROP"
+      requirement = "MEETS_ALL"
+
+      condition {
+        label_name_condition {
+          label_name = "awswaf:${data.aws_caller_identity.current.account_id}:webacl:${aws_wafv2_web_acl.sre-bot.name}:${local.waf_webhook_path_label}"
+        }
+      }
+    }
+  }
 }
