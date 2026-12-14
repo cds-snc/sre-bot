@@ -10,9 +10,11 @@ catalogues the directory's conftest loads. Assertions read what the person sees 
 views and private lines), what was booked and what the record holds.
 
 Authorization: none beyond the command check (the channel's incident): any channel
-member may book the first meeting. Once a meeting is upcoming, the command and the
-nudge button show it with a Reschedule button; only its role holders (here the
-commander, U0IC) may reschedule, checked at the press and again at the submission.
+member may book when the incident has no meeting, or one deleted outside the bot. Once
+a meeting is upcoming, the command and the nudge button show it with Reschedule and
+Cancel buttons; only its role holders (here the commander, U0IC) may reschedule, cancel
+or book a follow-up once it has ended, checked when the view opens and again when the
+change is made. Cancel replaces the scheduled view (``VROOT``) with its outcome.
 The reschedule view is pushed over the scheduled view (root ``VROOT``, pushed
 ``VPUSH``); its submission updates the pushed view with the outcome and the root view
 with the meeting as it now stands.
@@ -44,9 +46,11 @@ from features.incident.postmortem.adapters.in_memory import (
     InMemoryHolidayCalendar,
     InMemoryPostmortemEventSink,
 )
+from features.incident.postmortem.entrypoints import slack
 from features.incident.postmortem.entrypoints.slack import (
     LEGACY_SCHEDULE_VALUES,
     SCHEDULE_ATTACHMENT_ID,
+    handle_cancel_press,
     handle_preview,
     handle_reschedule_press,
     handle_reschedule_submission,
@@ -56,6 +60,7 @@ from features.incident.postmortem.entrypoints.slack import (
     register,
 )
 from features.incident.postmortem.entrypoints.slack_views import (
+    CANCEL_ACTION_ID,
     OPTIONAL_ACTION_ID,
     OPTIONAL_BLOCK_ID,
     PICK_ACTION_ID,
@@ -78,6 +83,7 @@ from features.incident.postmortem.entrypoints.slack_views import (
     START_AFTER_ACTION_ID,
     START_AFTER_BLOCK_ID,
 )
+from features.incident.postmortem.settings import get_incident_postmortem_settings
 from infrastructure.records.in_memory import InMemoryRecordStore
 from tests.factories.incident import (
     GOOGLE_TENANT,
@@ -86,6 +92,7 @@ from tests.factories.incident import (
     declared_incident,
     incident_scopes,
     record_incident_store,
+    slack_conversation,
 )
 from tests.factories.slack import FakeSlackRegistrar, FakeSlackReply
 
@@ -130,10 +137,18 @@ class _Surface:
         monkeypatch.setattr(providers, "attendee_directory", lambda: InMemoryAttendeeDirectory(EMAILS))
         monkeypatch.setattr(providers, "event_sink", lambda: self.events)
 
-    def command(self, text: str = "", *, locale: str = "en-US", channel_id: str = CHANNEL_ID, trigger_id: str = "T0") -> Any:
+    def command(
+        self,
+        text: str = "",
+        *,
+        locale: str = "en-US",
+        channel_id: str = CHANNEL_ID,
+        trigger_id: str = "T0",
+        user_id: str = USER_ID,
+    ) -> Any:
         metadata = {"trigger_id": trigger_id} if trigger_id else {}
         payload = CommandPayload(
-            text=text, user_id=USER_ID, channel_id=channel_id, user_locale=locale, platform_metadata=metadata
+            text=text, user_id=user_id, channel_id=channel_id, user_locale=locale, platform_metadata=metadata
         )
         return handle_schedule_command(payload, self.reply, self.scopes)
 
@@ -157,17 +172,20 @@ class _Surface:
                 "hash": "h1",
                 "private_metadata": view["private_metadata"],
                 "state": _state(required, optional, days),
+                "blocks": view["blocks"],
             },
             "actions": [{"action_id": REQUIRED_ACTION_ID, "type": "multi_users_select"}],
         }
         handle_preview(lambda **_: acks.append("ack"), body, self.reply, self.scopes)
         return acks
 
-    def submit(self, view: dict[str, Any], *, required: list[str], optional: list[str], days: str = "1") -> list[dict[str, Any]]:
+    def submit(
+        self, view: dict[str, Any], *, required: list[str], optional: list[str], days: str = "1", user_id: str = USER_ID
+    ) -> list[dict[str, Any]]:
         """Submit the schedule view; return the ack calls' keyword arguments."""
         acks: list[dict[str, Any]] = []
         body = {
-            "user": {"id": USER_ID},
+            "user": {"id": user_id},
             "view": {
                 "id": "V0",
                 "callback_id": SCHEDULE_CALLBACK_ID,
@@ -195,6 +213,24 @@ class _Surface:
         }
         handle_reschedule_press(lambda **_: acks.append("ack"), body, self.reply, self.scopes)
         return acks
+
+    def press_cancel(
+        self, user_id: str = "U0IC", *, meeting_id: str | None = None, languages: tuple[str, ...] = ("en-US",)
+    ) -> list[str]:
+        """Confirm the scheduled view's Cancel button, which carries the meeting it was shown for."""
+        acks: list[str] = []
+        body = {
+            "type": "block_actions",
+            "user": {"id": user_id},
+            "view": {"id": "VROOT", "private_metadata": json.dumps({"channel_id": CHANNEL_ID, "languages": list(languages)})},
+            "actions": [{"action_id": CANCEL_ACTION_ID, "value": meeting_id or self.meeting().id}],
+        }
+        handle_cancel_press(lambda **_: acks.append("ack"), body, self.reply, self.scopes)
+        return acks
+
+    def root_views(self) -> list[dict[str, Any]]:
+        """Every view the scheduled view was replaced with, in order."""
+        return [call["view"] for call in self.reply.calls_to("update_view") if call["view_id"] == "VROOT"]
 
     def pushed(self) -> dict[str, Any]:
         [call] = self.reply.calls_to("push_view")
@@ -331,6 +367,7 @@ def test_register_claims_the_command_the_previews_the_submissions_and_the_button
         START_AFTER_ACTION_ID,
         SCHEDULE_POSTMORTEM_ACTION_ID,
         RESCHEDULE_ACTION_ID,
+        CANCEL_ACTION_ID,
     }
     assert set(registrar.view_submissions) == {SCHEDULE_CALLBACK_ID, RESCHEDULE_CALLBACK_ID}
     assert list(registrar.attachment_actions) == [SCHEDULE_ATTACHMENT_ID]
@@ -556,16 +593,189 @@ def test_the_nudge_button_shows_an_upcoming_meeting_too(surface: _Surface) -> No
     assert surface.opened()["callback_id"] == SCHEDULED_CALLBACK_ID
 
 
-def test_an_ended_meeting_opens_the_schedule_view_as_before(surface: _Surface) -> None:
+def test_an_ended_meeting_opens_a_follow_up_view_for_a_role_holder(surface: _Surface) -> None:
     surface.book()
-    meeting = surface.meeting()
-    surface.scheduler.meetings[meeting.id] = replace(
-        meeting, start=datetime(2020, 1, 1, tzinfo=UTC), end=datetime(2020, 1, 1, 1, tzinfo=UTC)
+    surface.scheduler.edit_by_hand(surface.meeting().id, **_PAST)
+
+    surface.command(user_id="U0IC")
+
+    view = surface.opened()
+    assert view["callback_id"] == SCHEDULE_CALLBACK_ID
+    assert "The last retro took place Monday, May 4, 2020 at 11:00 EDT" in _text(view)
+
+
+def test_an_ended_meeting_tells_a_person_without_a_role_who_may_book_a_follow_up(surface: _Surface) -> None:
+    surface.book()
+    surface.scheduler.edit_by_hand(surface.meeting().id, **_PAST)
+
+    response = surface.command()
+    surface.press(_press_body())
+
+    expected = (
+        "This incident's retro has already taken place. Only the incident commander, operations lead or postmortem owner can "
+        "book a follow-up, or the person who declared the incident when nobody holds those roles."
     )
+    assert response.message == expected
+    assert expected in surface.private_lines()[0]
+    assert surface.reply.calls_to("open_view") == []
+
+
+def test_a_follow_up_is_booked_by_a_role_holder_and_the_ended_meeting_stays(surface: _Surface) -> None:
+    surface.book()
+    ended_id = surface.meeting().id
+    surface.scheduler.edit_by_hand(ended_id, **_PAST)
+    surface.command(user_id="U0IC")
+
+    surface.submit(surface.opened(), required=["U0IC"], optional=[], user_id="U0IC")
+
+    assert "The retro is booked for" in _text(surface.updated())
+    stored = surface.stored().postmortem_meeting
+    assert stored is not None and stored.vendor_id != ended_id
+    assert ended_id in surface.scheduler.meetings
+
+
+def test_a_follow_up_submitted_without_a_role_is_refused_in_the_view(surface: _Surface) -> None:
+    """The meeting ended while a member's schedule view was open."""
+    surface.command()
+    view = surface.opened()
+    surface.submit(view, required=["U0IC"], optional=[])
+    surface.scheduler.edit_by_hand(surface.meeting().id, **_PAST)
+    surface.reply.calls.clear()
+
+    surface.submit(view, required=["U0IC"], optional=[])
+
+    assert "Only the incident commander, operations lead or postmortem owner can book a follow-up" in _text(surface.updated())
+    assert len(surface.scheduler.requests) == 1
+
+
+def test_a_meeting_deleted_from_the_calendar_opens_the_schedule_view_saying_so(surface: _Surface) -> None:
+    surface.book()
+    asyncio.run(surface.scheduler.delete(surface.meeting().id))
 
     surface.command()
 
-    assert surface.opened()["callback_id"] == SCHEDULE_CALLBACK_ID
+    view = surface.opened()
+    assert view["callback_id"] == SCHEDULE_CALLBACK_ID
+    assert "The previous retro was deleted from the calendar" in _text(view)
+
+
+def test_a_preview_keeps_the_line_about_the_previous_meeting(surface: _Surface) -> None:
+    surface.book()
+    asyncio.run(surface.scheduler.delete(surface.meeting().id))
+    surface.command()
+
+    surface.preview(surface.opened(), required=["U0IC"], optional=[])
+
+    assert "The previous retro was deleted from the calendar" in _text(surface.updated())
+
+
+def test_a_first_schedule_view_says_nothing_about_a_previous_meeting(surface: _Surface) -> None:
+    surface.command()
+
+    assert "previous retro" not in _text(surface.opened())
+    assert "last retro" not in _text(surface.opened())
+
+
+def test_a_schedule_past_the_meeting_limit_says_so(surface: _Surface, monkeypatch: pytest.MonkeyPatch) -> None:
+    limited = get_incident_postmortem_settings().model_copy(update={"max_meetings": 1})
+    monkeypatch.setattr(slack, "get_incident_postmortem_settings", lambda: limited)
+    surface.book()
+    surface.press_cancel()
+    surface.reply.calls.clear()
+    surface.command()
+
+    surface.submit(surface.opened(), required=["U0IC"], optional=[])
+
+    assert "as many retro meetings as it can have" in _text(surface.updated())
+
+
+# Cancel
+
+
+def test_a_role_holder_cancels_the_meeting_and_the_next_schedule_books_a_new_one(surface: _Surface) -> None:
+    surface.book()
+    cancelled_id = surface.meeting().id
+
+    acks = surface.press_cancel()
+
+    assert acks == ["ack"]
+    working, outcome = surface.root_views()
+    assert "Cancelling the retro" in _text(working)
+    assert "is cancelled" in _text(outcome)
+    assert "not told" not in _text(outcome)
+    assert outcome["title"]["text"].startswith("Cancel retro")
+    assert surface.scheduler.deletions == [cancelled_id]
+    assert surface.stored().postmortem_meeting is None
+
+    surface.command()
+    view = surface.opened()
+    assert "previous retro" not in _text(view)
+    surface.submit(view, required=["U0IC"], optional=[])
+    assert "The retro is booked for" in _text(surface.updated())
+
+
+def test_a_cancel_posts_one_channel_notice_in_the_shared_languages(surface: _Surface) -> None:
+    surface.book()
+
+    surface.press_cancel()
+
+    notice = str(surface.conversations.posts_in(slack_conversation(CHANNEL_ID))[-1])
+    assert "is cancelled" in notice
+    assert "est annulée" in notice
+
+
+def test_a_person_without_a_role_cancelling_is_told_which_roles_may(surface: _Surface) -> None:
+    surface.book()
+
+    surface.press_cancel(USER_ID, languages=("en-US", "fr-FR"))
+
+    shown = _text(surface.root_views()[-1])
+    assert "Only the incident commander, operations lead or postmortem owner can change the booked retro" in shown
+    assert "Seul le commandant d'incident" in shown
+    assert surface.scheduler.deletions == []
+
+
+def test_cancelling_a_meeting_replaced_since_the_view_opened_deletes_nothing(surface: _Surface) -> None:
+    surface.book()
+
+    surface.press_cancel(meeting_id="another-meeting")
+
+    assert "nothing was cancelled" in _text(surface.root_views()[-1])
+    assert surface.scheduler.deletions == []
+
+
+def test_cancelling_an_ended_meeting_says_so_and_points_to_a_follow_up(surface: _Surface) -> None:
+    surface.book()
+    surface.scheduler.edit_by_hand(surface.meeting().id, **_PAST)
+
+    surface.press_cancel()
+
+    shown = _text(surface.root_views()[-1])
+    assert _ENDED_TEXT in shown
+    assert "/sre incident schedule" in shown
+    assert surface.scheduler.deletions == []
+
+
+@pytest.mark.parametrize("crash", [False, True])
+def test_a_cancel_that_fails_ends_on_the_failure_never_on_the_working_view(
+    surface: _Surface, monkeypatch: pytest.MonkeyPatch, crash: bool
+) -> None:
+    surface.book()
+    if crash:
+
+        async def broken(meeting_id: str) -> OperationResult[None]:
+            raise RuntimeError("calendar client broke")
+
+        monkeypatch.setattr(surface.scheduler, "delete", broken)
+    else:
+        surface.scheduler.fail_on["delete"] = OperationResult.transient_error("calendar down", "503")
+
+    with capture_logs() as events:
+        surface.press_cancel()
+
+    assert _text(surface.root_views()[-1]) == "The retro could not be cancelled. Please try again later."
+    assert surface.stored().postmortem_meeting is not None
+    assert ("postmortem_cancel_crashed" in [event["event"] for event in events]) is crash
 
 
 def test_an_unreadable_meeting_opens_the_schedule_view_and_warns(surface: _Surface) -> None:

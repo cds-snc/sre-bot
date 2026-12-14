@@ -230,6 +230,10 @@ class GoogleCalendarMeetingScheduler:
     def _events(self) -> Any:
         return get_calendar_service(scopes=CALENDAR_SCOPES).events()
 
+    def meeting_id(self, idempotency_key: str) -> str:
+        """Return the event id the key derives (``meeting_event_id``)."""
+        return meeting_event_id(idempotency_key)
+
     async def create(self, request: MeetingRequest) -> OperationResult[MeetingBooking]:
         """Book the meeting; a replay of the key returns the booked meeting marked replayed, a deleted one's key is a permanent NOT_FOUND."""
         event_id = meeting_event_id(request.idempotency_key)

@@ -39,10 +39,23 @@ def test_en_and_fr_have_the_same_keys() -> None:
         "reschedule.title",
         "reschedule.submit",
         "reschedule.close",
+        "cancel.title",
     ],
 )
 def test_capped_labels_fit_slacks_limit(filename: str, key: str) -> None:
     assert len(_catalogue(filename)[key]) <= _SLACK_TITLE_LIMIT
+
+
+@pytest.mark.parametrize("filename", _FILES)
+@pytest.mark.parametrize(("key", "limit"), [("cancel.confirm.title", 100), ("cancel.confirm.yes", 30), ("cancel.confirm.no", 30)])
+def test_the_cancel_confirmation_fits_slacks_limits(filename: str, key: str, limit: int) -> None:
+    """Block Kit's confirmation dialog caps its title and its two button labels."""
+    assert len(_catalogue(filename)[key]) <= limit
+
+
+def test_the_cancel_confirmation_text_fits_slacks_limit_in_both_languages_together() -> None:
+    """The dialog's text holds one line per language and is capped at 300 characters."""
+    assert len("\n".join(_catalogue(name)["cancel.confirm.text"] for name in _FILES)) <= 300
 
 
 def test_entry_points_hold_no_sentence_literal() -> None:

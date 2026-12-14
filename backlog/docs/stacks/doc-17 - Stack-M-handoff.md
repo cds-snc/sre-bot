@@ -3,7 +3,7 @@ id: doc-17
 title: Stack M handoff
 type: guide
 created_date: '2026-11-20T21:03:00Z'
-updated_date: '2026-12-07T17:26:00Z'
+updated_date: '2026-12-14T23:00:00Z'
 ---
 ## Stack
 
@@ -28,11 +28,11 @@ updated_date: '2026-12-07T17:26:00Z'
 | M3b | TASK-145.10.4.2 cutover: plugin.py, entry point incident.postmortem, the nudge reads EnabledPlugins, legacy retro flow, archive_channel_action, legacy calendar/holiday/slot-search code, extract_google_doc_id, pytz and (after #1935) is_incident_channel with modules/incident/incident_conversation.py deleted, NC1-NC14 | `stack-m/task-145.10.4.2-cutover` | #1938 | merged | merged as 0522bbf4 (#1938), deployed 2026-12-09; TASK-145.10.4.2 Done on main |
 | M4a | TASK-145.10.5 core incident-role check (IC, ops lead, postmortem owner; fallback declared_by); incident-management.md rule | `stack-m/task-145.10.5-meeting-role-check` | #1951 | merged | merged 2026-12-09 21:56Z as e4e6b4a6, deployed; TASK-145.10.5 Done on main |
 | M4b | TASK-145.10.6 coordinator of M4b.1-M4b.3 (plan v2 approved 2026-12-09) | - | - | In Progress | Done when the three are merged |
-| M4b.1 | TASK-145.10.6.1 dark: records `AttributePath` guards (contract, DynamoDB and in-memory stores), `IncidentStore.replace_reference` compare-and-set, the calendar adapter's deleted-key result coded NOT_FOUND; reliability.md and incident-management.md:44 | `stack-m/task-145.10.6.1-reference-guard` | #1962 | in review (62d0e89b, base main) | dark; may merge alone once reviewed, after #1960 (Stack D ruling) |
+| M4b.1 | TASK-145.10.6.1 dark: records `AttributePath` guards (contract, DynamoDB and in-memory stores), `IncidentStore.replace_reference` compare-and-set, the calendar adapter's deleted-key result coded NOT_FOUND; reliability.md and incident-management.md:44 | `stack-m/task-145.10.6.1-reference-guard` | #1962 | merged | merged 2026-12-10 as a7cf3e33; TASK-145.10.6.1 Done on main |
 | M4b.2 | TASK-145.10.6.2 coordinator of M4b.2a and M4b.2b (plan approved 2026-12-09 with the program-scope assessment, OQ-A..OQ-G) | - | - | In Progress | Done when both are merged |
-| M4b.2a | TASK-145.10.6.2.1 dark: `service/meeting.py` `meeting_state` and `reschedule` (role-checked with `[incident_postmortem] meeting_change_roles`; every current role holder must attend, calendar-only invitees invited, time-only patch unless replaced), `Attendee.account_id` optional, `incident_retro_rescheduled`, EN/FR keys, `TODO(TASK-191)`; implementation-planning split rule | `stack-m/task-145.10.6.2.1-reschedule-service` | #1964 | in review (67609f56, on #1962) | dark; Done ships with it; merges alone after #1962 is deployed |
-| M4b.2b | TASK-145.10.6.2.2 the scheduled view and reschedule in Slack, booking by compare-and-set (a lost guard deletes its own new event), incident-management.md :34/:83, reliability.md compensation, people-and-accounts.md display | `stack-m/task-145.10.6.2.2-reschedule-view` | - | implemented 2026-12-10 above #1964 | production; Done ships with it; alone in a quiet window after #1964; H35 (dev-workspace check: root view refresh, stale If-Match refused) before merge |
-| M4b.3 | TASK-145.10.6.3 cancel (confirm object, delete, remove by compare-and-set, incident_retro_cancelled), follow-up, booking key chain with max_meetings; ADR expansions line; DRAFT-8 archived | `stack-m/task-145.10.6.3-meeting-cancel-follow-up` | - | planned (outline approved) | production; alone in a quiet window; H17's live check (deleted id refused on insert) before merge |
+| M4b.2a | TASK-145.10.6.2.1 dark: `service/meeting.py` `meeting_state` and `reschedule` (role-checked with `[incident_postmortem] meeting_change_roles`; every current role holder must attend, calendar-only invitees invited, time-only patch unless replaced), `Attendee.account_id` optional, `incident_retro_rescheduled`, EN/FR keys, `TODO(TASK-191)`; implementation-planning split rule | `stack-m/task-145.10.6.2.1-reschedule-service` | #1964 | merged | merged 2026-12-10 as 5fd85890 |
+| M4b.2b | TASK-145.10.6.2.2 the scheduled view and reschedule in Slack, booking by compare-and-set (a lost guard deletes its own new event), incident-management.md :34/:83, reliability.md compensation, people-and-accounts.md display | `stack-m/task-145.10.6.2.2-reschedule-view` | #1969 | merged | merged 2026-12-10 as 97e45408; production; H35 (dev-workspace check: root view refresh, stale If-Match refused) before merge |
+| M4b.3 | TASK-145.10.6.3 cancel (confirm object, delete, remove by compare-and-set, incident_retro_cancelled), follow-up, booking key chain with max_meetings (`MeetingScheduler.meeting_id` gives a used key's meeting id); ADR expansions line; DRAFT-8 archived | `task-145.10.6.3-meeting-cancel-follow-up` | - | implemented 2026-12-14 on main, a single PR | production; alone in a quiet window; H17's live check (deleted id refused on insert) before merge |
 | M5 | TASK-145.11 report draft into postmortem, scribe deleted | - | - | planned (outline) | waits on 145.9 (Stack L rows 18.L10b-L10d), 134 merged; re-plan at pickup |
 
 ## Position
@@ -48,13 +48,14 @@ updated_date: '2026-12-07T17:26:00Z'
 - 2026-12-09, main 2e6eace5: M3b merged and deployed; M4a #1951 open (68d821df). M4b plan v2 approved (program-scope assessment: v1's lease and timeline kinds dropped) and split into M4b.1-M4b.3; M4b.1 implemented above #1951 in a clone, its PR opened from there.
 - 2026-12-10, main e2846281: M4b.2b (TASK-145.10.6.2.2) implemented above #1964 in a clone: booking by compare-and-set (a new booking that lost to another meeting is deleted, a replay left; a conflict with the reference unchanged, a legacy record, keeps today's warn-and-stand), `prepare_reschedule` and `current_meeting`, the scheduled, reschedule and outcome views (`CHANGED` says the meeting changed meanwhile and the view beneath is refreshed with it as it now is), the handlers; incident-management.md, reliability.md (compensation), people-and-accounts.md (display).
 - 2026-12-09: M4b.1 open as #1962 (3f5276ea). M4b.2 plan approved with a program-scope assessment (OQ-A..OQ-G) and split by the size gate into M4b.2a (dark, TASK-145.10.6.2.1) and M4b.2b (production, TASK-145.10.6.2.2); M4b.2a implemented above #1962 in a clone; #1962 may merge once M4b.2a is submitted.
+- 2026-12-14, main fe7fc566: M4b.1, M4b.2a and M4b.2b merged. M4b.3 (TASK-145.10.6.3) implemented on main: cancel, follow-up, the booking key chain. After a revert, an incident whose first meeting was cancelled cannot book again until the code returns: M4b.2b books only under the first key when the record names no meeting.
 
 ## Next actions
 
-1. **human**: review #1962 (M4b.1), #1964 (M4b.2a) and M4b.2b's PR; merge each alone, bottom first, after #1960.
+1. **human**: review M4b.3's PR; merge it alone in a quiet window, after item 2's deleted-id check.
 2. **human**: record on TASK-145.10.2 the TASK-86 past-retro-event check and the live create/get/patch/delete on the dev calendar (A1, A2, A4), including whether an insert with a deleted event's id is refused (409): M4b.3's key chain relies on it. The agent then closes TASK-145.10.2.
-3. **agent**: M4b.3 (TASK-145.10.6.3) above M4b.2b.
-4. **human**: before M4b.2b merges, on the dev workspace (H35): open the scheduled view, Reschedule, submit, and confirm the view underneath shows the new time; in two windows, the second submission says the meeting changed meanwhile and the event moved once.
+3. **agent**: after M4b.3 merges, close TASK-145.10.6.2, TASK-145.10.6.3 and the coordinator TASK-145.10.6 once their checks are confirmed; then plan M5 (TASK-145.11).
+4. **human**: on the dev workspace (H35, still open after M4b.2b merged): open the scheduled view, Reschedule, submit, and confirm the view underneath shows the new time; in two windows, the second submission says the meeting changed meanwhile and the event moved once.
 
 ## Open decisions
 
@@ -72,5 +73,4 @@ M4b.2a review fix (#1964 Copilot thread, 2026-12-09): two reschedules at once en
 
 ## Planning queue
 
-- 145.10.6.2 (M4b.2) and 145.10.6.3 (M4b.3): outlines approved 2026-12-09; steps refined at pickup.
 - 145.11 (M5): outline; re-plan at pickup after 145.9.4 merges.

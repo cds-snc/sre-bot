@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-10-13 14:00
-updated_date: '2026-11-30T15:03:00Z'
+updated_date: '2026-12-14T23:05:00Z'
 labels:
   - incident
   - features
@@ -53,6 +53,14 @@ created: 2026-11-30T15:03:00Z
 ---
 
 2026-11-30 (human): TASK-200 designs capture's delivery, convergence, feedback and surfaces; its outcome is an input here. Permissions and whether the reaction stays the trigger remain this session's.
+
+---
+
+created: 2026-12-14T23:05:00Z
+
+---
+
+2026-12-14 (from the archived planning docs and the incident handbook; human, 2026-12-10): the handbook gives significant mitigations 8 weeks to be completed. Take it as an input to this session: the default due date of a follow-up action item of that kind (TASK-147.6) and when reminders start (TASK-192). A due date rule is organisation policy, so it is a typed setting with a default.
 
 ---
 <!-- COMMENTS:END -->

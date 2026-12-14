@@ -15,6 +15,7 @@ from features.incident.common.vocabulary import SCHEDULE_POSTMORTEM_ACTION_ID
 from features.incident.postmortem import plugin
 from features.incident.postmortem.entrypoints.slack import LEGACY_SCHEDULE_VALUES, SCHEDULE_ATTACHMENT_ID
 from features.incident.postmortem.entrypoints.slack_views import (
+    CANCEL_ACTION_ID,
     OPTIONAL_ACTION_ID,
     REQUIRED_ACTION_ID,
     RESCHEDULE_ACTION_ID,
@@ -57,6 +58,7 @@ def test_the_view_previews_submissions_buttons_and_stale_notice_button_are_regis
         START_AFTER_ACTION_ID,
         SCHEDULE_POSTMORTEM_ACTION_ID,
         RESCHEDULE_ACTION_ID,
+        CANCEL_ACTION_ID,
     }
     assert set(registrar.view_submissions) == {SCHEDULE_CALLBACK_ID, RESCHEDULE_CALLBACK_ID}
 

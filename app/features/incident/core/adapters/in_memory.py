@@ -1024,6 +1024,10 @@ class InMemoryMeetingScheduler(MeetingScheduler):
         """Replace fields of a stored meeting, as a hand edit on the calendar does, giving it a new version."""
         self.meetings[meeting_id] = replace(self.meetings[meeting_id], **fields, version=self._next_version())
 
+    def meeting_id(self, idempotency_key: str) -> str:
+        """Return the event id the key derives (``meeting_event_id``)."""
+        return meeting_event_id(idempotency_key)
+
     async def create(self, request: MeetingRequest) -> OperationResult[MeetingBooking]:
         """Book the meeting under the id its key derives; a replay returns it marked replayed, a deleted one's key is a permanent NOT_FOUND."""
         if (failure := self._failure("create")) is not None:

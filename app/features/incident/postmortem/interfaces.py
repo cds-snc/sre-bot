@@ -4,9 +4,9 @@
 search skips; ``adapters/canada_holidays.py`` is the Canada Holidays API one and
 ``adapters/in_memory.py`` the fake. ``AttendeeDirectory`` resolves attendee
 emails (where the people capability's resolution plugs in),
-``PostmortemEventSink`` receives the scheduled and rescheduled events, and
-``ScheduleTexts`` gives the schedule and reschedule services their wording, rendered by the entry-point layer from the
-catalogues.
+``PostmortemEventSink`` receives the scheduled, rescheduled and cancelled events, and
+``ScheduleTexts`` gives the schedule, reschedule and cancel services their wording,
+rendered by the entry-point layer from the catalogues.
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -75,6 +75,17 @@ class MeetingRescheduledEvent:
     at: datetime
 
 
+@dataclass(frozen=True)
+class MeetingCancelledEvent:
+    """A postmortem meeting cancelled: the scheduled event's fields, naming the deleted meeting."""
+
+    incident_id: str
+    conversation_id: str
+    user_id: str
+    meeting_id: str
+    at: datetime
+
+
 @runtime_checkable
 class PostmortemEventSink(Protocol):
     """Interface receiving the postmortem's auditable events; a failed send is logged by the sink, never raised."""
@@ -85,6 +96,10 @@ class PostmortemEventSink(Protocol):
 
     async def send_meeting_rescheduled(self, event: MeetingRescheduledEvent) -> None:
         """Send one event for a meeting moved to another time."""
+        ...
+
+    async def send_meeting_cancelled(self, event: MeetingCancelledEvent) -> None:
+        """Send one event for a cancelled meeting."""
         ...
 
 
@@ -114,4 +129,8 @@ class ScheduleTexts(Protocol):
 
     def rescheduled_notice(self, meeting: ScheduledMeeting) -> MultilingualText:
         """The channel notice for a meeting moved to another time."""
+        ...
+
+    def cancelled_notice(self, meeting: ScheduledMeeting) -> MultilingualText:
+        """The channel notice for a cancelled meeting, naming when it was."""
         ...

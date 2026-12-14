@@ -23,6 +23,7 @@ from contracts.languages import MultilingualText
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
 from contracts.workplace import WorkplaceSystem
+from features.incident.common.vocabulary import IncidentRole
 from features.incident.core.adapters.google_calendar import meeting_event_id
 from features.incident.core.adapters.in_memory import (
     InMemoryCalendarAvailability,
@@ -161,6 +162,8 @@ async def _schedule(ports: SchedulePorts, request: ScheduleRequest | None = None
         holiday_failure=options.get("holiday_failure", HolidayLookupFailure.PROCEED),
         texts=StubTexts(),
         meeting_tenant=GOOGLE_TENANT,
+        roles=(IncidentRole.INCIDENT_COMMANDER,),
+        max_meetings=10,
     )
 
 

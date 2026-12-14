@@ -14,8 +14,12 @@ outcome (booked, recreated, already scheduled, no slot) or the refusal; an unexp
 error also ends on the refusal, never on the working view.
 
 When the incident's meeting is upcoming, the command and the button open the scheduled
-view instead (any other state opens the schedule view, as before). Its Reschedule
-button pushes the reschedule view once the person passes the role check
+view instead. When it has ended, the schedule view books a follow-up and opens only for
+a person who may change the meeting (anyone else is told privately which roles may);
+when it was deleted from the calendar, the schedule view says so. A redraw keeps that
+first line. The scheduled view's Cancel button, confirmed in Slack's dialog, shows a
+working view, runs ``cancel`` on the meeting the button names, and ends on the outcome,
+the refusal or the failure. Its Reschedule button pushes the reschedule view once the person passes the role check
 (``prepare_reschedule``), or pushes the refusal naming the roles. The reschedule's
 submission answers a picked time in the past as a field error; otherwise it acks
 with the working view, runs ``reschedule`` (role-checked again), replaces the pushed
@@ -49,15 +53,17 @@ from contracts.slack.models import CommandPayload, CommandResponse
 from contracts.slack.registrar import SlackCommandRegistrar
 from contracts.slack.reply import SlackReplySender
 from features.incident.common.vocabulary import SCHEDULE_POSTMORTEM_ACTION_ID, IncidentRole
-from features.incident.core.api import ScheduledMeeting
+from features.incident.core.api import check_incident_role
 from features.incident.postmortem import providers
 from features.incident.postmortem.domain import HolidayLookupFailure, SlotPolicy
 from features.incident.postmortem.entrypoints.scope import IncidentScope, incident_scope, language_policy, shared_languages
 from features.incident.postmortem.entrypoints.slack_views import (
+    CANCEL_ACTION_ID,
     OPTIONAL_ACTION_ID,
     OPTIONAL_BLOCK_ID,
     PICK_ACTION_ID,
     PICK_BLOCK_ID,
+    PREVIOUS_BLOCK_ID,
     REPLACE_ACTION_ID,
     REPLACE_BLOCK_ID,
     REPLACE_VALUE,
@@ -74,6 +80,7 @@ from features.incident.postmortem.entrypoints.slack_views import (
     SCHEDULE_CALLBACK_ID,
     START_AFTER_ACTION_ID,
     START_AFTER_BLOCK_ID,
+    build_cancel_outcome_view,
     build_error_view,
     build_outcome_view,
     build_reschedule_outcome_view,
@@ -81,16 +88,20 @@ from features.incident.postmortem.entrypoints.slack_views import (
     build_schedule_view,
     build_scheduled_view,
     build_working_view,
+    previous_line,
     read_metadata,
+    refusal_text,
 )
 from features.incident.postmortem.entrypoints.texts import DOMAIN, CatalogueScheduleTexts, text
 from features.incident.postmortem.service.meeting import (
+    CancelRequest,
     Invitees,
     MeetingState,
     MeetingView,
     RescheduleOutcome,
     RescheduleRequest,
     RescheduleState,
+    cancel,
     current_meeting,
     meeting_state,
     prepare_reschedule,
@@ -100,6 +111,7 @@ from features.incident.postmortem.service.schedule import (
     SchedulePorts,
     SchedulePrefill,
     ScheduleRequest,
+    as_failure,
     prepare_schedule,
     preview,
     schedule,
@@ -147,6 +159,9 @@ def register(registrar: SlackCommandRegistrar, scopes: ServiceScopeOpener) -> No
     def _reschedule_press(ack: Callable[..., Any], body: dict[str, Any]) -> None:
         handle_reschedule_press(ack, body, registrar.reply, scopes)
 
+    def _cancel_press(ack: Callable[..., Any], body: dict[str, Any]) -> None:
+        handle_cancel_press(ack, body, registrar.reply, scopes)
+
     def _reschedule_submit(ack: Callable[..., Any], body: dict[str, Any]) -> None:
         handle_reschedule_submission(ack, body, registrar.reply, scopes)
 
@@ -163,6 +178,7 @@ def register(registrar: SlackCommandRegistrar, scopes: ServiceScopeOpener) -> No
         registrar.register_block_action(action_id, _preview)
     registrar.register_view_submission(SCHEDULE_CALLBACK_ID, _submit)
     registrar.register_block_action(RESCHEDULE_ACTION_ID, _reschedule_press)
+    registrar.register_block_action(CANCEL_ACTION_ID, _cancel_press)
     registrar.register_view_submission(RESCHEDULE_CALLBACK_ID, _reschedule_submit)
     registrar.register_block_action(SCHEDULE_POSTMORTEM_ACTION_ID, _press)
     registrar.register_attachment_action(SCHEDULE_ATTACHMENT_ID, _press, legacy_callback_values=LEGACY_SCHEDULE_VALUES)
@@ -179,8 +195,8 @@ def handle_schedule_command(payload: CommandPayload, reply: SlackReplySender, sc
 
     Returns:
         An empty ephemeral response once the view opened; otherwise a private line in
-        the invoker's language: how to use the command, not an incident, or the view
-        could not open.
+        the invoker's language: how to use the command, not an incident, who may book a
+        follow-up, or the view could not open.
     """
     languages = language_policy(scopes).reply_languages(payload.user_locale)
     log = logger.bind(command="incident_schedule", user_id=payload.user_id, channel_id=payload.channel_id)
@@ -262,6 +278,7 @@ def handle_preview(ack: Callable[..., Any], body: dict[str, Any], reply: SlackRe
         overview=previewed.data if previewed.is_success else None,
         start_after_days=picks.start_after_days,
         preview_failed=not previewed.is_success,
+        previous=_shown_previous(view),
     )
     hash_ = view.get("hash")
     updated = reply.update_view(view_id=str(view.get("id", "")), view=redrawn, hash=str(hash_) if hash_ else None)
@@ -286,9 +303,11 @@ def handle_schedule_submission(
     ack(response_action="update", view=build_working_view(languages=languages, channel_id=channel_id))
     user_id = str((body.get("user") or {}).get("id", ""))
     log = logger.bind(operation="postmortem_schedule_submission", user_id=user_id, channel_id=channel_id)
+    roles: Collection[IncidentRole] = ()
     # The working view is up from here: anything that raises ends on the failure view, never on it.
     try:
         settings = get_incident_postmortem_settings()
+        roles = settings.meeting_change_roles
         picks = _picks(view, settings)
         policy = providers.slot_policy()
         with incident_scope(scopes, channel_id) as scope:
@@ -309,6 +328,8 @@ def handle_schedule_submission(
                     holiday_failure=settings.holiday_lookup_failure,
                     texts=texts,
                     meeting_tenant=scope.meeting_tenant,
+                    roles=roles,
+                    max_meetings=settings.max_meetings,
                 )
             )
     except Exception:
@@ -319,7 +340,8 @@ def handle_schedule_submission(
         shown = build_outcome_view(result.data, languages=languages, channel_id=channel_id, policy=policy)
     else:
         log.warning("postmortem_schedule_refused", operation_status=result.status.value, error_code=result.error_code)
-        shown = build_error_view(_refusal_key(result), languages=languages, channel_id=channel_id)
+        key = _refusal_key(result, role="error.follow_up_role_required")
+        shown = build_error_view(key, languages=languages, channel_id=channel_id, roles=roles)
     updated = reply.update_view(view_id=str(view.get("id", "")), view=shown)
     if not updated.is_success:
         log.warning("postmortem_schedule_outcome_not_shown", error_code=updated.error_code)
@@ -336,48 +358,108 @@ def _open_view(
 ) -> str | None:
     """Open the scheduled view of an upcoming meeting, else the prefilled schedule view; return the refusal to tell privately."""
     policy = providers.slot_policy()
+    settings = get_incident_postmortem_settings()
+    roles = settings.meeting_change_roles
     now = datetime.now(UTC)
     with incident_scope(scopes, channel_id) as scope:
-        prefill, upcoming = asyncio.run(_opening(scope, opener, now, log))
+        prefill, current = asyncio.run(_opening(scope, opener, roles, now, log))
     if not prefill.is_success or prefill.data is None:
         log.warning("postmortem_schedule_refused", operation_status=prefill.status.value, error_code=prefill.error_code)
-        return _render(_refusal_key(prefill), languages)
-    if upcoming is not None:
-        view = build_scheduled_view(upcoming, languages=languages, channel_id=channel_id, policy=policy)
+        return refusal_text(_refusal_key(prefill, role="error.follow_up_role_required"), languages, roles)
+    if current.state is MeetingState.UPCOMING and current.meeting is not None:
+        view = build_scheduled_view(current.meeting, languages=languages, channel_id=channel_id, policy=policy)
     else:
         view = build_schedule_view(
             languages=languages,
             channel_id=channel_id,
             required=prefill.data.required,
             optional=prefill.data.optional,
-            settings=get_incident_postmortem_settings(),
+            settings=settings,
             policy=policy,
             now=now,
+            previous=previous_line(current, languages=languages, policy=policy),
         )
     opened = reply.open_view(trigger_id=trigger_id, view=view)
     if not opened.is_success:
         log.warning("postmortem_schedule_open_failed", error=opened.message, error_code=opened.error_code)
         return _render("command.open_failed", languages)
-    log.info("postmortem_schedule_opened", incident_id=prefill.data.incident.id, upcoming=upcoming is not None)
+    log.info("postmortem_schedule_opened", incident_id=prefill.data.incident.id, meeting_state=current.state.value)
     return None
 
 
 async def _opening(
-    scope: IncidentScope, opener: str, now: datetime, log: structlog.stdlib.BoundLogger
-) -> tuple[OperationResult[SchedulePrefill], ScheduledMeeting | None]:
-    """The schedule view's prefill and the incident's upcoming meeting, if any.
+    scope: IncidentScope,
+    opener: str,
+    roles: Collection[IncidentRole],
+    now: datetime,
+    log: structlog.stdlib.BoundLogger,
+) -> tuple[OperationResult[SchedulePrefill], MeetingView]:
+    """The schedule view's prefill and where the incident's meeting stands.
 
-    Without a meeting reference the calendar is not touched. A meeting that cannot be read opens the schedule view (logged at warning): its
-    submission reads the meeting again and shows it.
+    Without a meeting reference the calendar is not touched. After an ended meeting the
+    prefill is the role refusal for an opener who may not book a follow-up. A meeting
+    that cannot be read opens the schedule view (logged at warning): its submission reads
+    the meeting again, and checks the role again.
     """
+    none = MeetingView(MeetingState.NONE)
     prefill = await prepare_schedule(scope.incidents, providers.incident_conversation(), scope.conversation, opener=opener)
     if not prefill.is_success or prefill.data is None or prefill.data.incident.postmortem_meeting is None:
-        return prefill, None
+        return prefill, none
     state = await meeting_state(providers.meeting_scheduler(), prefill.data.incident, now=now)
     if not state.is_success or state.data is None:
         log.warning("postmortem_meeting_state_unreadable", error_code=state.error_code)
-        return prefill, None
-    return prefill, state.data.meeting if state.data.state is MeetingState.UPCOMING else None
+        return prefill, none
+    if state.data.state is MeetingState.ENDED:
+        allowed = check_incident_role(prefill.data.incident, opener, roles)
+        if not allowed.is_success:
+            return as_failure(allowed), state.data
+    return prefill, state.data
+
+
+def handle_cancel_press(
+    ack: Callable[..., Any], body: dict[str, Any], reply: SlackReplySender, scopes: ServiceScopeOpener
+) -> None:
+    """Handle the scheduled view's confirmed Cancel button: show the working view, cancel, then show the outcome.
+
+    Args:
+        ack: Bolt ack callable, called first.
+        body: The ``block_actions`` payload of the scheduled view; the button's value names the meeting.
+        reply: Interface used to replace the scheduled view.
+        scopes: Opens the service scope the incident store is built in.
+    """
+    ack()
+    view = body.get("view") or {}
+    view_id = str(view.get("id", ""))
+    channel_id, languages = _metadata(view, scopes)
+    user_id = str((body.get("user") or {}).get("id", ""))
+    meeting_id = next((str(a.get("value", "")) for a in body.get("actions") or () if a.get("action_id") == CANCEL_ACTION_ID), "")
+    log = logger.bind(operation="postmortem_cancel_press", user_id=user_id, channel_id=channel_id)
+    working = build_working_view(languages=languages, channel_id=channel_id, key="cancel.working", title="cancel.title")
+    started = reply.update_view(view_id=view_id, view=working)
+    if not started.is_success:
+        log.info("postmortem_cancel_working_not_shown", error_code=started.error_code)
+    roles: Collection[IncidentRole] = ()
+    # The working view is up from here: anything that raises ends on the failure view, never on it.
+    try:
+        roles = get_incident_postmortem_settings().meeting_change_roles
+        policy = providers.slot_policy()
+        request = CancelRequest(user_id=user_id, meeting_id=meeting_id, now=datetime.now(UTC))
+        with incident_scope(scopes, channel_id) as scope:
+            texts = CatalogueScheduleTexts(shared_languages(language_policy(scopes), scope.conversation), policy)
+            result = asyncio.run(cancel(_ports(scope), scope.conversation, request, texts=texts, roles=roles))
+    except Exception:
+        log.exception("postmortem_cancel_crashed")
+        result = OperationResult.permanent_error("the cancel raised", "POSTMORTEM_CANCEL_CRASHED")
+    if result.is_success and result.data is not None:
+        log.info("postmortem_cancel_done", state=result.data.state.value)
+        shown = build_cancel_outcome_view(result.data, languages=languages, channel_id=channel_id, policy=policy)
+    else:
+        log.warning("postmortem_cancel_refused", operation_status=result.status.value, error_code=result.error_code)
+        key = _refusal_key(result, failed="error.cancel_failed")
+        shown = build_error_view(key, languages=languages, channel_id=channel_id, roles=roles, title="cancel.title")
+    updated = reply.update_view(view_id=view_id, view=shown)
+    if not updated.is_success:
+        log.warning("postmortem_cancel_outcome_not_shown", error_code=updated.error_code)
 
 
 def handle_reschedule_press(
@@ -593,6 +675,12 @@ def _read_picks(
     )
 
 
+def _shown_previous(view: Mapping[str, Any]) -> str | None:
+    """The line about the previous meeting the open view shows, so a redraw keeps it without a calendar call."""
+    blocks = view.get("blocks") or ()
+    return next((str(block["text"]["text"]) for block in blocks if block.get("block_id") == PREVIOUS_BLOCK_ID), None)
+
+
 def _picked(view: Mapping[str, Any]) -> datetime | None:
     """The time the person picked (Slack sends epoch seconds), or ``None``."""
     raw = _value(view, PICK_BLOCK_ID, PICK_ACTION_ID).get("selected_date_time")
@@ -618,12 +706,13 @@ def _metadata(view: Mapping[str, Any], scopes: ServiceScopeOpener) -> tuple[str,
         return "", language_policy(scopes).reply_languages(None)
 
 
-def _refusal_key(result: OperationResult[Any]) -> str:
+def _refusal_key(result: OperationResult[Any], *, role: str = "error.role_required", failed: str = "error.failed") -> str:
+    """The catalogue key of a refusal; ``role`` and ``failed`` are the action's own role refusal and failure."""
     if result.error_code == ErrorCode.NOT_AN_INCIDENT:
         return "error.not_an_incident"
     if result.error_code == ErrorCode.INCIDENT_ROLE_REQUIRED:
-        return "error.role_required"
-    return "error.failed"
+        return role
+    return failed
 
 
 def _tell(reply: SlackReplySender, channel_id: str, user_id: str, line: str, log: structlog.stdlib.BoundLogger) -> None:

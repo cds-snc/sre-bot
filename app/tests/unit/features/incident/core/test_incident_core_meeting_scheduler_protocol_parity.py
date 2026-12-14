@@ -82,6 +82,15 @@ async def test_create_then_get_returns_the_booked_meeting(scheduler: MeetingSche
     assert read.data.video_url is not None
 
 
+async def test_a_keys_meeting_id_is_known_without_its_meeting_before_and_after_a_deletion(scheduler: MeetingScheduler) -> None:
+    before = scheduler.meeting_id("key-1")
+    created = await scheduler.create(_request("key-1"))
+    assert created.data is not None
+    await scheduler.delete(created.data.meeting.id)
+
+    assert before == created.data.meeting.id == scheduler.meeting_id("key-1")
+
+
 async def test_the_meeting_id_depends_only_on_the_key(scheduler: MeetingScheduler) -> None:
     first = await scheduler.create(_request("key-1"))
     replay = await scheduler.create(_request("key-1"))
