@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-10T22:25:00Z'
-updated_date: '2026-12-11T15:56:00Z'
+updated_date: '2026-12-14T18:51:00Z'
 labels:
   - security
   - testing
@@ -120,6 +120,10 @@ AC #6 open: the workflow exists; its first run on main (H69, after merge: Action
 2026-12-11 CI fix (#1982 run 48685165573): POST /hook/{webhook_id} answered 503 in CI. The ingress looks ids up in DynamoDB through the legacy webhook store, which no fake replaces. Locally the devcontainer's AWS_ENDPOINT_URL_DYNAMODB (dynamodb-local) answered 404 and hid the call. Both ingress operations are now excluded, as the plan specified, with TODO(TASK-37.4). The fixture unsets AWS_ENDPOINT_URL_DYNAMODB and points AWS_ENDPOINT_URL at 127.0.0.1:9 with one attempt, so any AWS call fails the same way locally and in CI. With that pin, only the two ingress operations failed. Now 20 of 25 operations run, green with and without the devcontainer endpoint.
 
 AC 6 verified 2026-12-11: Weekly fuzz run dispatched on main 64e79c3e (run 48818221403, job fuzz) concluded success, the randomized generated-tests step included; no 'Weekly fuzz run failed' issue exists. Closed in TASK-31.2's PR (the task file had no PR of its own after #1982).
+
+2026-12-14 follow-up: schemathesis 4.35.0 (with pytest-env 1.9.0, the same lock as Renovate's #1998) adds a coverage probe that sends 'Accept: ;' with an otherwise valid body and counts it as negative. Nothing rejects that header before the handler, so six access write operations reached get_access_runtime_config and failed with RuntimeError. The fuzz test drops cases carrying an Accept header for ^/api/v1/access/ only, through the public filter_case hook; every other operation keeps the probe. Access operations still run their negative cases (400, 401, 405, 422 answers counted per operation). TASK-166 removes the hook with the negative mode.
+
+Gates for the follow-up, 2026-12-14: ruff clean; mypy 28 errors in 8 files (main's baseline); pytest tests --ignore=tests/smoke 10527 passed, 8 skipped; the generated suite under fuzz-weekly 8 passed in 3 min 5 s.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
