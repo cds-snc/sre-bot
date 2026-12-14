@@ -741,7 +741,7 @@ class SlackIncidentConversation:
         return OperationResult.success(not channel.get("is_archived") and channel.get("is_member") is True)
 
     async def is_private(self, conversation: ConversationReference) -> OperationResult[bool]:
-        """Say whether the channel is private, from ``conversations.info``."""
+        """Say whether the channel is private, from ``conversations.info``; an answer that does not say is INVALID_RESPONSE."""
         if conversation.system is not WorkplaceSystem.SLACK:
             return _conversation_unsupported(conversation)
         try:
@@ -749,7 +749,10 @@ class SlackIncidentConversation:
         except SlackApiError as exc:
             return _conversation_failure("is_private", conversation, exc)
         channel: Mapping[str, Any] = response.get("channel") or {}
-        return OperationResult.success(channel.get("is_private") is True)
+        private = channel.get("is_private")
+        if not isinstance(private, bool):
+            return OperationResult.permanent_error("Slack did not say whether the channel is private", ErrorCode.INVALID_RESPONSE)
+        return OperationResult.success(private)
 
 
 def build_incident_conversation() -> SlackIncidentConversation:
