@@ -84,6 +84,7 @@ incident_response:
   show.label.end_impact_time: "Fin de l'impact"
   show.security.yes: "Oui"
   show.security.no: "Non"
+  show.security.role_required: "L'indicateur de sécurité n'a pas été modifié. Seule une personne ayant l'un de ces rôles peut le désactiver : {roles}. Si personne n'a ces rôles, la personne qui a déclaré l'incident peut le faire. Utilisez `/sre incident roles manage` pour attribuer les rôles."
   show.role.incident_commander: "Commandant d'incident"
   show.role.operations_lead: "Responsable des opérations"
   show.role.communications_lead: "Responsable des communications"

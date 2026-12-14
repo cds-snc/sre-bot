@@ -6,15 +6,20 @@ update modal changes (entrypoints/slack_show.py); the status field goes through
 
 The record write is the commit point (decisions/incident-management.md): a
 refused command check or a failed record write returns that failure and writes
-and posts nothing. The list sheet projects the three times (F to J), so a change
-naming one of them writes the time cells of the incident's list row (its full
-row when it has none keyed), never its status; any other change skips it. A lost guard is already re-read and recomputed once inside the store,
-so nothing here retries (decisions/outbound-clients.md). The notice goes to the
-record's conversation only when it is writable; a failed list write or a failed
-or skipped notice is reported and never rolls the record back. Repeating a value writes no change and
-posts the notice again.
+and posts nothing. Turning the security flag off lets more people see the
+incident, so it needs one of the configured incident roles; turning it on is
+open to everyone (decisions/incident-coordination.md). Each change of the flag
+is logged with who made it. The list sheet projects the three times (F to J), so
+a change naming one of them writes the time cells of the incident's list row (its
+full row when it has none keyed), never its status; any other change skips it. A
+lost guard is already re-read and recomputed once inside the store, so nothing
+here retries (decisions/outbound-clients.md). The notice goes to the record's
+conversation only when it is writable; a failed list write or a failed or skipped
+notice is reported and never rolls the record back. Repeating a value writes no
+change and posts the notice again.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -22,6 +27,7 @@ import structlog
 
 from contracts.languages import MultilingualText
 from contracts.operations import OperationResult
+from features.incident.common.vocabulary import IncidentRole
 from features.incident.core.api import (
     ConversationReference,
     Incident,
@@ -29,6 +35,7 @@ from features.incident.core.api import (
     IncidentConversation,
     IncidentListProjection,
     IncidentStore,
+    check_incident_role,
     find_incident_for_conversation,
 )
 from features.incident.response.service.status import StageOutcome, StageResult, channel_stage, stage_result
@@ -59,6 +66,7 @@ async def update_fields(
     by: str,
     at: datetime,
     notice: str | MultilingualText,
+    security_flag_change_roles: Collection[IncidentRole],
 ) -> OperationResult[FieldsChange]:
     """Write ``changes`` to the conversation's incident, then its list row on a time change, then post ``notice``.
 
@@ -71,10 +79,12 @@ async def update_fields(
         by: Platform user id of who made the change; the severity entry's author.
         at: When the change is made.
         notice: The text posted to the record's conversation, rendered by the caller.
+        security_flag_change_roles: The incident roles that may turn the security flag off; at least one.
 
     Returns:
         The committed change with the list's and the notice's outcomes; the
-        command check's refusal or the record write's failure, with nothing
+        command check's refusal, ``INCIDENT_ROLE_REQUIRED`` when ``by`` may not
+        turn the security flag off, or the record write's failure, with nothing
         written or posted.
 
     Raises:
@@ -87,12 +97,28 @@ async def update_fields(
         )
     log = logger.bind(incident_id=found.data.id, fields=sorted(changes.named()))
 
-    written = await incidents.update_fields(found.data.id, changes, by=by, at=at)
+    flag = changes.named().get("security_incident", found.data.security_incident)
+    flag_changes = flag is not found.data.security_incident
+    role: IncidentRole | None = None
+    if flag_changes and flag is False:
+        allowed = check_incident_role(found.data, by, security_flag_change_roles)
+        if not allowed.is_success:
+            return OperationResult.error(status=allowed.status, message=allowed.message or "", error_code=allowed.error_code)
+        role = allowed.data
+
+    # What the role check read has to hold at the write too: a role moved, or the flag turned on, in between is a conflict.
+    checked = {"security_incident", *security_flag_change_roles} if changes.named().get("security_incident") is False else set()
+    written = await incidents.update_fields(
+        found.data.id, changes, by=by, at=at, expected={field: getattr(found.data, field) for field in sorted(checked)}
+    )
     if not written.is_success or written.data is None:
         log.warning("incident_fields_record_write_failed", operation_status=written.status.value, error_code=written.error_code)
         return OperationResult.error(
             status=written.status, message=written.message or "", error_code=written.error_code, retry_after=written.retry_after
         )
+
+    if flag_changes:
+        log.info("incident_security_flag_changed", user_id=by, security_incident=flag, role=role.value if role else None)
 
     listed = (
         stage_result(await projection.update_times(written.data))

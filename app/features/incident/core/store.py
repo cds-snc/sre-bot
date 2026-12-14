@@ -29,6 +29,7 @@ import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, fields, replace
 from datetime import datetime
+from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
 import structlog
@@ -396,13 +397,24 @@ class IncidentStore(Protocol):
         ...
 
     async def update_fields(
-        self, incident_id: str, changes: IncidentChanges, *, by: str, at: datetime
+        self,
+        incident_id: str,
+        changes: IncidentChanges,
+        *,
+        by: str,
+        at: datetime,
+        expected: Mapping[str, object] | None = None,
     ) -> OperationResult[Incident]:
         """Write the fields ``changes`` names and return the updated incident.
 
         A severity change then appends one ``severity_changed`` timeline entry by
         ``by`` at ``at``, with an id derived from the change and ``at``. A failed
         entry is retried once, then logged; it never rolls the field back.
+
+        ``expected`` names record fields with the values the caller decided on, for a change
+        allowed only because of them (who holds a role). The write is refused as
+        INCIDENT_RECORD_CONFLICT when the record holds others, up to the write itself;
+        fields already as asked are a success whatever it holds.
 
         Raises:
             ValueError: ``by`` is blank or ``at`` is naive.
@@ -772,7 +784,15 @@ class _RecordIncidentStoreCalls:
             return current
         return self._conflict(incident_id, operation="replace_reference", kind=kind.value)
 
-    def update_fields(self, incident_id: str, changes: IncidentChanges, *, by: str, at: datetime) -> OperationResult[Incident]:
+    def update_fields(
+        self,
+        incident_id: str,
+        changes: IncidentChanges,
+        *,
+        by: str,
+        at: datetime,
+        expected: Mapping[str, object] | None = None,
+    ) -> OperationResult[Incident]:
         """Write the named fields through the guarded write, then append the severity entry when severity changed.
 
         Raises:
@@ -780,7 +800,10 @@ class _RecordIncidentStoreCalls:
         """
         validate_field_update(by, at)
         written = self._guarded_write(
-            incident_id, operation="update_fields", desire=lambda current: apply_changes(current, changes)
+            incident_id,
+            operation="update_fields",
+            desire=lambda current: apply_changes(current, changes),
+            holding=expected or {},
         )
         if written.data is None:
             return _refusal(written)
@@ -812,12 +835,19 @@ class _RecordIncidentStoreCalls:
         return _refusal(written) if written.data is None else OperationResult.success(data=written.data.after)
 
     def _guarded_write(
-        self, incident_id: str, *, operation: str, desire: Callable[[Incident], Incident], at: datetime | None = None
+        self,
+        incident_id: str,
+        *,
+        operation: str,
+        desire: Callable[[Incident], Incident],
+        at: datetime | None = None,
+        holding: Mapping[str, object] = MappingProxyType({}),
     ) -> OperationResult[_Written]:
         """Read the item, compute the change from it, then put any upgrade binding and send one guarded update.
 
         A lost guard reads and recomputes once; a second loss is a conflict.
-        ``at`` is the reopen time when the change reopens the incident.
+        ``at`` is the reopen time when the change reopens the incident. ``holding`` names
+        fields the record must hold, read and at the write; other values are a conflict.
         """
         if not incident_id.strip():
             return no_such_incident()
@@ -827,7 +857,7 @@ class _RecordIncidentStoreCalls:
                 return no_such_incident()
             if not read.is_success:
                 return self._failed(read, operation=operation)
-            planned = self._plan_write(read.data or {}, desire, at=at, operation=operation)
+            planned = self._plan_write(read.data or {}, desire, at=at, operation=operation, holding=holding)
             if isinstance(planned, OperationResult):
                 return planned
             if not planned.changes:
@@ -852,7 +882,13 @@ class _RecordIncidentStoreCalls:
         return record_conflict()
 
     def _plan_write(
-        self, item: Mapping[str, Any], desire: Callable[[Incident], Incident], *, at: datetime | None, operation: str
+        self,
+        item: Mapping[str, Any],
+        desire: Callable[[Incident], Incident],
+        *,
+        at: datetime | None,
+        operation: str,
+        holding: Mapping[str, object],
     ) -> _PlannedWrite | OperationResult[_Written]:
         """Return the guarded update that applies ``desire`` to ``item``, upgrading it when below the current version."""
         incident_id = str(item.get("id"))
@@ -874,10 +910,12 @@ class _RecordIncidentStoreCalls:
         changes = record_changes(current.data, desire(current.data), at=at)
         if not changes:
             return _PlannedWrite(current.data, (), {}, None)
+        if not holds(current.data, holding):
+            return self._conflict(incident_id, operation=operation)
         expected: dict[str, Any] = {"record_version": RECORD_VERSION} if upgrade is None else dict(upgrade.expected)
         try:
-            for change in changes:
-                expected[change.attribute] = guard_value(change.attribute, item.get(change.attribute))
+            for attribute in (*(change.attribute for change in changes), *holding):
+                expected[attribute] = guard_value(attribute, item.get(attribute))
         except UnguardableValueError as exc:
             _log_unreadable(operation, incident_id, exc.field, None)
             return incident_record_unreadable()
@@ -1020,10 +1058,16 @@ class RecordIncidentStore(IncidentStore):
         )
 
     async def update_fields(
-        self, incident_id: str, changes: IncidentChanges, *, by: str, at: datetime
+        self,
+        incident_id: str,
+        changes: IncidentChanges,
+        *,
+        by: str,
+        at: datetime,
+        expected: Mapping[str, object] | None = None,
     ) -> OperationResult[Incident]:
         """Apply a field update, guarded on ``record_version`` and the read values it changes."""
-        return await asyncio.to_thread(self._calls.update_fields, incident_id, changes, by=by, at=at)
+        return await asyncio.to_thread(self._calls.update_fields, incident_id, changes, by=by, at=at, expected=expected)
 
     async def set_roles(self, incident_id: str, roles: Mapping[IncidentRole, str | None]) -> OperationResult[Incident]:
         """Give each named role its holder (``None`` unassigns it); other roles stay."""
@@ -1079,6 +1123,11 @@ def _store_failure[T](
 def apply_changes(current: Incident, changes: IncidentChanges) -> Incident:
     """Return ``current`` with the fields ``changes`` names; shared by the real store and the fake."""
     return replace(current, **changes.named())
+
+
+def holds(current: Incident, expected: Mapping[str, object]) -> bool:
+    """Whether ``current`` has every value ``expected`` names; shared by the real store and the fake."""
+    return all(getattr(current, field) == value for field, value in expected.items())
 
 
 def apply_roles(current: Incident, roles: Mapping[IncidentRole, str | None]) -> Incident:

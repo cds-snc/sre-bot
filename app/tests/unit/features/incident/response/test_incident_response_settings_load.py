@@ -11,7 +11,9 @@ non-public like the handbook id. A declared incident's initial status is a setti
 in base.toml, so an organisation changes it in configuration, never in code; only an open status
 is accepted. The list rebuild keys are declared in base.toml with the mode off; no environment
 file sets them, so each resolves the rebuild off at 07:00 UTC with a 600 s lease. The incident API's
-page sizes are declared in base.toml, and a default above the maximum is refused.
+page sizes are declared in base.toml, and a default above the maximum is refused. The roles that
+may turn the security flag off are organisation policy: the incident commander by default, at least
+one, each named once.
 A value outside its range fails naming the key. An unknown key fails naming it.
 """
 
@@ -23,7 +25,7 @@ from pathlib import Path
 import pytest
 
 from contracts.configuration import ConfigurationError, install_configuration_files, uninstall_configuration_files
-from features.incident.common.vocabulary import IncidentStatus
+from features.incident.common.vocabulary import IncidentRole, IncidentStatus
 from features.incident.response.settings import (
     IncidentResponseSettings,
     ListRebuildMode,
@@ -39,6 +41,7 @@ _SLACK_IDS = ("announcement_channel_id", "security_group_id", "policy_group_id",
 _UPGRADE_KEYS = {"upgrade_mode": "off", "upgrade_interval_minutes": 30, "upgrade_lease_ttl_seconds": 900}
 _REBUILD_KEYS = {"list_rebuild_mode": "off", "list_rebuild_schedule": "07:00", "list_rebuild_lease_ttl_seconds": 600}
 _DECLARE_KEYS = {"initial_status": "Open"}
+_SECURITY_KEYS = {"security_flag_change_roles": ["incident_commander"]}
 _API_KEYS = {"api_page_size_default": 50, "api_page_size_max": 200}
 _NUDGE_KEYS = {"stale_nudge_schedule": "16:00", "stale_after_days": 14, "stale_nudge_lease_ttl_seconds": 1800}
 _SUMMARY_KEYS = {
@@ -65,6 +68,7 @@ def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             *_UPGRADE_KEYS,
             *_REBUILD_KEYS,
             *_DECLARE_KEYS,
+            *_SECURITY_KEYS,
             *_NUDGE_KEYS,
             *_SUMMARY_KEYS,
             *_API_KEYS,
@@ -83,6 +87,7 @@ def test_base_declares_every_id_empty_and_the_upgrade_keys_at_their_defaults() -
     assert base["incident_response"] == {
         **dict.fromkeys((*_SLACK_IDS, *_FIELDS), ""),
         **_DECLARE_KEYS,
+        **_SECURITY_KEYS,
         **_NUDGE_KEYS,
         **_SUMMARY_KEYS,
         **_UPGRADE_KEYS,
@@ -312,3 +317,23 @@ def test_a_summary_value_below_one_fails_naming_the_key(monkeypatch: pytest.Monk
 def test_a_default_page_above_the_largest_page_is_refused() -> None:
     with pytest.raises(ConfigurationError, match="api_page_size"):
         IncidentResponseSettings(api_page_size_default=11, api_page_size_max=10)
+
+
+def test_the_incident_commander_turns_the_security_flag_off_by_default() -> None:
+    assert IncidentResponseSettings().security_flag_change_roles == (IncidentRole.INCIDENT_COMMANDER,)
+
+
+def test_the_roles_that_turn_the_security_flag_off_are_changed_in_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INCIDENT_RESPONSE__SECURITY_FLAG_CHANGE_ROLES", '["policy_lead", "incident_commander"]')
+
+    assert IncidentResponseSettings().security_flag_change_roles == (IncidentRole.POLICY_LEAD, IncidentRole.INCIDENT_COMMANDER)
+
+
+@pytest.mark.parametrize("value", ["[]", '["incident_commander", "incident_commander"]', '["scribe"]'])
+def test_security_flag_roles_that_are_empty_repeated_or_unknown_fail_naming_the_key(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("INCIDENT_RESPONSE__SECURITY_FLAG_CHANGE_ROLES", value)
+
+    with pytest.raises(ConfigurationError, match="security_flag_change_roles"):
+        IncidentResponseSettings()

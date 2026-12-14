@@ -176,6 +176,41 @@ async def test_a_guard_lost_twice_is_a_conflict_and_the_other_writer_wins() -> N
     assert stored.title == "Renamed by another writer 2"
 
 
+async def test_a_change_decided_on_other_values_is_a_conflict(store: IncidentStore) -> None:
+    """The record no longer holds what the caller decided on, so nothing is written."""
+    result = await store.update_fields(
+        INCIDENT_ID, IncidentChanges(title="x"), by=BY, at=AT, expected={"incident_commander": "U0FORMER"}
+    )
+
+    assert result.error_code == ErrorCode.INCIDENT_RECORD_CONFLICT
+    stored = (await store.get(INCIDENT_ID)).data
+    assert stored is not None
+    assert stored.title == f"Incident {INCIDENT_ID}"
+
+
+async def test_a_change_decided_on_the_stored_values_is_written_and_replays(store: IncidentStore) -> None:
+    """The replay succeeds even when the expected value has moved since: the fields already are as asked."""
+    changes = IncidentChanges(title="x")
+
+    first = await store.update_fields(INCIDENT_ID, changes, by=BY, at=AT, expected={"incident_commander": None})
+    replayed = await store.update_fields(INCIDENT_ID, changes, by=BY, at=AT, expected={"incident_commander": "U0FORMER"})
+
+    assert first.is_success
+    assert replayed.data == first.data
+
+
+async def test_the_values_decided_on_are_part_of_the_write_guard() -> None:
+    """A writer that changes one between the store's read and its write makes the write miss."""
+    records = GuardSpy()
+    store = record_incident_store(records)
+    assert (await store.create(declared_incident(INCIDENT_ID))).is_success
+
+    await store.update_fields(INCIDENT_ID, IncidentChanges(title="x"), by=BY, at=AT, expected={"incident_commander": None})
+
+    _, expected = records.updates[0]
+    assert expected == {"record_version": RECORD_VERSION, "title": f"Incident {INCIDENT_ID}", "incident_commander": None}
+
+
 async def test_a_missing_incident_is_not_an_incident(store: IncidentStore) -> None:
     """An unknown id is NOT_FOUND, nothing is written."""
     result = await store.update_fields("inc-missing", IncidentChanges(title="x"), by=BY, at=AT)

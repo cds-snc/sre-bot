@@ -4,6 +4,7 @@ title: Production roles that open the incident read API
 status: To Do
 assignee: []
 created_date: '2026-12-14T20:23:00Z'
+updated_date: '2026-12-14T20:52:00Z'
 labels:
   - incident
 milestone: m-7
@@ -27,3 +28,9 @@ Third slice of TASK-165.2, configuration only. Maps the named groups to incident
 - [ ] #2 The human has checked the members of both groups.
 - [ ] #3 A valid Backstage token reaches the API in production and the edge checks pass (TASK-163).
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-14 (human): for now only the admins may read security incidents over the API, so incident.read_restricted maps to them. Still to name when this is planned: which group that is, and who gets incident.read.
+<!-- SECTION:NOTES:END -->

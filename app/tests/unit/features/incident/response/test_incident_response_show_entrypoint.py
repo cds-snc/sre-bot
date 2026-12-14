@@ -9,11 +9,14 @@ they carry. Replies are read in the invoker's or the modal's locale from the rea
 catalogues, which the directory's conftest loads. Assertions read what users see (the views,
 the private lines, the channel's posts) and the stored record.
 
-Authorization: none beyond the command check (the channel's incident), as every response write.
+Authorization: the command check (the channel's incident), as every response write; turning the
+security flag off also needs a configured incident role, the incident commander unless a test
+sets another through the environment.
 """
 
 import asyncio
 import json
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -47,6 +50,7 @@ from features.incident.response.entrypoints.slack_show_views import (
     VALUE_ACTION_ID,
     WHEN_BLOCK_ID,
 )
+from features.incident.response.settings import get_incident_response_settings
 from tests.factories.incident import (
     GOOGLE_TENANT,
     SLACK_TENANT,
@@ -171,6 +175,14 @@ class _Surface:
 @pytest.fixture
 def surface(monkeypatch: pytest.MonkeyPatch) -> _Surface:
     return _Surface(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
+def _settings_read_per_test() -> Iterator[None]:
+    """The response settings are cached for the process; a test that sets a role must not leak it."""
+    get_incident_response_settings.cache_clear()
+    yield
+    get_incident_response_settings.cache_clear()
 
 
 def _text(view: dict[str, Any]) -> str:
@@ -447,6 +459,64 @@ def test_flipping_the_security_flag_writes_it_and_announces_it_with_no_other_act
         f"<@{USER_ID}> has updated the field security_incident to Yes\n<@{USER_ID}> a mis à jour le champ security_incident à Oui",
     )
     assert surface.private_lines() == []
+
+
+ROLE_REFUSAL_EN = (
+    "The security flag was not changed. Only someone holding one of these roles can turn it off: {roles}. "
+    "If nobody holds them, the person who declared the incident can. Use `/sre incident roles manage` to assign roles."
+)
+ROLE_REFUSAL_FR = (
+    "L'indicateur de sécurité n'a pas été modifié. Seule une personne ayant l'un de ces rôles peut le désactiver : {roles}. "
+    "Si personne n'a ces rôles, la personne qui a déclaré l'incident peut le faire. "
+    "Utilisez `/sre incident roles manage` pour attribuer les rôles."
+)
+
+
+def _seed_security_incident(surface: _Surface, **attributes: str) -> None:
+    seed_legacy_incident(
+        surface.records, CHANNEL_ID, incident_id="inc-1", report_url=REPORT_URL, security_incident=True, **attributes
+    )
+    assert surface.stored().security_incident is True
+
+
+@pytest.mark.parametrize(
+    ("locale", "line"),
+    [
+        ("en-US", ROLE_REFUSAL_EN.format(roles="Incident Commander")),
+        ("fr-FR", ROLE_REFUSAL_FR.format(roles="Commandant d'incident")),
+    ],
+)
+def test_turning_the_security_flag_off_without_the_role_is_refused_privately(surface: _Surface, locale: str, line: str) -> None:
+    _seed_security_incident(surface)
+    surface.show(locale=locale)
+    surface.press("security_incident")
+
+    surface.submit(surface.pushed(), option="no")
+
+    assert surface.stored().security_incident is True
+    assert surface.private_lines() == [line]
+    assert surface.posts() == ()
+
+
+def test_the_refusal_names_the_configured_roles(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INCIDENT_RESPONSE__SECURITY_FLAG_CHANGE_ROLES", '["incident_commander", "policy_lead"]')
+    get_incident_response_settings.cache_clear()
+    surface = _Surface(monkeypatch)
+    _seed_security_incident(surface)
+
+    surface.update("security_incident", option="no")
+
+    assert surface.private_lines() == [ROLE_REFUSAL_EN.format(roles="Incident Commander, Policy Lead")]
+
+
+def test_the_declarer_turns_the_security_flag_off_when_nobody_holds_the_role(surface: _Surface) -> None:
+    _seed_security_incident(surface, user_id=USER_ID)
+
+    surface.update("security_incident", option="no")
+
+    assert surface.stored().security_incident is False
+    assert surface.private_lines() == []
+    assert len(surface.posts()) == 1
 
 
 def test_submitting_a_status_moves_the_record_the_report_line_the_list_and_tells_the_channel(surface: _Surface) -> None:

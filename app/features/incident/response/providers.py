@@ -14,7 +14,7 @@ from contracts.languages import LanguagePolicy
 from contracts.records import RecordStore
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
-from features.incident.common.vocabulary import Severity
+from features.incident.common.vocabulary import IncidentRole, Severity
 from features.incident.core.api import (
     IncidentConversation,
     IncidentListProjection,
@@ -95,6 +95,11 @@ def placement_schedule_lookup() -> PlacementScheduleLookup:
 def offered_severities() -> tuple[Severity, ...]:
     """Return the severity levels offered for a new choice, in display order, read now."""
     return get_incident_core_settings().offered_severities
+
+
+def security_flag_change_roles() -> tuple[IncidentRole, ...]:
+    """Return the incident roles whose holders may turn the security flag off, read now."""
+    return get_incident_response_settings().security_flag_change_roles
 
 
 def oncall_lookup() -> OnCallLookup:

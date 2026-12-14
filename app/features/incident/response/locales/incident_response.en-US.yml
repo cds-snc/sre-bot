@@ -84,6 +84,7 @@ incident_response:
   show.label.end_impact_time: "End of Impact"
   show.security.yes: "Yes"
   show.security.no: "No"
+  show.security.role_required: "The security flag was not changed. Only someone holding one of these roles can turn it off: {roles}. If nobody holds them, the person who declared the incident can. Use `/sre incident roles manage` to assign roles."
   show.role.incident_commander: "Incident Commander"
   show.role.operations_lead: "Operations Lead"
   show.role.communications_lead: "Communications Lead"
