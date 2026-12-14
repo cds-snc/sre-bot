@@ -14,7 +14,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.records import RecordStore
 from features.incident.common.vocabulary import IncidentStatus
@@ -143,12 +142,26 @@ async def test_a_store_failure_is_classified_and_never_a_short_page(failing_call
     assert "raw backend text" not in (result.message or "")
 
 
-async def test_a_boundary_whose_opening_time_cannot_be_read_fails_the_read() -> None:
-    item = incident_item(_opened("a"))
-    item["opened_at"] = "not a time"
-    records = InMemoryRecordStore()
-    records.put(TABLE, item)
+@pytest.mark.parametrize("limit", [1, 2, 3])
+@pytest.mark.parametrize("opened_at", ["not a time", "2026-12-01T12:30:00", "", "zzz"])
+async def test_an_opening_time_that_cannot_be_read_never_ends_or_fails_the_listing(opened_at: str, limit: int) -> None:
+    """Wherever the broken times sort, at a page's boundary or inside it, the readable incidents are each read once."""
+    records = _records(_opened("a"), _opened("b", hours=1), _opened("c", hours=2))
+    for incident_id in ("broken-1", "broken-2"):
+        records.put(TABLE, incident_item(_opened(incident_id)) | {"opened_at": opened_at})
 
-    result = await record_incident_store(records, table=TABLE).list_open_page(limit=1)
+    pages = await _read_pages(record_incident_store(records, table=TABLE), limit=limit)
 
-    assert result.error_code == ErrorCode.INCIDENT_RECORD_UNREADABLE
+    assert [incident_id for page in pages for incident_id in page] == ["c", "b", "a"]
+
+
+@pytest.mark.parametrize("limit", [1, 2, 3])
+async def test_a_time_stored_in_another_form_is_read_once(limit: int) -> None:
+    """A readable time the store would write differently cannot bound a page, since it sorts beside its own instant."""
+    records = _records(_opened("a"), _opened("c", hours=2))
+    for incident_id in ("b-1", "b-2"):
+        records.put(TABLE, incident_item(_opened(incident_id)) | {"opened_at": "2026-12-01T13:00:00+00:00"})
+
+    pages = await _read_pages(record_incident_store(records, table=TABLE), limit=limit)
+
+    assert [incident_id for page in pages for incident_id in page] == ["c", "b-1", "b-2", "a"]

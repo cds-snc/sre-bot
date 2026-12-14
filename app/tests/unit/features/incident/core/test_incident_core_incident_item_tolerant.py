@@ -65,12 +65,13 @@ def test_an_absent_severity_is_not_rated_without_a_log() -> None:
 
 
 @pytest.mark.parametrize("stored", [5, -1, Decimal("1.5"), "1", True])
-def test_an_unreadable_severity_is_not_rated_and_logged(stored: object) -> None:
+def test_an_unreadable_severity_is_unknown_and_logged(stored: object) -> None:
     """Out of range, fractional, text or a bool: the incident reads with no severity and the field is logged."""
     with capture_logs() as logs:
         incident = _read(_item(severity=stored))
 
     assert incident.severity is None
+    assert incident.severity_unknown is True
     events = [log for log in logs if log["event"] == "incident_field_unreadable"]
     assert [(log["incident_id"], log["field"]) for log in events] == [(INCIDENT_ID, "severity")]
     assert events[0]["value"] == stored

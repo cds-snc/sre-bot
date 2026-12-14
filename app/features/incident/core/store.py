@@ -593,30 +593,35 @@ class _RecordIncidentStoreCalls:
         return OperationResult.success(data=incidents)
 
     def list_open_page(self, *, opened_before: datetime | None, limit: int) -> OperationResult[OpenIncidentPage]:
-        """Query the open index newest first; a full read may have cut its last instant, so that one is read whole."""
+        """Query the open index newest first; a full read may have cut its last instant, so that one is read whole.
+
+        A page ends only at a time the store would write itself. A last time that is unreadable, or stored in
+        another form, is read past instead, so one bad record never fails or repeats the listing.
+        """
         operation = "list_open_page"
-        before = None if opened_before is None else SortCondition(SortOperator.LT, format_stored_time(opened_before))
-        result = self._records.query(
-            self._table,
-            RecordQuery(partition=OPEN_BUCKET, sort=before, index="open", limit=limit, order=SortOrder.DESC),
-        )
-        if not result.is_success:
-            return self._failed(result, operation=operation)
-        items: list[Mapping[str, Any]] = list(result.data or [])
+        before = None if opened_before is None else format_stored_time(opened_before)
+        items: list[Mapping[str, Any]] = []
         more_before: datetime | None = None
-        if len(items) >= limit:
-            last = items[-1]["opened_at"]
-            more_before = _opened_at(items[-1])
-            if more_before is None:
-                _log_unreadable(operation, items[-1].get("id"), "opened_at", None)
-                return incident_record_unreadable()
+        while more_before is None:
+            sort = None if before is None else SortCondition(SortOperator.LT, before)
+            read = self._records.query(
+                self._table, RecordQuery(partition=OPEN_BUCKET, sort=sort, index="open", limit=limit, order=SortOrder.DESC)
+            )
+            if not read.is_success:
+                return self._failed(read, operation=operation)
+            batch = list(read.data or [])
+            if len(batch) < limit:
+                items += batch
+                break
+            before = batch[-1]["opened_at"]
             instant = self._records.query(
-                self._table,
-                RecordQuery(partition=OPEN_BUCKET, sort=SortCondition(SortOperator.EQ, last), index="open"),
+                self._table, RecordQuery(partition=OPEN_BUCKET, sort=SortCondition(SortOperator.EQ, before), index="open")
             )
             if not instant.is_success:
                 return self._failed(instant, operation=operation)
-            items = [item for item in items if item["opened_at"] != last] + list(instant.data or [])
+            items += [item for item in batch if item["opened_at"] != before] + list(instant.data or [])
+            last = _opened_at(batch[-1])
+            more_before = last if last is not None and format_stored_time(last) == before else None
         entries: list[OpenIncident] = []
         for item in items:
             opened_at = _opened_at(item)

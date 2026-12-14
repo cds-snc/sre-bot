@@ -306,7 +306,7 @@ class Incident:
         security_incident: Whether it was declared as a security incident;
             always answered, never a third state.
         product: The affected product, ``None`` while not recorded.
-        severity: Severity level; ``None`` while not rated.
+        severity: Severity level; ``None`` while not rated, or when ``severity_unknown``.
         detected_at: When the problem was detected.
         impact_started_at: When user impact started.
         impact_ended_at: When user impact ended.
@@ -321,6 +321,7 @@ class Incident:
         postmortem_meeting: The postmortem meeting.
         external_case: The external case.
         source_alert: The alert message it was declared from.
+        severity_unknown: Whether the record holds a severity this version cannot read; read only, never stored.
 
     Role fields are named by ``IncidentRole`` values. Every time is
     timezone-aware.
@@ -348,6 +349,7 @@ class Incident:
     postmortem_meeting: PostmortemMeetingReference | None = None
     external_case: ExternalCaseReference | None = None
     source_alert: MessageReference | None = None
+    severity_unknown: bool = False
 
     def __post_init__(self) -> None:
         _require_text(self, "id", "title")

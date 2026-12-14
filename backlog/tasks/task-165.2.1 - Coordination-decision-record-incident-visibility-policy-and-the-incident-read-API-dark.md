@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-14T20:23:00Z'
-updated_date: '2026-12-14T20:32:00Z'
+updated_date: '2026-12-14T21:03:00Z'
 labels:
   - incident
 milestone: m-7
@@ -75,6 +75,8 @@ The approved plan for all seven slices, with the scenario matrix and the sources
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-14, differences from the plan: no ETag on the single read (an incident has no change counter and nothing writes one over HTTP, so the tag would promise a condition no write can check); the policy lives in core/domain.py, not its own module, since the package shape allows no new name in core/; a listing page is always full unless it is the last, and its token names the last incident returned; a stored record the bot cannot read is a generic 500 to a caller who may see it; the answer names no person until TASK-165.2.7, because the record holds bare Slack user ids.
+
+2026-12-14 (#2002 review): a page of the open listing ends only at a time the store would write itself; a last time that is unreadable or stored in another form is read past, so one bad record no longer fails the listing. A recorded severity this version cannot read answers unknown over the API (Incident.severity_unknown, never stored), not null, which now means not rated only.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

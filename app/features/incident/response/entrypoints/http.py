@@ -111,8 +111,8 @@ class IncidentResponse(BaseModel):
         "Show a code you do not know as unknown, never as resolved."
     )
     severity: str | None = Field(
-        description="Code of the severity, sev0 the most severe; null when it was not rated or cannot be read. "
-        "Show a code you do not know as unknown: codes may be added."
+        description="Code of the severity, sev0 the most severe; null when it was not rated, unknown when a "
+        "severity is recorded but cannot be read. Show a code you do not know as unknown: codes may be added."
     )
     security_incident: bool = Field(description="Whether it is a security incident.")
     product: str | None = Field(description="The affected product, or null when not recorded.")
@@ -153,12 +153,18 @@ def _resource(reference: ResourceReference | None) -> ResourceResponse | None:
     return ResourceResponse(system=reference.system, tenant=reference.tenant, id=reference.vendor_id, url=reference.url)
 
 
+def _severity(incident: Incident) -> str | None:
+    if incident.severity is not None:
+        return incident.severity.name.lower()
+    return "unknown" if incident.severity_unknown else None
+
+
 def _incident(incident: Incident) -> IncidentResponse:
     return IncidentResponse(
         id=incident.id,
         title=incident.title,
         status=incident.status.name.lower(),
-        severity=None if incident.severity is None else incident.severity.name.lower(),
+        severity=_severity(incident),
         security_incident=incident.security_incident,
         product=incident.product,
         declared_at=incident.declared_at,

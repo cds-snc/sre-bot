@@ -139,6 +139,16 @@ def test_an_incident_is_read_with_stable_codes_and_typed_references() -> None:
     }
 
 
+@pytest.mark.parametrize(("unknown", "code"), [(False, None), (True, "unknown")])
+def test_a_severity_that_cannot_be_read_is_told_from_one_that_was_not_rated(unknown: bool, code: str | None) -> None:
+    incident = replace(declared_incident("i-1"), severity_unknown=unknown)
+    with _client(incident_store_with(incident), READ_PERMISSION) as client:
+        read = client.get(f"{PREFIX}/i-1", headers=AUTH).json()
+        [listed] = client.get(PREFIX, headers=AUTH).json()["incidents"]
+
+    assert read["severity"] == listed["severity"] == code
+
+
 def test_the_list_is_paged_with_the_token_it_returns() -> None:
     store = incident_store_with(declared_incident("a"), declared_incident("b"))
     with _client(store, READ_PERMISSION) as client:
