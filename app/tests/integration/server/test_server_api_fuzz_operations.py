@@ -18,8 +18,10 @@ the weekly run.
 
 The access plugin is off everywhere and its handlers build real AWS and Google clients, so
 its operations run in negative mode only: their authentication and input validation are
-fuzzed, and no valid request reaches a handler. Every AWS endpoint points at a closed local
-port, so a call that would leave the process fails at once, the same way locally and in CI.
+fuzzed, and no valid request reaches a handler. Schemathesis also counts a malformed Accept
+header on a valid body as negative; nothing rejects it before the handler, so a hook drops
+those cases for the access operations only. Every AWS endpoint points at a closed local port,
+so a call that would leave the process fails at once, the same way locally and in CI.
 """
 
 from collections.abc import AsyncIterator, Iterator
@@ -29,7 +31,7 @@ import pytest
 import schemathesis
 import svcs
 from fastapi import FastAPI
-from schemathesis import AuthContext, Case
+from schemathesis import AuthContext, Case, HookContext
 from schemathesis.checks import not_a_server_error
 from schemathesis.config import SchemathesisConfig
 from schemathesis.schemas import BaseSchema
@@ -100,6 +102,12 @@ def _build_app() -> FastAPI:
     return app
 
 
+def _has_no_accept_header(context: HookContext, case: Case) -> bool:
+    """False for a case that sends its own Accept header, which nothing rejects before the handler runs."""
+    del context
+    return "Accept" not in (case.headers or {})
+
+
 @pytest.fixture
 def api_schema(monkeypatch: pytest.MonkeyPatch, static_aws_credentials: None) -> Iterator[BaseSchema]:
     """The OpenAPI schema of the application with every plugin's routes, loaded in-process."""
@@ -113,7 +121,10 @@ def api_schema(monkeypatch: pytest.MonkeyPatch, static_aws_credentials: None) ->
     config = SchemathesisConfig.from_dict(
         {"operations": [{"include-path-regex": ACCESS_PATHS, "generation": {"mode": "negative"}}]}
     )
-    yield schemathesis.openapi.from_asgi("/openapi.json", _build_app(), config=config)
+    loaded = schemathesis.openapi.from_asgi("/openapi.json", _build_app(), config=config)
+    # TODO(TASK-166) goes with the negative mode above, once fakes stand behind the access handlers.
+    loaded.hook("filter_case").apply_to(path_regex=ACCESS_PATHS)(_has_no_accept_header)
+    yield loaded
     get_security_settings.cache_clear()
 
 

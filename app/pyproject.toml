@@ -232,7 +232,7 @@ dev = [
     "mypy==2.4.1",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
-    "pytest-env==1.8.8",
+    "pytest-env==1.9.0",
     "coverage==7.18.0",
     "pytest-cov==7.1.0",
     "freezegun==1.5.5",
@@ -243,7 +243,7 @@ dev = [
     "google-api-python-client-stubs>=1.40.0",
     "import-linter>=2.15",
     "tomlkit>=0.15.2",
-    "schemathesis==4.34.4",
+    "schemathesis==4.35.0",
     "hypothesis==6.170.28",
 ]
 
