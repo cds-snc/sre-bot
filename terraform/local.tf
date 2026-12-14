@@ -7,6 +7,10 @@ locals {
   api_path_prefix         = "/api/v1/"
   api_webhook_path_prefix = "/api/v1/hook/"
 
+  # Webhook ingress mounts, whose next path segment is the URL token, and the WAF label their requests get.
+  webhook_path_prefixes  = ["/hook/", local.api_webhook_path_prefix]
+  waf_webhook_path_label = "webhook-path"
+
   api_cloudwatch_log_group = "/ecs/sre-bot-app"
   error_logged             = "SREBotErrorLogged"
   error_namespace          = "SREBot"
