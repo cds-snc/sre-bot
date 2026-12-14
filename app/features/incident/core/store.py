@@ -250,6 +250,26 @@ class IncidentScan:
     unreadable: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class OpenIncident:
+    """An open incident and when it was opened: declared, or reopened since."""
+
+    incident: Incident
+    opened_at: datetime
+
+
+@dataclass(frozen=True)
+class OpenIncidentPage:
+    """Open incidents, most recently opened first and then by id.
+
+    ``opened_before`` reads on from here when passed back, and is ``None`` once none is left. A page
+    holds every incident opened at each of its instants, so it may exceed the limit asked for.
+    """
+
+    entries: tuple[OpenIncident, ...]
+    opened_before: datetime | None = None
+
+
 @runtime_checkable
 class IncidentStore(Protocol):
     """Interface reading the incident record.
@@ -291,6 +311,18 @@ class IncidentStore(Protocol):
 
     async def list_open(self) -> OperationResult[Sequence[Incident]]:
         """Return every open incident, oldest first by when it was opened."""
+        ...
+
+    async def list_open_page(self, *, opened_before: datetime | None = None, limit: int) -> OperationResult[OpenIncidentPage]:
+        """Return about ``limit`` open incidents opened before ``opened_before``, the most recent first.
+
+        The listing's read (decisions/cloud-portability.md, contract 4). An item that
+        cannot be read is logged and left out, so a page can be short, or empty, and
+        still have more after it: only ``opened_before`` says whether it does.
+
+        Raises:
+            ValueError: ``limit`` is below 1.
+        """
         ...
 
     async def read_security_flag(self, incident_id: str) -> OperationResult[bool]:
@@ -559,6 +591,41 @@ class _RecordIncidentStoreCalls:
                 return _refusal(parsed)
             incidents.append(parsed.data)
         return OperationResult.success(data=incidents)
+
+    def list_open_page(self, *, opened_before: datetime | None, limit: int) -> OperationResult[OpenIncidentPage]:
+        """Query the open index newest first; a full read may have cut its last instant, so that one is read whole."""
+        operation = "list_open_page"
+        before = None if opened_before is None else SortCondition(SortOperator.LT, format_stored_time(opened_before))
+        result = self._records.query(
+            self._table,
+            RecordQuery(partition=OPEN_BUCKET, sort=before, index="open", limit=limit, order=SortOrder.DESC),
+        )
+        if not result.is_success:
+            return self._failed(result, operation=operation)
+        items: list[Mapping[str, Any]] = list(result.data or [])
+        more_before: datetime | None = None
+        if len(items) >= limit:
+            last = items[-1]["opened_at"]
+            more_before = _opened_at(items[-1])
+            if more_before is None:
+                _log_unreadable(operation, items[-1].get("id"), "opened_at", None)
+                return incident_record_unreadable()
+            instant = self._records.query(
+                self._table,
+                RecordQuery(partition=OPEN_BUCKET, sort=SortCondition(SortOperator.EQ, last), index="open"),
+            )
+            if not instant.is_success:
+                return self._failed(instant, operation=operation)
+            items = [item for item in items if item["opened_at"] != last] + list(instant.data or [])
+        entries: list[OpenIncident] = []
+        for item in items:
+            opened_at = _opened_at(item)
+            parsed = self._parse(item, operation=operation)
+            if opened_at is None:
+                _log_unreadable(operation, item.get("id"), "opened_at", None)
+            elif parsed.data is not None:
+                entries.append(OpenIncident(parsed.data, opened_at))
+        return OperationResult.success(data=OpenIncidentPage(newest_first(entries), more_before))
 
     def read_all(self, *, max_items: int) -> OperationResult[IncidentScan]:
         """Read the whole table once; unreadable items are listed by id, each logged as the store logs one."""
@@ -913,6 +980,10 @@ class RecordIncidentStore(IncidentStore):
         """Return every open incident, oldest first by when it was opened."""
         return await asyncio.to_thread(self._calls.list_open)
 
+    async def list_open_page(self, *, opened_before: datetime | None = None, limit: int) -> OperationResult[OpenIncidentPage]:
+        """Return about ``limit`` open incidents opened before ``opened_before``, the most recent first."""
+        return await asyncio.to_thread(self._calls.list_open_page, opened_before=opened_before, limit=limit)
+
     async def read_security_flag(self, incident_id: str) -> OperationResult[bool]:
         """Return whether the incident was declared as a security incident; a failure is never false."""
         return await asyncio.to_thread(self._calls.read_security_flag, incident_id)
@@ -956,6 +1027,21 @@ class RecordIncidentStore(IncidentStore):
     async def set_status(self, incident_id: str, status: IncidentStatus, *, at: datetime) -> OperationResult[Incident]:
         """Set the incident's status; closing and reopening move it out of and into the open index."""
         return await asyncio.to_thread(self._calls.set_status, incident_id, status, at=at)
+
+
+def newest_first(entries: Sequence[OpenIncident]) -> tuple[OpenIncident, ...]:
+    """Return the entries in the listing's order: most recently opened first, then by incident id."""
+    by_id = sorted(entries, key=lambda entry: entry.incident.id)
+    return tuple(sorted(by_id, key=lambda entry: entry.opened_at, reverse=True))
+
+
+def _opened_at(item: Mapping[str, Any]) -> datetime | None:
+    """Return when the open item was opened, or ``None`` when its stored time cannot be read."""
+    try:
+        opened_at = datetime.fromisoformat(item["opened_at"])
+    except KeyError, TypeError, ValueError:
+        return None
+    return None if opened_at.utcoffset() is None else opened_at
 
 
 def _log_unreadable(operation: str, incident_id: object, field: str, value: object) -> None:

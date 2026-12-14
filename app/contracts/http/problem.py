@@ -32,6 +32,7 @@ CALLER_CHALLENGES: Final[Mapping[str, str]] = MappingProxyType(
 CALLER_FORBIDDEN_CODES: Final = frozenset({ErrorCode.PERMISSION_DENIED})
 
 # A permanent error is 400 unless its code has a row here; a row is a reviewed one-line change.
+# A stored record the bot cannot read is its own fault, so it is a generic 500.
 # A state that forbids the action, or a write that lost its guard after its bounded re-read, is 409.
 PERMANENT_ERROR_STATUS: Final[Mapping[str, HTTPStatus]] = MappingProxyType(
     {
@@ -40,11 +41,13 @@ PERMANENT_ERROR_STATUS: Final[Mapping[str, HTTPStatus]] = MappingProxyType(
         ErrorCode.INVALID_STATE: HTTPStatus.CONFLICT,
         ErrorCode.WRITE_CONFLICT: HTTPStatus.CONFLICT,
         ErrorCode.CALLER_RATE_LIMITED: HTTPStatus.TOO_MANY_REQUESTS,
+        ErrorCode.INCIDENT_RECORD_UNREADABLE: HTTPStatus.INTERNAL_SERVER_ERROR,
     }
 )
 
 _SERVER_DETAIL: Final[Mapping[HTTPStatus, str]] = MappingProxyType(
     {
+        HTTPStatus.INTERNAL_SERVER_ERROR: "The server could not complete the request.",
         HTTPStatus.BAD_GATEWAY: "A service this request depends on refused the bot's request.",
         HTTPStatus.SERVICE_UNAVAILABLE: "The service is temporarily unavailable; try again later.",
     }
@@ -101,6 +104,8 @@ def problem_for(result: OperationResult[Any], *, request_id: str | None, detail:
             return _client_problem(HTTPStatus.NOT_FOUND, code, request_id, detail)
         case OperationStatus.PERMANENT_ERROR:
             status = PERMANENT_ERROR_STATUS.get(code, HTTPStatus.BAD_REQUEST) if code else HTTPStatus.BAD_REQUEST
+            if status is HTTPStatus.INTERNAL_SERVER_ERROR:
+                return _server_problem(status, request_id)
             headers = _retry_after(result, at_least=1) if status is HTTPStatus.TOO_MANY_REQUESTS else ()
             return _client_problem(status, code, request_id, detail, headers)
         case OperationStatus.UNAUTHORIZED:

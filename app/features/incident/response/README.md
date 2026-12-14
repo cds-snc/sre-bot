@@ -15,6 +15,20 @@ rebuilds the legacy `modules/incident` surfaces one cutover at a time (TASK-145.
 | `/sre incident summarize [--since 2h] [--limit 100]` | Gives the invoker, privately, an AI-written catch-up summary of the channel's incident. A security incident is refused with a button (`incident.response.summarize_confirm`) that confirms that one request. | `entrypoints/slack_summary.py`, `service/summary.py` |
 | `/sre incident status`, `status show` | The command's help. A bare valid status (`status Closed`, retired after 2025-11-01) answers a pointer to `status update` and changes nothing; TASK-145.13 deletes the pointer. | `entrypoints/slack.py` |
 
+## Incident API
+
+`GET /api/v1/incidents` lists the open incidents, most recently opened first, and
+`GET /api/v1/incidents/{incident_id}` reads one, open or closed (`entrypoints/http.py`,
+`service/read.py`).
+
+- Both need the permission `incident.read`. A security incident also needs
+  `incident.read_restricted`; without it the incident is left out of the list and answers the
+  same 404 as an unknown one (decisions/incident-coordination.md).
+- No role grants either permission by default, so every caller gets a 403 until a deployment
+  maps a role to them in `[authorization]`.
+- Pages hold `[incident_response] api_page_size_default` incidents, at most `api_page_size_max`.
+- The answer names no person yet: the record holds bare Slack user ids.
+
 ## Status changes
 
 `service/status.py` holds `change_status`, the one status engine. The slash command and

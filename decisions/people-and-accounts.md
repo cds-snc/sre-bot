@@ -54,7 +54,7 @@ Deferred: whether the Backstage resolver adds the IdP subject as a claim or the 
   - `verified`: the person proved control of the identity by signing in to its IdP in the linking flow (joins only, below).
 - An `sso_email` link is re-checked on each import. If the platform email and the identity's email diverge, the link is flagged for SRE and the link's use is logged. It is never silently moved to another person.
 - A platform without SSO enforcement, or an account outside it such as a Slack guest, never gets an `sso_email` link. It stays unlinked unless SRE links it.
-- Accounts may exist unlinked. The entry point passes handlers an unlinked marker for them. An unlinked caller isn't refused: each feature's access policy says whether it serves everyone, only callers resolved to an active person, or only people in named IdP groups (TASK-129).
+- Accounts may exist unlinked. The entry point passes handlers an unlinked marker for them. An unlinked caller isn't refused: each feature's access policy says whether it serves everyone, only callers resolved to an active person, or only people in named IdP groups (TASK-129). Access to one object, such as membership of an incident, is granted to a person, never to an unlinked account.
 - Creating or removing a link is audit-logged. Removing a link or undoing a join discards the person's cached authorization verdict, and the removed identity or account no longer resolves to the person (SP 800-63C-4 §3.8.1).
 
 **Joining identities across IdPs.** A human with identities in two IdPs starts as two people, one per identity. They become one person only through a join, and the person is offered one.
@@ -151,3 +151,4 @@ Tolerated until then:
 - 2026-12-09: review follow-up (#1965): retention runs from the later of inactivity and the last administrative use; the join link is not proof, so its first step is a sign-in to the resolved person's own identity; `idp_subject` links only to an imported identity; a join records what moved, and unjoin moves exactly that back.
 - 2026-12-10: a person known only by an address is shown by it only in a view private to the viewer, never in a channel post, and is never resolved to an account by it (TASK-145.10.6.2.2, M4b.2 plan OQ-D approved 2026-12-09, human).
 - 2026-12-11: a Slack actor reference is (user, `slack:<the user's own team id>`, Slack user id) until TASK-83; first used by the legacy webhook admin's audit records (TASK-37.6.4, plan v2 D2, human; fills the chat-surface actor gap TASK-145.10.6 left to TASK-191).
+- 2026-12-14: access to one object is granted to a person, never to an unlinked account (TASK-165.2 plan v2 OQ6, human).

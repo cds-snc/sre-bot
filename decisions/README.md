@@ -49,6 +49,7 @@ The app is the organisation's internal operations platform, with incident respon
 | [health-checks.md](health-checks.md) | Static liveness and readiness; container, ECS, ALB and Route53 health-check layering | target |
 | [reliability.md](reliability.md) | Idempotency, queuing, background jobs | target |
 | [approvals.md](approvals.md) | Generic human-approval workflow capability | target |
+| [incident-coordination.md](incident-coordination.md) | One incident many teams take part in: engagements, findings, who may see an incident, its members | target |
 | [oncall.md](oncall.md) | On-call as a capability: schedule sources, who is on call now, incident and usergroup-sync consumers | target |
 | [lifecycle.md](lifecycle.md) | Phased startup, which failures abort boot, credential checks, shutdown across replicas | target |
 | [deployment.md](deployment.md) | Image identity, ECR tag policy, task-definition ownership, rollback and its rehearsal | now |

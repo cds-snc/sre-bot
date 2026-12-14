@@ -10,7 +10,8 @@ keeps them, so the job is unregistered in development. The Notify placement fold
 non-public like the handbook id. A declared incident's initial status is a setting, declared Open
 in base.toml, so an organisation changes it in configuration, never in code; only an open status
 is accepted. The list rebuild keys are declared in base.toml with the mode off; no environment
-file sets them, so each resolves the rebuild off at 07:00 UTC with a 600 s lease.
+file sets them, so each resolves the rebuild off at 07:00 UTC with a 600 s lease. The incident API's
+page sizes are declared in base.toml, and a default above the maximum is refused.
 A value outside its range fails naming the key. An unknown key fails naming it.
 """
 
@@ -38,6 +39,7 @@ _SLACK_IDS = ("announcement_channel_id", "security_group_id", "policy_group_id",
 _UPGRADE_KEYS = {"upgrade_mode": "off", "upgrade_interval_minutes": 30, "upgrade_lease_ttl_seconds": 900}
 _REBUILD_KEYS = {"list_rebuild_mode": "off", "list_rebuild_schedule": "07:00", "list_rebuild_lease_ttl_seconds": 600}
 _DECLARE_KEYS = {"initial_status": "Open"}
+_API_KEYS = {"api_page_size_default": 50, "api_page_size_max": 200}
 _NUDGE_KEYS = {"stale_nudge_schedule": "16:00", "stale_after_days": 14, "stale_nudge_lease_ttl_seconds": 1800}
 _SUMMARY_KEYS = {
     "summary_history_limit": 750,
@@ -58,7 +60,16 @@ def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setitem(IncidentResponseSettings.model_config, "env_file", None)
     for name in (
         f"INCIDENT_RESPONSE__{field.upper()}"
-        for field in (*_SLACK_IDS, *_UPGRADE_KEYS, *_REBUILD_KEYS, *_DECLARE_KEYS, *_NUDGE_KEYS, *_SUMMARY_KEYS, *_FIELDS)
+        for field in (
+            *_SLACK_IDS,
+            *_UPGRADE_KEYS,
+            *_REBUILD_KEYS,
+            *_DECLARE_KEYS,
+            *_NUDGE_KEYS,
+            *_SUMMARY_KEYS,
+            *_API_KEYS,
+            *_FIELDS,
+        )
     ):
         monkeypatch.delenv(name, raising=False)
     get_incident_response_settings.cache_clear()
@@ -76,6 +87,7 @@ def test_base_declares_every_id_empty_and_the_upgrade_keys_at_their_defaults() -
         **_SUMMARY_KEYS,
         **_UPGRADE_KEYS,
         **_REBUILD_KEYS,
+        **_API_KEYS,
     }
     assert "incident" not in base
 
@@ -295,3 +307,8 @@ def test_a_summary_value_below_one_fails_naming_the_key(monkeypatch: pytest.Monk
 
     with pytest.raises(ConfigurationError, match=key):
         get_incident_response_settings()
+
+
+def test_a_default_page_above_the_largest_page_is_refused() -> None:
+    with pytest.raises(ConfigurationError, match="api_page_size"):
+        IncidentResponseSettings(api_page_size_default=11, api_page_size_max=10)

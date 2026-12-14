@@ -74,11 +74,14 @@ from features.incident.core.domain import (
 from features.incident.core.store import (
     IncidentScan,
     IncidentStore,
+    OpenIncident,
+    OpenIncidentPage,
     StatusUpdateStore,
     TimelineStore,
     ambiguous_conversation,
     apply_changes,
     apply_roles,
+    newest_first,
     no_such_incident,
     not_an_incident,
     record_conflict,
@@ -182,7 +185,8 @@ class InMemoryIncidentStore(IncidentStore):
         self.unreadable: list[str] = []
         self.read_all_fails_with: OperationResult[IncidentScan] | None = None
         self._incidents: dict[str, Incident] = {}
-        self._open: set[str] = set()
+        # When each open incident was opened: declared, or reopened since.
+        self._open: dict[str, datetime] = {}
         self._bindings: dict[tuple[str, str, str, str, str], IncidentBinding] = {}
 
     def bind(self, binding: IncidentBinding) -> None:
@@ -194,9 +198,9 @@ class InMemoryIncidentStore(IncidentStore):
         """Store ``incident``; ``open`` puts it in the open list and defaults to whether its status is open."""
         self._incidents[incident.id] = incident
         if incident.status.is_open if open is None else open:
-            self._open.add(incident.id)
+            self._open.setdefault(incident.id, incident.declared_at)
         else:
-            self._open.discard(incident.id)
+            self._open.pop(incident.id, None)
 
     async def get(self, incident_id: str) -> OperationResult[Incident]:
         """Return the seeded incident with this id."""
@@ -235,9 +239,29 @@ class InMemoryIncidentStore(IncidentStore):
         return OperationResult.success(data=matches[0])
 
     async def list_open(self) -> OperationResult[Sequence[Incident]]:
-        """Return the incidents seeded open, oldest declaration first."""
-        incidents = (self._incidents[incident_id] for incident_id in self._open)
-        return OperationResult.success(data=sorted(incidents, key=lambda incident: incident.declared_at))
+        """Return the open incidents, oldest first by when each was opened."""
+        ordered = sorted(self._open, key=lambda incident_id: self._open[incident_id])
+        return OperationResult.success(data=[self._incidents[incident_id] for incident_id in ordered])
+
+    async def list_open_page(self, *, opened_before: datetime | None = None, limit: int) -> OperationResult[OpenIncidentPage]:
+        """Return about ``limit`` open incidents, the most recent first, the last instant whole.
+
+        Raises:
+            ValueError: ``limit`` is below 1.
+        """
+        if limit < 1:
+            raise ValueError("limit must be at least 1")
+        entries = newest_first(
+            [
+                OpenIncident(self._incidents[incident_id], opened_at)
+                for incident_id, opened_at in self._open.items()
+                if opened_before is None or opened_at < opened_before
+            ]
+        )
+        if len(entries) < limit:
+            return OperationResult.success(data=OpenIncidentPage(entries))
+        last = entries[limit - 1].opened_at
+        return OperationResult.success(data=OpenIncidentPage(tuple(e for e in entries if e.opened_at >= last), last))
 
     async def read_all(self, *, max_items: int) -> OperationResult[IncidentScan]:
         """Return every seeded incident and the ids set as unreadable; more items than ``max_items`` fails as the store does."""
@@ -374,7 +398,11 @@ class InMemoryIncidentStore(IncidentStore):
             ValueError: see ``IncidentStore.set_status``.
         """
         validate_status_change(status, at)
-        return self._apply(incident_id, lambda stored: replace(stored, status=status))
+        was_open = incident_id in self._open
+        result = self._apply(incident_id, lambda stored: replace(stored, status=status))
+        if incident_id in self._open and not was_open:
+            self._open[incident_id] = at
+        return result
 
     def _apply(self, incident_id: str, desire: Callable[[Incident], Incident]) -> OperationResult[Incident]:
         stored = self._incidents.get(incident_id)

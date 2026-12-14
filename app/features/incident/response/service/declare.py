@@ -290,7 +290,7 @@ async def _run(
     clock.lap("conversation")
     announced_early, invited_early = await step.early(progress)
     clock.lap("messages")
-    # The later phase runs in the listener until the queue exists. TODO(TASK-165.2): move it onto the queue.
+    # The later phase runs in the listener until the queue exists. TODO(TASK-165.2.5): move it onto the queue.
     later = await step.later()
     clock.restart()
     messages, invites = _combined(announced_early, later.messages), _combined(invited_early, later.invites)
