@@ -17,7 +17,7 @@ from pydantic_settings import SettingsConfigDict
 
 from capabilities.webhooks.domain.limits import WebhookLimits
 from capabilities.webhooks.domain.sns_senders import SnsSenderMode, SnsSenderPolicy
-from contracts.configuration import ConfigurationError, ConfigurationSlice, installed_configuration_files
+from contracts.configuration import ConfigurationError, ConfigurationSlice, env_only, installed_configuration_files
 
 
 class UpgradeMode(StrEnum):
@@ -116,12 +116,13 @@ class WebhooksSettings(ConfigurationSlice):
         default=(),
         description="AWS accounts (12 digits) whose SNS topics may subscribe a webhook and send to it; none listed refuses every subscription.",
     )
-    sns_sender_account_groups: tuple[str, ...] = Field(
+    sns_sender_account_groups: tuple[str, ...] = env_only(
+        "Account groups, by id, whose active accounts (every group beneath included) join sns_sender_accounts; none listed adds nothing.",
+        "local",
         default=(),
-        description="Account groups, by id, whose active accounts (every group beneath included) join sns_sender_accounts; none listed adds nothing.",
     )
-    sns_sender_excluded_account_groups: tuple[str, ...] = Field(
-        default=(), description="Account groups, by id, left out with everything beneath them; excluded wins."
+    sns_sender_excluded_account_groups: tuple[str, ...] = env_only(
+        "Account groups, by id, left out with everything beneath them; excluded wins.", "local", default=()
     )
     sns_sender_groups_refresh_minutes: int = Field(
         default=15, ge=1, description="Minutes between two reads of the account groups, on each replica."

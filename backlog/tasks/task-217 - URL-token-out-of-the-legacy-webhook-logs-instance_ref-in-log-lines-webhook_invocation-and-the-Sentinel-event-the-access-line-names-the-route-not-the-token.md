@@ -4,10 +4,10 @@ title: >-
   URL token out of the legacy webhook logs: instance_ref in log lines,
   webhook_invocation and the Sentinel event; the access line names the route,
   not the token
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-11T18:18:00Z'
-updated_date: '2026-12-11T18:49:00Z'
+updated_date: '2026-12-15T15:55:00Z'
 labels:
   - webhooks
   - security
@@ -24,8 +24,8 @@ Row 22.0c (INF-039 Q7, TASK-210 plan v2). security.md and webhooks.md: the URL w
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 No URL token reaches a log line, a Sentinel event or the WAF log from an allowed /hook request or the legacy Slack admin (the subtasks' tests and checks)
-- [ ] #2 TASK-217.1, TASK-217.2 and TASK-217.3 are Done
+- [x] #1 No URL token reaches a log line, a Sentinel event or the WAF log from an allowed /hook request or the legacy Slack admin (the subtasks' tests and checks)
+- [x] #2 TASK-217.1, TASK-217.2 and TASK-217.3 are Done
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -33,3 +33,9 @@ Row 22.0c (INF-039 Q7, TASK-210 plan v2). security.md and webhooks.md: the URL w
 <!-- SECTION:PLAN:BEGIN -->
 Plan v2, approved 2026-12-11 (human) after a program-scope assessment. OQ1 conflict security.md:38 vs observability.md:111: the classic webhook_sent copy drops the record's id, observability.md:111 amended (TASK-217.1), after two human read-only checks (classic posts still accepted after the 2026-09-14 Data Collector API retirement; the fire-drill rule's field). OQ2 settled by security.md:38: nothing identifying (no digest) when no record is found. OQ3 gap: observability.md gains: a request path holding a credential is logged as its route template, a query string on it keeps keys and drops values (OpenTelemetry http.route and url.path/url.query scrubbing; ASVS 8.3.1, CWE-598, CWE-532) (TASK-217.2). OQ4 gap: WAF logging filter drops ALLOW records labelled /hook (TASK-217.3; security.md Edge). OQ5 settled by webhooks.md section 8 and observability.md failure-log rule: body length only. OQ6: the legacy Slack admin lines are included (TASK-37.6.2 waits TASK-47); security.md:38 drops 'by new code' in TASK-217.2. Order 217.1, 217.2, 217.3; each its own PR and one revert.
 <!-- SECTION:PLAN:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+No URL token reaches a log line, a Sentinel event or the WAF log from an allowed /hook request or the legacy Slack admin (TASK-217.1, 217.2, 217.3).
+<!-- SECTION:FINAL_SUMMARY:END -->

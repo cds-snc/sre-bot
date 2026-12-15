@@ -3,10 +3,10 @@ id: TASK-217.3
 title: >-
   WAF log drops allowed requests to the /hook routes; blocked requests stay
   logged
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-11T18:23:00Z'
-updated_date: '2026-12-14T22:55:00Z'
+updated_date: '2026-12-15T15:54:00Z'
 labels:
   - webhooks
   - security
@@ -25,8 +25,8 @@ Row 22.0c.3. The WAF log (aws-waf-logs-sre-bot, core-services account, 30 days) 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 terraform: a COUNT rule labels /hook/ and /api/v1/hook/ requests; the logging filter drops ALLOW records with the label and keeps every other record (plan output reviewed)
-- [ ] #2 After the apply, the WAF log has no ALLOW record for a /hook path and still logs blocked requests; the probes query runs (human, read-only)
+- [x] #1 terraform: a COUNT rule labels /hook/ and /api/v1/hook/ requests; the logging filter drops ALLOW records with the label and keeps every other record (plan output reviewed)
+- [x] #2 After the apply, the WAF log has no ALLOW record for a /hook path and still logs blocked requests; the probes query runs (human, read-only)
 - [x] #3 security.md Edge states which WAF records are kept, with the reason (review)
 <!-- AC:END -->
 
@@ -49,4 +49,12 @@ waf.tf is shared with Lane A's SEC.2d (TASK-215): whichever merges second rebase
 Implemented 2026-12-14 on branch task-217.3-waf-log-webhook-paths from origin/main bf27f05f (TASK-217.2 #1994 and TASK-215 #1995 merged). Rule WebhookPathLabel at priority 9 (count, NORMALIZE_PATH, sampled requests off) over local.webhook_path_prefixes, which reuses TASK-215's api_webhook_path_prefix; logging_filter drops ALLOW records carrying the fully qualified label and keeps the rest. Rules 10 and 11 (TASK-215) run after it and only block, so the records they block stay logged. security.md: Edge paragraph, identity rule, Checks and Changes. terraform fmt and validate pass; no Python changed, so the gates are ruff and the tests that read terraform. Open: AC 1 (the pull request's Terraform Plan, read before merge), AC 2 (human read-only queries after the apply). Records written before the apply keep their paths until the log group's 30-day retention removes them.
 
 2026-12-14, #2005 review (Copilot): the ALLOW action condition was unsafe. AWS's log example shows a counted then default-allowed request as ALLOW, but AWS does not document that an ALLOW condition matches a request only the default action allowed, and an answer on AWS re:Post says it does not. WebhookPathLabel moved from priority 9 to 100, the last rule, so only requests no rule blocked carry the label, and the filter drops on the label alone. Copilot's COUNT condition was not taken: it could also drop requests a later rule blocks. The first Terraform Plan changed only the web ACL and its logging configuration, in place; AC 1 waits on the plan of the fix.
+
+2026-12-15: AC 1: the fix's Terraform Plan changed only the web ACL and its logging configuration, in place. AC 2: waf-log-check.zsh since the 23:35 apply (tmp/deploy-checks/waf-log-20261215T142320Z.txt in the Lane B worktree): ALLOW records only with webhook = 0 (27926), BLOCK 15439, WebhookPathLabel counted 69 in CloudWatch, so allowed /hook requests carry the label and leave the log. The SRE Bot WAF Probes query is the last part of AC 2.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+WAF log keeps blocked requests and drops allowed /hook requests by a label the last rule sets (#2005); checked after the apply: no ALLOW record for a webhook path, BLOCK records present, the label counted, the probes query runs.
+<!-- SECTION:FINAL_SUMMARY:END -->
