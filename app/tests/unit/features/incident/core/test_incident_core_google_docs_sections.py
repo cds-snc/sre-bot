@@ -1,6 +1,7 @@
 """Tests for the Google Docs section reader and draft writer behind GoogleDocsIncidentReport."""
 
 import re
+from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -1155,6 +1156,31 @@ class TestLabelHeadingsAreNotSections:
         assert headings == ["Impact", "Summary"]
         for label in ("Name: testing draft functionality", "Other:", "Other government department(s):"):
             assert label not in headings
+
+    def test_a_label_the_profile_only_drops_when_empty_is_not_a_section(self, docs_service):
+        """A profile may list a label to drop when empty without restyling it; styled as a heading, it is still a label.
+
+        The default profile's drop-when-empty labels are all restyled too, so a profile is built
+        here with "Audience" in the drop-when-empty set alone.
+        """
+        profile = replace(
+            DEFAULT_REPORT_PROFILE,
+            remove_when_empty_labels=DEFAULT_REPORT_PROFILE.remove_when_empty_labels | {"audience"},
+        )
+        document = _indexed(
+            [
+                _paragraph("Impact\n", style="HEADING_1"),
+                _italic("Include impact to all groups.\n"),
+                _paragraph("Audience:\n", style="HEADING_2"),
+                _paragraph("Summary\n", style="HEADING_1"),
+                _italic("Summarize the incident.\n"),
+            ]
+        )
+        docs_service.documents.return_value.get.return_value.execute.return_value = document
+
+        headings = [s.heading for s in read_document_sections("D1", profile).data or []]
+
+        assert headings == ["Impact", "Summary"]
 
     def test_impact_labels_styled_as_headings_are_filled_inline(self, docs_service):
         """They belong to Impact, so each value lands beside its own label."""

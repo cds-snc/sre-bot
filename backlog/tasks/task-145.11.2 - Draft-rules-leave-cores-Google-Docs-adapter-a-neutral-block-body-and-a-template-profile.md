@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-15T14:14:00Z'
-updated_date: '2026-12-15T15:41:00Z'
+updated_date: '2026-12-15T18:24:00Z'
 labels:
   - incident
   - features
@@ -41,6 +41,8 @@ Tests: the 101 section-writer tests stay in test_incident_core_google_docs_secti
 AC #1: rg of the moved names in core/adapters/google_docs.py finds nothing. AC #2: Protocol, fake (DraftCopy records bodies and profile), parity suite follow. AC #3: an AST comparison of the sections file before and after: 91 expected request lists, same names, no literal changed; 101 passed. Gates: ruff; check-import-contracts 20 kept; check-settings-key-ownership, check-package-shape (2 baselined), check-test-seams (35 and 3), check-task-references OK, no baseline changed; mypy 28 errors in 8 files (baseline, none in a touched file).
 
 Full pytest tests --ignore=tests/smoke: 10869 passed, 8 skipped (M5a's 10827 plus the 42 rendering tests).
+
+2026-12-15 (#2013 review): Copilot's finding fixed: the adapter's known-label set includes the profile's remove-when-empty labels, so a label a profile only drops when empty is never read as a section (the default profile is unchanged: its set is within the regular-text labels). Test test_a_label_the_profile_only_drops_when_empty_is_not_a_section. mypy 28/8; pytest 10870 passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

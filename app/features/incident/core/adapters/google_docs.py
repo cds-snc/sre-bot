@@ -702,10 +702,11 @@ class _LabelKeys:
 def _label_keys(profile: ReportTemplateProfile) -> _LabelKeys:
     """The normalised label sets of ``profile``."""
     regular = frozenset(_label_key(label) for label in profile.regular_text_labels)
+    remove_when_empty = frozenset(_label_key(label) for label in profile.remove_when_empty_labels)
     return _LabelKeys(
         regular_text=regular,
-        remove_when_empty=frozenset(_label_key(label) for label in profile.remove_when_empty_labels),
-        known=regular | frozenset(_label_key(label) for label in profile.metadata_labels),
+        remove_when_empty=remove_when_empty,
+        known=regular | remove_when_empty | frozenset(_label_key(label) for label in profile.metadata_labels),
     )
 
 
