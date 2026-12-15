@@ -62,7 +62,8 @@ it is consent for that one request, logged once by the core security guard,
 and the refusal is replaced by the working notice and then the link. Each
 refusal's button drafts once: the press claims that message in the shared
 conditional-write table, so a double click or a retry from another client
-drafts nothing more and leaves the first press's messages. Where the
+drafts nothing more and leaves the first press's messages; the claim is
+completed with the outcome shown and released if the press raises. Where the
 organisation switched AI off for security incidents
 (`[incident_core] security_incident_ai = "off"`), the refusal has no button.
 

@@ -238,7 +238,7 @@ class TestThePress:
             assert response["blocks"]
             assert all(block["type"] != "actions" for block in response["blocks"])
 
-    def test_a_second_press_of_the_same_message_drafts_nothing_and_leaves_the_first_presss_messages(
+    def test_a_second_press_of_the_same_message_drafts_nothing_and_keeps_the_first_press_messages(
         self, surface: _Surface
     ) -> None:
         """A double click, or a retry from another client, arrives as a second press of the same message."""
@@ -265,6 +265,21 @@ class TestThePress:
         surface.press(message_ts="1765800099.000200")
 
         assert len(surface.reader.reads) == 2
+
+    def test_a_press_that_raises_releases_its_claim(self, surface: _Surface, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An unhandled error frees the message, so a later press of it drafts."""
+
+        def broken() -> _Reader:
+            raise RuntimeError("reader unavailable")
+
+        monkeypatch.setattr(providers, "incident_transcript_reader", broken)
+        with pytest.raises(RuntimeError):
+            surface.press()
+
+        monkeypatch.setattr(providers, "incident_transcript_reader", lambda: surface.reader)
+        surface.press()
+
+        assert len(surface.reader.reads) == 1
 
     def test_a_press_without_its_message_is_refused(self, surface: _Surface) -> None:
         """Without the message the press cannot be claimed once, so it is not drafted."""

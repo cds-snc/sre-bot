@@ -8,9 +8,13 @@ the security guard, the history fetch, the window and the prompt are the service
 A security incident is refused with a button, unless the organisation switched AI off for
 them: then with no button, and a press of an older one is refused too. Its press (``incident.response.summarize_confirm``)
 is the responder's consent to this one request: it replaces the refusal, button included,
-with a working notice, then with the outcome of the same call made confirmed. The button's
-value carries the window, the limit and the locale, read again as untrusted; the channel and
-the user are Slack's own.
+with a working notice, then with the outcome of the same call made confirmed. Each message's
+button summarizes once: the press claims the message (its channel and ``message_ts``) in the
+conditional-write store, failing closed, so a repeat press (a double click, a press from another
+client, a claim that cannot be read) is acked and sends nothing. The claim is completed with the
+outcome shown, and released when the handler raises (decisions/reliability.md, Idempotency). The
+button's value carries the window, the limit and the locale, read again as untrusted; the channel,
+the message and the user are Slack's own.
 """
 
 import asyncio
@@ -22,6 +26,7 @@ from typing import Any
 
 import structlog
 
+from contracts.coordination import ClaimResult, ConditionalWriteStore
 from contracts.operations import ErrorCode
 from contracts.services import ServiceScopeOpener
 from contracts.slack.models import Argument, ArgumentType, CommandPayload, CommandResponse
@@ -181,14 +186,43 @@ def handle_summarize_confirm(
     ack()
     channel_id = str((body.get("channel") or {}).get("id", ""))
     user_id = str((body.get("user") or {}).get("id", ""))
+    message_ts = str((body.get("container") or {}).get("message_ts") or "")
     actions = body.get("actions") or [{}]
     request = _Request.from_value(actions[0].get("value"))
+    languages = language_policy(scopes).reply_languages(request.locale)
+    log = logger.bind(command="incident_summarize", user_id=user_id, channel_id=channel_id)
 
     def replace(response: CommandResponse) -> None:
         respond(text=response.message, blocks=replacement_blocks(response), response_type="ephemeral", replace_original=True)
 
-    replace(summary_notice_response("confirm.working", language_policy(scopes).reply_languages(request.locale)))
-    replace(_summarize(scopes, channel_id, user_id, request, security_confirmed=True))
+    if channel_id and not message_ts:
+        log.warning("incident_summary_confirm_no_message")
+        replace(summary_notice_response("result.error", languages))
+        return
+    if not channel_id:
+        replace(_summarize(scopes, channel_id, user_id, request, security_confirmed=True))
+        return
+    key = summarize_confirm_claim_key(channel_id, message_ts)
+    with scopes.create_scope() as services:
+        claimed = asyncio.run(providers.claims(services.get(ConditionalWriteStore)).claim(key))
+    token = claimed.claim_token
+    if claimed.result is not ClaimResult.NEW or token is None:
+        log.info("incident_summary_confirm_already_pressed", result=claimed.result.value)
+        return
+    try:
+        replace(summary_notice_response("confirm.working", languages))
+        replace(_summarize(scopes, channel_id, user_id, request, security_confirmed=True))
+    except Exception:
+        with scopes.create_scope() as services:
+            asyncio.run(providers.claims(services.get(ConditionalWriteStore)).release(key, token))
+        raise
+    with scopes.create_scope() as services:
+        asyncio.run(providers.claims(services.get(ConditionalWriteStore)).complete(key, {"pressed": True}, token))
+
+
+def summarize_confirm_claim_key(channel_id: str, message_ts: str) -> str:
+    """The claim of one confirmation message's button: the first press summarizes, a repeat does not."""
+    return f"incident:summarize_confirm:{channel_id}:{message_ts}"
 
 
 def _summarize(

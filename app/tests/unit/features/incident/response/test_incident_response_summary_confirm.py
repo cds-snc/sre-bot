@@ -4,6 +4,8 @@ The listener is read from the fake registrar and called as Bolt calls it, over t
 in-memory record store holding one security incident on the channel. ``respond`` is a
 recorder: each of its messages must replace the one holding the button. The response
 providers return a transcript reader recording its reads and the in-memory AI writer.
+Presses are claimed in an in-memory conditional-write store the test can reach, so a
+press still running elsewhere is a claim taken before the press.
 """
 
 import json
@@ -15,11 +17,13 @@ import pytest
 from structlog.testing import capture_logs
 
 from capabilities.ai_writing.adapters.in_memory import InMemoryAIWriter
+from contracts.coordination import ClaimOutcome, ClaimResult
 from contracts.operations import OperationResult
 from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.api import CapturedMessage, ConversationReference, TranscriptMessage
 from features.incident.response import providers
-from features.incident.response.entrypoints.slack_summary import register_summary
+from features.incident.response.entrypoints.slack_summary import register_summary, summarize_confirm_claim_key
+from infrastructure.coordination.in_memory import InMemoryConditionalWriteStore
 from infrastructure.records.in_memory import InMemoryRecordStore
 from tests.factories.incident import incident_scopes, seed_legacy_incident, slack_conversation
 from tests.factories.slack import FakeSlackRegistrar
@@ -29,6 +33,7 @@ pytestmark = pytest.mark.unit
 ACTION_ID = "incident.response.summarize_confirm"
 STARTED = datetime(2026, 2, 28, 9, 30, tzinfo=UTC)
 WORKING = {"en-US": "Summarizing…", "fr-FR": "Résumé en cours…"}
+MESSAGE_TS = "1765800000.000100"
 
 
 class _Reader:
@@ -64,7 +69,7 @@ class _Reader:
 class _Surface:
     """The registered listener over one security incident, a recording reader and an in-memory writer."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, claims: InMemoryConditionalWriteStore | None = None) -> None:
         self.records = InMemoryRecordStore()
         seed_legacy_incident(self.records, "C123", incident_id="inc-1", security_incident=True)
         self.reader = _Reader()
@@ -73,7 +78,10 @@ class _Surface:
         self.responses: list[dict[str, Any]] = []
         monkeypatch.setattr(providers, "incident_transcript_reader", lambda: self.reader)
         monkeypatch.setattr(providers, "ai_writer", lambda: self.writer)
-        registrar = FakeSlackRegistrar(service_scopes=incident_scopes(self.records, languages=("fr-FR", "en-US")))
+        self.claims = claims or InMemoryConditionalWriteStore(record_ttl_seconds=3600, in_progress_ttl_seconds=300)
+        registrar = FakeSlackRegistrar(
+            service_scopes=incident_scopes(self.records, languages=("fr-FR", "en-US"), claims_store=self.claims)
+        )
         register_summary(registrar, registrar.service_scopes)
         self.listener = registrar.block_actions[ACTION_ID]
 
@@ -81,8 +89,14 @@ class _Surface:
         self.events.append("model")
         return "the summary body"
 
-    def press(self, value: Any = '{"since": null, "limit": null, "locale": "en-US"}', *, channel_id: str = "C123") -> list[str]:
-        """Press the button; return each message's text, in order."""
+    def press(
+        self,
+        value: Any = '{"since": null, "limit": null, "locale": "en-US"}',
+        *,
+        channel_id: str = "C123",
+        message_ts: str | None = MESSAGE_TS,
+    ) -> list[str]:
+        """Press the button in the private message at ``message_ts``; return each message's text, in order."""
 
         def ack() -> None:
             self.events.append("ack")
@@ -92,7 +106,15 @@ class _Surface:
             self.responses.append(message)
 
         action = {"action_id": ACTION_ID} | ({} if value is None else {"value": value})
-        body = {"type": "block_actions", "actions": [action], "channel": {"id": channel_id}, "user": {"id": "U0PRESSER"}}
+        container = {"type": "message", "channel_id": channel_id, "is_ephemeral": True}
+        container |= {} if message_ts is None else {"message_ts": message_ts}
+        body = {
+            "type": "block_actions",
+            "actions": [action],
+            "channel": {"id": channel_id},
+            "user": {"id": "U0PRESSER"},
+            "container": container,
+        }
         self.listener(ack=ack, body=body, respond=respond)
         assert all(response["replace_original"] is True for response in self.responses)
         assert all(response["response_type"] == "ephemeral" for response in self.responses)
@@ -254,4 +276,83 @@ def test_a_button_posted_before_the_switch_is_refused_and_goes(surface: _Surface
 def test_a_button_posted_before_the_switch_summarizes_an_incident_no_longer_flagged(surface: _Surface) -> None:
     seed_legacy_incident(surface.records, "C123", incident_id="inc-1", security_incident=False)
 
+    assert "the summary body" in surface.press()[-1]
+
+
+class _UnreadableClaims(InMemoryConditionalWriteStore):
+    """A conditional-write store that cannot tell whether the message was already claimed."""
+
+    def claim(self, key: str) -> ClaimOutcome:
+        return ClaimOutcome(result=ClaimResult.INDETERMINATE)
+
+
+def test_a_second_press_of_the_same_message_summarizes_nothing_and_keeps_the_first_press_messages(
+    surface: _Surface,
+) -> None:
+    """A double click, or a press from another client, arrives as a second press of the same message."""
+    with capture_logs() as logs:
+        surface.press()
+        surface.press()
+
+    assert surface.events == ["ack", "respond", "model", "respond", "ack"]
+    assert len(surface.reader.reads) == 1
+    assert [log["event"] for log in logs if log["event"] == "incident_security_confirmed"] == ["incident_security_confirmed"]
+    assert logs[-1]["event"] == "incident_summary_confirm_already_pressed"
+
+
+def test_a_press_while_the_first_is_still_running_summarizes_nothing(surface: _Surface) -> None:
+    """The first press runs on another instance: its claim on the message is held and not yet completed."""
+    held = surface.claims.claim(summarize_confirm_claim_key("C123", MESSAGE_TS))
+    assert held.result is ClaimResult.NEW
+
+    assert surface.press() == []
+    assert surface.events == ["ack"]
+    assert (surface.reader.reads, surface.writer.calls) == ([], [])
+
+
+def test_a_press_whose_claim_cannot_be_read_summarizes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The claim fails closed: a store that cannot tell is treated as a press already running."""
+    surface = _Surface(monkeypatch, claims=_UnreadableClaims(record_ttl_seconds=3600, in_progress_ttl_seconds=300))
+
+    assert surface.press() == []
+    assert surface.events == ["ack"]
+    assert surface.reader.reads == []
+
+
+def test_a_press_in_another_message_summarizes_again(surface: _Surface) -> None:
+    """A new refusal, from running the command again, is a new request with its own button."""
+    surface.press()
+    surface.press(message_ts="1765800099.000200")
+
+    assert len(surface.reader.reads) == 2
+
+
+def test_a_press_without_its_message_is_refused_and_not_read(surface: _Surface) -> None:
+    """Without the message the press cannot be claimed once, so nothing is read or sent."""
+    (outcome,) = surface.press(message_ts=None)
+
+    assert outcome == "❌ Couldn't generate a summary right now. Please try again shortly."
+    assert (surface.reader.reads, surface.writer.calls) == ([], [])
+
+
+def test_a_failed_summary_keeps_its_claim(surface: _Surface) -> None:
+    """A model failure is an outcome shown to the responder: a repeat press of that message sends nothing more."""
+    surface.writer = InMemoryAIWriter(result=OperationResult.transient_error("boom", "SERVER_ERROR"))
+    surface.press()
+    surface.press()
+
+    assert len(surface.reader.reads) == 1
+
+
+def test_a_press_that_raises_releases_its_claim(surface: _Surface, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unhandled error frees the message, so a later press of it summarizes."""
+
+    def broken() -> _Reader:
+        raise RuntimeError("reader unavailable")
+
+    monkeypatch.setattr(providers, "incident_transcript_reader", broken)
+    with pytest.raises(RuntimeError):
+        surface.press()
+
+    monkeypatch.setattr(providers, "incident_transcript_reader", lambda: surface.reader)
     assert "the summary body" in surface.press()[-1]
