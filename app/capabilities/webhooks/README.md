@@ -120,11 +120,19 @@ subscription.
   and everything beneath it out: exclude the sandbox unit when an included one holds it, and list a
   sandbox account that needs webhooks by itself in `sns_sender_accounts` (the configured list holds it
   whatever group excludes it). The ids map the organisation, so they are non-public values that no file
-  holds (decisions/configuration.md): each is a JSON list in an SSM parameter,
-  `/sre-bot/WEBHOOKS__SNS_SENDER_ACCOUNT_GROUPS` and `/sre-bot/WEBHOOKS__SNS_SENDER_EXCLUDED_ACCOUNT_GROUPS`,
-  set with `aws ssm put-parameter --overwrite --type SecureString` and read at the next deploy. A
-  parameter still holding terraform's placeholder is not a JSON list and fails boot, so set both before
-  a deploy reads them. Never name a unit beside its id in a pull request, a task or a log line. With a group listed, each replica reads the organisation through
+  holds (decisions/configuration.md; `base.toml` keeps both keys empty, and a value there fails boot):
+  each is a JSON list in an SSM parameter, read at the next deploy. A parameter still holding
+  terraform's placeholder is not a JSON list and fails boot, so set both before a deploy reads them,
+  with the ids in place of the placeholders:
+
+  ```zsh
+  aws ssm put-parameter --region ca-central-1 --overwrite --type SecureString \
+    --name /sre-bot/WEBHOOKS__SNS_SENDER_ACCOUNT_GROUPS --value '["<root or unit id>"]'
+  aws ssm put-parameter --region ca-central-1 --overwrite --type SecureString \
+    --name /sre-bot/WEBHOOKS__SNS_SENDER_EXCLUDED_ACCOUNT_GROUPS --value '["<unit id>", "<unit id>"]'
+  ```
+
+  `[]` lists no group. Never name a unit beside its id in a pull request, a task or a log line. With a group listed, each replica reads the organisation through
   `capabilities.cloud_accounts` every `sns_sender_groups_refresh_minutes` (15), the first time one
   interval after it starts; until then, and once `sns_sender_groups_max_age_minutes` (360) pass without
   a good read, the configured list stands alone. It needs `[scheduler] enabled` and the organisations

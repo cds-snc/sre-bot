@@ -21,6 +21,7 @@ from pydantic_settings import SettingsConfigDict
 from contracts.configuration import (
     ConfigurationError,
     ConfigurationSlice,
+    env_only,
     install_configuration_files,
     uninstall_configuration_files,
 )
@@ -47,6 +48,13 @@ class _TokenSettings(ConfigurationSlice):
         if self.token and self.retries == 0:
             raise ValueError("TOOL__TOKEN is set but [tool] retries is 0")
         return self
+
+
+class _GroupSettings(ConfigurationSlice):
+    model_config = SettingsConfigDict(toml_table_header=("tool",), env_prefix="TOOL__", env_file=None)
+
+    groups: tuple[str, ...] = env_only("Non-public group ids.", "local", default=())
+    retries: int = 3
 
 
 SECRET = "xoxb-secret-value-0001"
@@ -206,3 +214,31 @@ def test_bad_type_in_file_never_chains_the_validation_error(tmp_path: Path) -> N
     assert raised.value.__cause__ is None
     assert raised.value.__suppress_context__ is True
     assert SECRET not in _rendered(raised.value)
+
+
+def test_env_only_key_left_empty_in_a_file_is_accepted(tmp_path: Path) -> None:
+    """The base file declares an env-only key with its empty default so the table stays reviewable."""
+    _install(tmp_path, "[tool]\ngroups = []\n")
+
+    assert _GroupSettings().groups == ()
+
+
+def test_env_only_key_set_in_a_file_fails_naming_file_and_key_without_the_value(tmp_path: Path) -> None:
+    """A non-public value written into a configuration file fails the build instead of being read from it."""
+    _, environment_path = _install(tmp_path, "[tool]\ngroups = []\n", '[tool]\ngroups = ["group-secret-1"]\n')
+
+    with pytest.raises(ConfigurationError) as raised:
+        _GroupSettings()
+
+    message = _rendered(raised.value)
+    assert str(environment_path) in message
+    assert "[tool] groups" in message
+    assert "group-secret-1" not in message
+
+
+def test_env_only_value_from_the_environment_still_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The environment remains the env-only field's one source."""
+    _install(tmp_path, "[tool]\ngroups = []\n")
+    monkeypatch.setenv("TOOL__GROUPS", '["group-a"]')
+
+    assert _GroupSettings().groups == ("group-a",)

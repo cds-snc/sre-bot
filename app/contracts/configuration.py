@@ -10,6 +10,7 @@ arguments, the process environment, the .env file, the configuration files
 """
 
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Literal, Protocol
@@ -216,9 +217,29 @@ class ConfigurationSlice(BaseSettings):
         paths = _files.paths
         if cls._table not in _read(paths[0]):
             raise ConfigurationError(f"{paths[0]}: [{cls._table}] missing; the base file holds every slice's table")
+        _refuse_env_only_values_in_files(cls, paths)
         toml_settings = TomlConfigSettingsSource(settings_cls, toml_file=list(paths), deep_merge=True)
         own_dotenv_settings = _OwnFieldsOnly(settings_cls, dotenv_settings)
         return init_settings, env_settings, own_dotenv_settings, toml_settings, file_secret_settings
+
+
+def _refuse_env_only_values_in_files(settings_cls: type[ConfigurationSlice], paths: Sequence[Path]) -> None:
+    """Fail when a configuration file sets an env-only field to anything but empty or its default.
+
+    The base file may declare the key with its default so the table stays reviewable
+    (decisions/configuration.md); a value there would bypass the environment. The error names
+    the file, the table and the key, never the value.
+    """
+    table = settings_cls._table
+    for path in paths:
+        values = _read(path).get(table, {})
+        for name, field in settings_cls.model_fields.items():
+            value = values.get(name)
+            if is_env_only(field) and value and value != field.get_default(call_default_factory=True):
+                raise ConfigurationError(
+                    f"{path}: [{table}] {name} is environment-only (a secret or non-public value): "
+                    f"leave it at its default in every configuration file and set {settings_cls.model_config.get('env_prefix', '')}{name.upper()}"
+                )
 
 
 def describe_validation_error(error: ValidationError, settings_cls: type[BaseSettings] | None = None) -> str:

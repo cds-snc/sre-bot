@@ -59,17 +59,27 @@ def test_permission_sets_default_to_empty(tmp_path: Path) -> None:
     assert (settings.system_admin_permissions, settings.view_only_permissions) == ("", "")
 
 
-def test_permission_sets_read_the_environment_file(tmp_path: Path) -> None:
-    """The environment file's values override the base file's, key by key."""
-    _install(
-        tmp_path,
-        '[access_permission_sets]\nsystem_admin_permissions = ""\nview_only_permissions = ""\n',
-        f'[access_permission_sets]\nsystem_admin_permissions = "{ADMIN}"\nview_only_permissions = "{VIEW}"\n',
-    )
+def test_permission_sets_read_the_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ARNs are env-only: the environment sets them while the base file keeps both keys empty."""
+    monkeypatch.setenv("ACCESS_PERMISSION_SETS__SYSTEM_ADMIN_PERMISSIONS", ADMIN)
+    monkeypatch.setenv("ACCESS_PERMISSION_SETS__VIEW_ONLY_PERMISSIONS", VIEW)
+    _install(tmp_path, '[access_permission_sets]\nsystem_admin_permissions = ""\nview_only_permissions = ""\n')
 
     settings = get_access_permission_sets_settings()
 
     assert (settings.system_admin_permissions, settings.view_only_permissions) == (ADMIN, VIEW)
+
+
+def test_permission_sets_in_a_configuration_file_fail_the_build(tmp_path: Path) -> None:
+    """A non-public ARN written into a configuration file stops the build instead of being read."""
+    _install(
+        tmp_path,
+        '[access_permission_sets]\nsystem_admin_permissions = ""\n',
+        f'[access_permission_sets]\nsystem_admin_permissions = "{ADMIN}"\n',
+    )
+
+    with pytest.raises(ConfigurationError, match="system_admin_permissions is environment-only"):
+        AccessPermissionSetsSettings()
 
 
 def test_permission_sets_unknown_key_fails_naming_the_key(tmp_path: Path) -> None:
