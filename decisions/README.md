@@ -50,7 +50,7 @@ The app is the organisation's internal operations platform, with incident respon
 | [reliability.md](reliability.md) | Idempotency, queuing, background jobs | target |
 | [approvals.md](approvals.md) | Generic human-approval workflow capability | target |
 | [incident-coordination.md](incident-coordination.md) | One incident many teams take part in: engagements, findings, who may see an incident, its members | target |
-| [oncall.md](oncall.md) | On-call as a capability: schedule sources, who is on call now, incident and usergroup-sync consumers | target |
+| [oncall.md](oncall.md) | On-call as a capability: schedule sources and purposes (on-call, point of contact), overrides and declared time off, who is on duty now, incident and usergroup-sync consumers | target |
 | [lifecycle.md](lifecycle.md) | Phased startup, which failures abort boot, credential checks, shutdown across replicas | target |
 | [deployment.md](deployment.md) | Image identity, ECR tag policy, task-definition ownership, rollback and its rehearsal | now |
 | [toolchain.md](toolchain.md) | uv, Python version, lint, types, CI gates | target |

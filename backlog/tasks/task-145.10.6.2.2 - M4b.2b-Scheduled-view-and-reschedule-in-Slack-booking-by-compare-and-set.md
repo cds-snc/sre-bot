@@ -1,10 +1,10 @@
 ---
 id: TASK-145.10.6.2.2
 title: M4b.2b Scheduled view and reschedule in Slack, booking by compare-and-set
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-09T20:56:00Z'
-updated_date: '2026-12-15T16:57:00Z'
+updated_date: '2026-12-15T20:57:00Z'
 labels:
   - incident
   - features
@@ -61,4 +61,12 @@ Tests: schedule_guard (new), schedule_views, schedule_entrypoints. Human before 
 2026-12-10 gates (clone, shared venv, uv run --no-sync): ruff check and ruff format --check clean; lint-imports 19 kept; settings-key-ownership, package-shape, test-seams, task-references OK; mypy 28 errors in 8 files (main's baseline, no touched file); full pytest 10040 passed (a first run failed two legacy-surface tests: the button press built the meeting scheduler for an incident with no meeting reference; fixed, the calendar is not touched without a reference).
 
 2026-12-15 (H110 second run): the two-window part of H35 failed (both submissions rescheduled); fix tracked in TASK-145.10.6.2.3. The rest of H35 (the view underneath shows the new time) still to confirm by the human.
+
+2026-12-15: dev-workspace checks confirmed by the human after #2014 (TASK-145.10.6.2.3) deployed: two-window reschedule (the second submission says the retro changed, the event moved once), stale cancel (says the retro changed, the meeting stays), the scheduled view underneath shows the new time, and a follow-up to a past retro shows 'The last retro took place …' with the past event kept.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Scheduled view and reschedule in Slack, booking by compare-and-set, merged in #1969. The H35 checks (view underneath shows the new time; two windows: the second submission refused, the event moved once) passed on the dev workspace 2026-12-15 once #2014 made reschedule act on the viewed version.
+<!-- SECTION:FINAL_SUMMARY:END -->

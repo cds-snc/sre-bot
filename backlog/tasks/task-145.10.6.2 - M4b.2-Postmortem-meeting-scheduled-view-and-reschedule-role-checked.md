@@ -1,10 +1,10 @@
 ---
 id: TASK-145.10.6.2
 title: 'M4b.2 Postmortem meeting: scheduled view and reschedule, role-checked'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-09T19:03:00Z'
-updated_date: '2026-12-15T16:57:00Z'
+updated_date: '2026-12-15T20:57:00Z'
 labels:
   - incident
   - features
@@ -26,9 +26,9 @@ Coordinator of TASK-145.10.6.2.1 (M4b.2a, dark reschedule service) and TASK-145.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 TASK-145.10.6.2.1 (M4b.2a) is Done
-- [ ] #2 TASK-145.10.6.2.2 (M4b.2b) is Done
-- [ ] #3 TASK-145.10.6.2.3 (M4b.2c) is Done
+- [x] #1 TASK-145.10.6.2.1 (M4b.2a) is Done
+- [x] #2 TASK-145.10.6.2.2 (M4b.2b) is Done
+- [x] #3 TASK-145.10.6.2.3 (M4b.2c) is Done
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -41,6 +41,8 @@ Coordinator (2026-12-09, human approved the M4b.2 plan with the program-scope as
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-15: TASK-145.10.6.2.3 (M4b.2c) added: H35's two-window check failed on the dev workspace (both reschedules landed); reschedule and cancel will act on the version the person was shown. TASK-145.10.6.2 closes when .1, .2 and .3 are Done.
+
+2026-12-15: dev-workspace checks confirmed by the human after #2014 (TASK-145.10.6.2.3) deployed: two-window reschedule (the second submission says the retro changed, the event moved once), stale cancel (says the retro changed, the meeting stays), the scheduled view underneath shows the new time, and a follow-up to a past retro shows 'The last retro took place …' with the past event kept.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -54,3 +56,9 @@ created: 2026-12-09T20:57:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+M4b.2 done: scheduled view and role-checked reschedule shipped in M4b.2a (#1964), M4b.2b (#1969) and M4b.2c (#2014); dev-workspace reschedule checks passed 2026-12-15.
+<!-- SECTION:FINAL_SUMMARY:END -->
