@@ -3,10 +3,10 @@ id: TASK-145.10.6
 title: >-
   M4b Postmortem meeting lifecycle: one upcoming meeting, reschedule, cancel,
   follow-up
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-20T22:05:00Z'
-updated_date: '2026-12-09T19:03:00Z'
+updated_date: '2026-12-15T20:57:00Z'
 labels:
   - incident
   - features
@@ -26,9 +26,9 @@ Stack M layer M4b. One upcoming meeting per incident, claimed before booking (pe
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 TASK-145.10.6.1 (M4b.1) is merged
-- [ ] #2 TASK-145.10.6.2 (M4b.2) is merged
-- [ ] #3 TASK-145.10.6.3 (M4b.3) is merged
+- [x] #1 TASK-145.10.6.1 (M4b.1) is merged
+- [x] #2 TASK-145.10.6.2 (M4b.2) is merged
+- [x] #3 TASK-145.10.6.3 (M4b.3) is merged
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -36,6 +36,12 @@ Stack M layer M4b. One upcoming meeting per incident, claimed before booking (pe
 <!-- SECTION:PLAN:BEGIN -->
 Coordinator of TASK-145.10.6.1 (M4b.1, dark), TASK-145.10.6.2 (M4b.2, scheduled view and reschedule) and TASK-145.10.6.3 (M4b.3, cancel and follow-up), Stack M above TASK-145.10.5 (#1951); plan v2 approved 2026-12-09 (comment of that date). Each subtask carries its own plan, ACs, tests and ADR edits; this task writes no code and is Done when the three are merged. Merge order: #1951 once M4b.1 is submitted; M4b.1 once M4b.2 is submitted; M4b.2 and M4b.3 each alone in a quiet window, one git revert each. Blast radius: M4b.2 moves events on the shared retro calendar and notifies invitees; M4b.3 deletes events and removes references; revert restores the previous layer (events changed stay changed). Before M4b.3 merges: H17's live check confirms Calendar refuses (409) an insert with a deleted event's id.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-15: dev-workspace checks confirmed by the human after #2014 (TASK-145.10.6.2.3) deployed: two-window reschedule (the second submission says the retro changed, the event moved once), stale cancel (says the retro changed, the meeting stays), the scheduled view underneath shows the new time, and a follow-up to a past retro shows 'The last retro took place …' with the past event kept.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 
@@ -80,3 +86,9 @@ created: 2026-12-09T19:02:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+M4b coordinator done: M4b.1 (#1962), M4b.2 (#1964, #1969, #2014) and M4b.3 (#2007) merged and deployed; the meeting lifecycle (one upcoming meeting, reschedule, cancel, follow-up) verified on the dev workspace 2026-12-15.
+<!-- SECTION:FINAL_SUMMARY:END -->
