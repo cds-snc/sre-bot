@@ -1,10 +1,10 @@
 ---
 id: TASK-145.11
 title: Move the report draft into incident/postmortem and delete scribe
-status: In Progress
+status: Done
 assignee: []
 created_date: 2026-10-09 16:43
-updated_date: '2026-12-15T14:14:00Z'
+updated_date: '2026-12-15T18:54:00Z'
 labels:
   - incident
   - features
@@ -44,15 +44,15 @@ THIS SLICE
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 /sre incident draft is handled by postmortem/report.py; features/incident/scribe no longer exists and incident.scribe is not an entry point
-- [ ] #2 The umbrella layers contract is response | comms | postmortem above core above common with exhaustive = true
-- [ ] #3 The import-linter ignore list has not grown; every renamed entry maps to an existing module
-- [ ] #4 The draft command's behaviour and output are unchanged (existing tests pass under their new names), except the security confirmation of AC #8
-- [ ] #5 ruff, mypy (no new errors in touched files), lint-imports and pytest tests --ignore=tests/smoke pass
-- [ ] #6 core/adapters/google_docs.py holds no draft rules: body rendering, PR linking, banner and title text, the doubled-value fix and the template profile live in postmortem. IncidentReport.write_draft_copy takes a neutral block body and a template profile, and the draft output is unchanged
-- [ ] #7 The draft lives in postmortem/service/report.py and postmortem/service/prompt.py, rendering and the template profile in postmortem/domain.py; make check-package-shape passes with no new baseline entry
-- [ ] #8 /sre incident draft is refused for a security incident, or one whose flag cannot be read, until the responder confirms, through the core security guard
-- [ ] #9 No organisation wording remains in the postmortem prompt: the metadata options are template-profile data
+- [x] #1 /sre incident draft is handled by postmortem/report.py; features/incident/scribe no longer exists and incident.scribe is not an entry point
+- [x] #2 The umbrella layers contract is response | comms | postmortem above core above common with exhaustive = true
+- [x] #3 The import-linter ignore list has not grown; every renamed entry maps to an existing module
+- [x] #4 The draft command's behaviour and output are unchanged (existing tests pass under their new names), except the security confirmation of AC #8
+- [x] #5 ruff, mypy (no new errors in touched files), lint-imports and pytest tests --ignore=tests/smoke pass
+- [x] #6 core/adapters/google_docs.py holds no draft rules: body rendering, PR linking, banner and title text, the doubled-value fix and the template profile live in postmortem. IncidentReport.write_draft_copy takes a neutral block body and a template profile, and the draft output is unchanged
+- [x] #7 The draft lives in postmortem/service/report.py and postmortem/service/prompt.py, rendering and the template profile in postmortem/domain.py; make check-package-shape passes with no new baseline entry
+- [x] #8 /sre incident draft is refused for a security incident, or one whose flag cannot be read, until the responder confirms, through the core security guard
+- [x] #9 No organisation wording remains in the postmortem prompt: the metadata options are template-profile data
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -159,6 +159,8 @@ Each slice: ruff and targeted tests during, then make check-import-contracts, ch
 2026-12-01 (human, TASK-145.9.4.3): scribe draft already refuses a security incident or an unreadable flag when [incident_core] security_incident_ai is off (scribe/service.py _switched_off_refusal, TODO(TASK-145.11)). This task makes the guard call unconditional, adds the button of AC #8 (offered only when the check is not switched_off) and keeps user_id; delete the line in incident-management.md's tolerated list.
 
 2026-12-15 (human, H115): plan v2 approved, all as recommended: OQ1 three slices, TASK-145.11.1 (M5a move and cutover), TASK-145.11.2 (M5b draft rules out of core's adapter), TASK-145.11.3 (M5c security confirmation and organisation wording), each a single PR from main merged in order; OQ2 postmortem declares incident_core.folder_id and report_template_id; OQ3 the incident_draft texts join the incident_postmortem catalogue as draft.*. The Ready to be Reviewed offer is TASK-219. This task is the coordinator: Done when the three subtasks are.
+
+2026-12-15: M5a TASK-145.11.1 (#2010) and M5b TASK-145.11.2 (#2013) merged and deployed; M5c TASK-145.11.3 closes AC #8 and #9 in its PR. AC #5 held in each slice (mypy 28/8, full pytest green). Follow-up TASK-219 (draft offered at Ready to be Reviewed) stays open.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -188,3 +190,9 @@ created: 2026-11-19T14:28:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The report draft lives in incident/postmortem and scribe is deleted (M5a); the draft rules left core's Google Docs adapter for a neutral block body and a template profile (M5b); the draft asks for the security confirmation under confirm and the organisation's group labels are profile data (M5c).
+<!-- SECTION:FINAL_SUMMARY:END -->

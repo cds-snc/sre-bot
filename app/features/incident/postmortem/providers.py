@@ -6,6 +6,7 @@ provider substitution) and never import adapters.
 """
 
 from capabilities.ai_writing.api import AIWriter, get_ai_writer
+from contracts.coordination import ConditionalWriteStore, IdempotencyStore, ReadFailurePolicy
 from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.api import (
     CalendarAvailability,
@@ -79,3 +80,8 @@ def incident_transcript_reader() -> IncidentTranscriptReader:
 def ai_writer() -> AIWriter:
     """Return the AI writing capability's writer; the report draft asks it whether AI writing is set up."""
     return get_ai_writer()
+
+
+def press_claims(store: ConditionalWriteStore) -> IdempotencyStore:
+    """Return claims over the scope's conditional-write store, failing closed: an unreadable claim is not a first press."""
+    return IdempotencyStore(store, read_failure_policy=ReadFailurePolicy.FAIL_CLOSED)

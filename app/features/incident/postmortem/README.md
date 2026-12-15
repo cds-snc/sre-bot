@@ -56,6 +56,16 @@ The invoker gets an ephemeral notice while the work runs — the AI call alone
 takes most of a minute — then a one-line confirmation linking the draft and
 asking them to carry changes back into the original incident document.
 
+For a security incident, or one whose security flag cannot be read, the
+invoker first gets a private refusal with a **Draft anyway** button: pressing
+it is consent for that one request, logged once by the core security guard,
+and the refusal is replaced by the working notice and then the link. Each
+refusal's button drafts once: the press claims that message in the shared
+conditional-write table, so a double click or a retry from another client
+drafts nothing more and leaves the first press's messages. Where the
+organisation switched AI off for security incidents
+(`[incident_core] security_incident_ai = "off"`), the refusal has no button.
+
 #### Sections left for humans
 
 **Five whys / root causes** and **Lessons Learned** (*What went well*, *What
@@ -193,7 +203,7 @@ further down is never mistaken for a field).
 | `Facilitators` | Anyone the transcript identifies as coordinating the incident or its review. Blank unless stated. |
 | `Name`, `Team`, `Date`, `Slack channel`, `Status` | Already filled by `modules/incident` at creation; left alone. The template styles several of these as headings, so they are recognised as labelled values rather than draftable sections — otherwise each value was written in again beneath itself. |
 
-`_DRAFT_INSTRUCTIONS` is organised into labelled blocks (`## SOURCES`,
+`build_draft_instructions` gives the model instructions organised into labelled blocks (`## SOURCES`,
 `## OUTPUT`, `## WRITING`, `## TIMELINE`, …) rather than one run-on paragraph,
 and each behaviour is governed by exactly one rule. It was previously a single
 4.5k-character string in which selectivity ("be highly selective", "not a log",

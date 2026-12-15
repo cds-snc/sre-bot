@@ -1,12 +1,16 @@
 """The report draft's prompt: the instructions the AI writer fills the report's sections with, and the labelled fields.
 
-``DRAFT_INSTRUCTIONS`` tells the model how to answer each section of the report
-from the transcript; ``MODEL_FIELD_LABELS`` are the metadata labels the model fills
-and ``AUTHORS_FIELD_LABEL`` the one the draft fills itself. ``service/report.py``
-passes them to the AI writer's structured fill.
+``build_draft_instructions`` tells the model how to answer each section of the report
+from the transcript, naming the template profile's labelled groups as its example, so
+no organisation's wording is written here; ``MODEL_FIELD_LABELS`` are the metadata
+labels the model fills and ``AUTHORS_FIELD_LABEL`` the one the draft fills itself.
+``service/report.py`` passes them to the AI writer's structured fill.
 """
 
-DRAFT_INSTRUCTIONS = """\
+from features.incident.core.api import ReportTemplateProfile
+
+# The instructions, with {labelled_groups} where the paragraph on labelled groups goes.
+_DRAFT_INSTRUCTIONS = """\
 You are an incident-response scribe filling in an incident report.
 
 ## SOURCES
@@ -75,11 +79,7 @@ One item per line, each starting with "- ", phrased as a concrete task, naming a
 owner when the transcript identifies one. Never a prose paragraph.
 
 ## LABELLED GROUPS
-When a section's instructions list labelled groups -- Impact's "End-users",
-"CDS Staff", "Other government department(s)" and "Other", for example -- answer
-each on its own line as "Label: value", using the labels exactly as given, one or
-two sentences each. Do not run them together into a paragraph, and do not add a
-summary paragraph repeating them.
+{labelled_groups}
 
 ## BOT ACTIVITY
 Channel setup, topic and description changes, severity-warning posts,
@@ -99,6 +99,27 @@ assume the first person to speak was on call.
 the incident or its review.
 Names must appear in the transcript.\
 """
+
+_LABELLED_GROUPS = """\
+When a section's instructions list labelled groups{example}answer
+each on its own line as "Label: value", using the labels exactly as given, one or
+two sentences each. Do not run them together into a paragraph, and do not add a
+summary paragraph repeating them.\
+"""
+
+
+def build_draft_instructions(profile: ReportTemplateProfile) -> str:
+    """The draft's instructions, naming ``profile``'s labelled groups as the example of a labelled section."""
+    examples = "; ".join(f"{heading}'s {_spoken_list(labels)}" for heading, labels in profile.labelled_groups.items() if labels)
+    example = f" -- {examples}, for example -- " if examples else ", "
+    return _DRAFT_INSTRUCTIONS.replace("{labelled_groups}", _LABELLED_GROUPS.format(example=example))
+
+
+def _spoken_list(labels: tuple[str, ...]) -> str:
+    """Quote each label and join them as a sentence would: commas, then "and" before the last."""
+    quoted = [f'"{label}"' for label in labels]
+    return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} and {quoted[-1]}"
+
 
 # Metadata fields the model is asked to fill from the transcript. Each is left
 # blank unless a message actually establishes it -- a wrong on-call name or

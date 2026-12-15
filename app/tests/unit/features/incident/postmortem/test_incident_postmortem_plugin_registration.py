@@ -16,6 +16,7 @@ from contracts.plugins.namespace import PLUGIN_NAMESPACE
 from features.incident.common.vocabulary import SCHEDULE_POSTMORTEM_ACTION_ID
 from features.incident.postmortem import plugin
 from features.incident.postmortem.entrypoints.slack import LEGACY_SCHEDULE_VALUES, SCHEDULE_ATTACHMENT_ID
+from features.incident.postmortem.entrypoints.slack_draft_views import DRAFT_CONFIRM_ACTION_ID
 from features.incident.postmortem.entrypoints.slack_views import (
     CANCEL_ACTION_ID,
     OPTIONAL_ACTION_ID,
@@ -62,7 +63,7 @@ def test_the_draft_is_served_by_this_plugin_alone() -> None:
     assert "incident.scribe" not in names
 
 
-def test_the_view_previews_submissions_buttons_and_stale_notice_button_are_registered() -> None:
+def test_the_view_previews_submissions_buttons_stale_notice_button_and_draft_confirmation_are_registered() -> None:
     registrar = _registered()
 
     assert set(registrar.block_actions) == {
@@ -72,6 +73,7 @@ def test_the_view_previews_submissions_buttons_and_stale_notice_button_are_regis
         SCHEDULE_POSTMORTEM_ACTION_ID,
         RESCHEDULE_ACTION_ID,
         CANCEL_ACTION_ID,
+        DRAFT_CONFIRM_ACTION_ID,
     }
     assert set(registrar.view_submissions) == {SCHEDULE_CALLBACK_ID, RESCHEDULE_CALLBACK_ID}
 

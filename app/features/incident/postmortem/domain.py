@@ -356,16 +356,10 @@ _ENSURED_GUIDANCE = {
     "trigger": "Was there a clear trigger to the incident/outage? If not, leave it blank.",
 }
 
-# Impact's labelled groups, dropped from a drafted section when nothing fills
-# them rather than left as bare stubs.
-_REMOVE_WHEN_EMPTY_LABELS = frozenset(
-    {
-        "end-users",
-        "cds staff",
-        "other government department(s)",
-        "other",
-    }
-)
+# Impact's labelled groups, named to the model as its example and dropped from a
+# drafted section when nothing fills them rather than left as bare stubs.
+_IMPACT_GROUP_LABELS = ("End-users", "CDS Staff", "Other government department(s)", "Other")
+_REMOVE_WHEN_EMPTY_LABELS = frozenset(label.lower() for label in _IMPACT_GROUP_LABELS)
 
 # Metadata labels the template renders as bold headings, which makes them loom
 # over the content beneath. They are normalised to ordinary body text instead.
@@ -430,6 +424,7 @@ DEFAULT_REPORT_PROFILE = ReportTemplateProfile(
     banner_prefix="AI draft · generated",
     banner_suffix=" · review every section before sharing",
     collapse_repeated_value=single_value_if_doubled,
+    labelled_groups={"Impact": _IMPACT_GROUP_LABELS},
 )
 
 
