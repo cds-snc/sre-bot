@@ -7,6 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T21:34:00Z'
+updated_date: '2026-12-15T21:41:00Z'
 labels:
   - webhooks
   - migration
@@ -14,6 +15,8 @@ milestone: m-4
 dependencies:
   - TASK-37.4.2.2
   - TASK-131.2.2
+  - TASK-37.4.4
+  - TASK-37.6.1.2.2
 parent_task_id: TASK-48
 priority: high
 ordinal: 615000
@@ -32,3 +35,9 @@ Row 22.7b (doc-11; approved 2026-12-15 by the human after a program-scope assess
 - [ ] #3 The developer notice, no action yet, goes out when shadow starts, per change-notice.md: what changes at cutover, how to see an instance's status, what to tell SRE, the constraints, the capture and the monitor window (review)
 - [ ] #4 A quiet instance (no matched traffic) gets a dated channel notice before it moves (review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-15 (#2017 Copilot review, fixed): dependencies TASK-37.4.4 (the readiness report reads its captured items) and TASK-37.6.1.2.2 (the /api/v1/webhooks routes through which owners are recorded) added beside TASK-37.4.2.2 and TASK-131.2.2.
+<!-- SECTION:NOTES:END -->
