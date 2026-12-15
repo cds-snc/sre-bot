@@ -73,9 +73,21 @@ RESCHEDULE_OPTIONAL_BLOCK_ID = "postmortem_reschedule_optional"
 RESCHEDULE_OPTIONAL_ACTION_ID = "incident.postmortem.reschedule.optional"
 
 
-def view_metadata(channel_id: str, languages: Sequence[str]) -> str:
-    """The private metadata of every postmortem view: the channel and the view's languages."""
-    return json.dumps({"channel_id": channel_id, "languages": list(languages)})
+def view_metadata(channel_id: str, languages: Sequence[str], meeting_version: str | None = None) -> str:
+    """The private metadata of every postmortem view: the channel, the view's languages and, when given, the meeting version shown."""
+    data: dict[str, Any] = {"channel_id": channel_id, "languages": list(languages)}
+    if meeting_version is not None:
+        data["meeting_version"] = meeting_version
+    return json.dumps(data)
+
+
+def read_meeting_version(private_metadata: str) -> str | None:
+    """The meeting version ``view_metadata`` stored; ``None`` when the view records none or its metadata cannot be read."""
+    try:
+        version = json.loads(private_metadata).get("meeting_version")
+    except AttributeError, ValueError:
+        return None
+    return version if isinstance(version, str) else None
 
 
 def read_metadata(private_metadata: str) -> tuple[str, tuple[str, ...]]:
@@ -209,7 +221,7 @@ def build_scheduled_view(
         "callback_id": SCHEDULED_CALLBACK_ID,
         "title": _plain(_capped("schedule.title", languages)),
         "close": _plain(_capped("result.close", languages)),
-        "private_metadata": view_metadata(channel_id, languages),
+        "private_metadata": view_metadata(channel_id, languages, meeting.version),
         "blocks": blocks,
     }
 
@@ -218,12 +230,16 @@ def build_reschedule_view(
     *,
     languages: Sequence[str],
     channel_id: str,
+    meeting_version: str | None,
     required: Sequence[str],
     optional: Sequence[str],
     calendar_only: Sequence[str],
     settings: IncidentPostmortemSettings,
 ) -> dict[str, Any]:
-    """The reschedule view, pushed over the scheduled view; ``calendar_only`` are the addresses replacing removes."""
+    """The reschedule view, pushed over the scheduled view; ``calendar_only`` are the addresses replacing removes.
+
+    ``meeting_version`` is the version of the meeting the person was shown; the submission acts on it.
+    """
     blocks: list[dict[str, Any]] = [
         _section(_body("reschedule.intro", languages)),
         {
@@ -273,7 +289,7 @@ def build_reschedule_view(
         "title": _plain(_capped("reschedule.title", languages)),
         "submit": _plain(_capped("reschedule.submit", languages)),
         "close": _plain(_capped("reschedule.close", languages)),
-        "private_metadata": view_metadata(channel_id, languages),
+        "private_metadata": view_metadata(channel_id, languages, meeting_version),
         "blocks": blocks,
     }
 

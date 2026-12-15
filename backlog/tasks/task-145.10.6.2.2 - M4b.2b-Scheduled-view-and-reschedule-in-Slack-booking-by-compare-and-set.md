@@ -4,7 +4,7 @@ title: M4b.2b Scheduled view and reschedule in Slack, booking by compare-and-set
 status: In Progress
 assignee: []
 created_date: '2026-12-09T20:56:00Z'
-updated_date: '2026-12-10T14:07:00Z'
+updated_date: '2026-12-15T16:57:00Z'
 labels:
   - incident
   - features
@@ -59,4 +59,6 @@ Tests: schedule_guard (new), schedule_views, schedule_entrypoints. Human before 
 - Open before merge: H35 (dev workspace: root view refreshed under the pushed view; a stale If-Match refused on events.patch). The task stays In Progress until the human confirms it.
 
 2026-12-10 gates (clone, shared venv, uv run --no-sync): ruff check and ruff format --check clean; lint-imports 19 kept; settings-key-ownership, package-shape, test-seams, task-references OK; mypy 28 errors in 8 files (main's baseline, no touched file); full pytest 10040 passed (a first run failed two legacy-surface tests: the button press built the meeting scheduler for an incident with no meeting reference; fixed, the calendar is not touched without a reference).
+
+2026-12-15 (H110 second run): the two-window part of H35 failed (both submissions rescheduled); fix tracked in TASK-145.10.6.2.3. The rest of H35 (the view underneath shows the new time) still to confirm by the human.
 <!-- SECTION:NOTES:END -->

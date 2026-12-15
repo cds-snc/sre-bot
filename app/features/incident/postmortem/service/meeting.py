@@ -128,6 +128,7 @@ class RescheduleRequest:
         now: The submission time.
         picked_start: A time the person picked, taken without a calendar check.
         replace: A new invitee list; ``None`` keeps the event's invitees.
+        seen_version: The meeting version the person was shown; ``None`` acts on the version read at submission.
     """
 
     user_id: str
@@ -135,6 +136,7 @@ class RescheduleRequest:
     now: datetime
     picked_start: datetime | None = None
     replace: Invitees | None = None
+    seen_version: str | None = None
 
 
 class RescheduleState(StrEnum):
@@ -196,11 +198,12 @@ class ReschedulePrefill:
 
 @dataclass(frozen=True)
 class CancelRequest:
-    """A confirmed cancel: who asked, the meeting they were shown, and when."""
+    """A confirmed cancel: who asked, the meeting they were shown (and its version, when known), and when."""
 
     user_id: str
     meeting_id: str
     now: datetime
+    seen_version: str | None = None
 
 
 class CancelState(StrEnum):
@@ -312,8 +315,8 @@ async def reschedule(
         roles: The incident roles that may change the meeting ([incident_postmortem] meeting_change_roles).
 
     Returns:
-        The outcome; ``CHANGED`` when the meeting changed after it was read (another
-        reschedule or a hand edit won), with nothing patched, posted or sent; the store's
+        The outcome; ``CHANGED`` when the meeting changed after the person was shown it, or after
+        it was read (another reschedule or a hand edit won), with nothing patched, posted or sent; the store's
         refusal, the role refusal (``INCIDENT_ROLE_REQUIRED``), a failed read or a failed
         patch as their classified results, with nothing written.
     """
@@ -333,6 +336,9 @@ async def reschedule(
     if view.data.meeting is None:
         return OperationResult.success(RescheduleOutcome(state=RescheduleState.MISSING))
     meeting = view.data.meeting
+    if request.seen_version is not None and request.seen_version != meeting.version:
+        logger.info("postmortem_meeting_reschedule_conflict", incident_id=incident.id, meeting_id=meeting.id)
+        return OperationResult.success(RescheduleOutcome(state=RescheduleState.CHANGED))
 
     picked = request.picked_start
     if picked is not None and picked <= request.now:
@@ -385,7 +391,7 @@ async def reschedule(
         tuple(dict.fromkeys(attendee.email for attendee in attendees if attendee.email)) if request.replace is not None else None
     )
     change = MeetingChange(start=slot.start, end=slot.end, time_zone=policy.time_zone, attendees=replaced)
-    patched = await ports.scheduler.patch(meeting.id, change, if_version=meeting.version)
+    patched = await ports.scheduler.patch(meeting.id, change, if_version=request.seen_version or meeting.version)
     if patched.status is OperationStatus.NOT_FOUND:
         return OperationResult.success(RescheduleOutcome(state=RescheduleState.MISSING))
     if patched.error_code == ErrorCode.WRITE_CONFLICT:
@@ -461,8 +467,11 @@ async def cancel(
     if view.data.meeting is None:
         return OperationResult.success(CancelOutcome(CancelState.MISSING))
     meeting = view.data.meeting
+    if request.seen_version is not None and request.seen_version != meeting.version:
+        logger.info("postmortem_meeting_cancel_conflict", incident_id=incident.id, meeting_id=meeting.id)
+        return OperationResult.success(CancelOutcome(CancelState.CHANGED))
 
-    deleted = await ports.scheduler.delete(meeting.id, if_version=meeting.version)
+    deleted = await ports.scheduler.delete(meeting.id, if_version=request.seen_version or meeting.version)
     if deleted.status is OperationStatus.NOT_FOUND:
         return OperationResult.success(CancelOutcome(CancelState.MISSING))
     if deleted.error_code == ErrorCode.WRITE_CONFLICT:
