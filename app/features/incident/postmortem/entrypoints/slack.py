@@ -89,6 +89,7 @@ from features.incident.postmortem.entrypoints.slack_views import (
     build_scheduled_view,
     build_working_view,
     previous_line,
+    read_meeting_version,
     read_metadata,
     refusal_text,
 )
@@ -443,7 +444,12 @@ def handle_cancel_press(
     try:
         roles = get_incident_postmortem_settings().meeting_change_roles
         policy = providers.slot_policy()
-        request = CancelRequest(user_id=user_id, meeting_id=meeting_id, now=datetime.now(UTC))
+        request = CancelRequest(
+            user_id=user_id,
+            meeting_id=meeting_id,
+            now=datetime.now(UTC),
+            seen_version=read_meeting_version(str(view.get("private_metadata", ""))),
+        )
         with incident_scope(scopes, channel_id) as scope:
             texts = CatalogueScheduleTexts(shared_languages(language_policy(scopes), scope.conversation), policy)
             result = asyncio.run(cancel(_ports(scope), scope.conversation, request, texts=texts, roles=roles))
@@ -474,7 +480,9 @@ def handle_reschedule_press(
         scopes: Opens the service scope the incident store is built in.
     """
     ack()
-    channel_id, languages = _metadata(body.get("view") or {}, scopes)
+    scheduled = body.get("view") or {}
+    channel_id, languages = _metadata(scheduled, scopes)
+    seen_version = read_meeting_version(str(scheduled.get("private_metadata", "")))
     user_id = str((body.get("user") or {}).get("id", ""))
     log = logger.bind(operation="postmortem_reschedule_press", user_id=user_id, channel_id=channel_id)
     settings = get_incident_postmortem_settings()
@@ -488,12 +496,20 @@ def handle_reschedule_press(
         view = _reschedule_error(_refusal_key(prefill), languages, channel_id, roles)
     elif prefill.data.state is MeetingState.ENDED:
         view = _reschedule_error("error.meeting_ended", languages, channel_id, roles)
-    elif prefill.data.state is not MeetingState.UPCOMING:
+    elif prefill.data.state is not MeetingState.UPCOMING or prefill.data.meeting is None:
         view = _reschedule_error("error.meeting_missing", languages, channel_id, roles)
+    elif seen_version is not None and seen_version != prefill.data.meeting.version:
+        view = build_reschedule_outcome_view(
+            RescheduleOutcome(state=RescheduleState.CHANGED),
+            languages=languages,
+            channel_id=channel_id,
+            policy=providers.slot_policy(),
+        )
     else:
         view = build_reschedule_view(
             languages=languages,
             channel_id=channel_id,
+            meeting_version=prefill.data.meeting.version,
             required=prefill.data.required,
             optional=prefill.data.optional,
             calendar_only=prefill.data.calendar_only,
@@ -539,6 +555,7 @@ def handle_reschedule_submission(
             now=now,
             picked_start=picked,
             replace=Invitees(picks.required, picks.optional) if _replacing(view) else None,
+            seen_version=read_meeting_version(str(view.get("private_metadata", ""))),
         )
         with incident_scope(scopes, channel_id) as scope:
             texts = CatalogueScheduleTexts(shared_languages(language_policy(scopes), scope.conversation), policy)

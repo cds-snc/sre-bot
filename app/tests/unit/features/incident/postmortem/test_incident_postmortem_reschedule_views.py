@@ -8,6 +8,7 @@ dispatch nothing; each outcome reads its catalogue line; the role refusal names 
 roles in each language.
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -32,7 +33,9 @@ from features.incident.postmortem.entrypoints.slack_views import (
     build_reschedule_outcome_view,
     build_reschedule_view,
     build_scheduled_view,
+    read_meeting_version,
     read_metadata,
+    view_metadata,
 )
 from features.incident.postmortem.service.meeting import CancelOutcome, CancelState, RescheduleOutcome, RescheduleState
 from features.incident.postmortem.settings import IncidentPostmortemSettings
@@ -77,6 +80,7 @@ def _reschedule_view(languages: tuple[str, ...] = ENGLISH, calendar_only: tuple[
     return build_reschedule_view(
         languages=languages,
         channel_id="C0INC",
+        meeting_version='"shown"',
         required=("U0IC", "U0OPS"),
         optional=("U0BO",),
         calendar_only=calendar_only,
@@ -287,3 +291,15 @@ def test_the_role_refusal_names_the_roles_in_each_language() -> None:
     texts = _texts(view)
     assert "Only the incident commander or postmortem owner can change the booked retro" in texts
     assert "Seul le commandant d'incident ou responsable du postmortem peut modifier" in texts
+
+
+def test_the_reschedule_and_scheduled_views_record_the_meeting_version_shown() -> None:
+    scheduled = build_scheduled_view(replace(MEETING, version='"shown"'), languages=ENGLISH, channel_id="C0INC", policy=_policy())
+
+    assert read_meeting_version(_reschedule_view()["private_metadata"]) == '"shown"'
+    assert read_meeting_version(scheduled["private_metadata"]) == '"shown"'
+
+
+@pytest.mark.parametrize("private_metadata", [view_metadata("C0INC", ENGLISH), "not json", "[]", '{"meeting_version": 3}'])
+def test_metadata_without_a_usable_version_reads_as_none(private_metadata: str) -> None:
+    assert read_meeting_version(private_metadata) is None

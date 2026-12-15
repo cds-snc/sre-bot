@@ -17,6 +17,9 @@ The assertions pin these rules:
 - The notice and the rescheduled event follow a patch, and only a patch.
 - The patch applies only to the meeting as it was read: a meeting changed meanwhile
   (another reschedule, a hand edit) is an outcome with nothing posted or sent.
+- A request carrying the version the person was shown acts on that version: a meeting
+  at another version is an outcome with nothing patched, posted or sent, and a request
+  without one acts on the version read at submission.
 - The reschedule view's prefill is role-checked first, defaults the pickers as the
   schedule view does, and names the event's invitees no picked person accounts for.
 """
@@ -438,6 +441,56 @@ async def test_a_meeting_changed_after_the_read_is_not_patched_and_nothing_is_po
     assert racing.meetings[MEETING_ID].start == BOOKED
     assert _posts(ports) == ()
     assert _sent(ports) == []
+
+
+def _versioned_ports() -> SchedulePorts:
+    return _ports(_incident(), meeting=replace(_meeting(), version='"shown"'))
+
+
+async def test_a_meeting_at_another_version_than_the_one_shown_is_not_patched_posted_or_sent() -> None:
+    ports = _versioned_ports()
+
+    result = await _reschedule(ports, replace(_request(), seen_version='"older"'))
+
+    assert result.data.state is RescheduleState.CHANGED
+    assert _scheduler(ports).meetings[MEETING_ID].start == BOOKED
+    _nothing_changed(ports)
+
+
+async def test_a_meeting_at_the_version_shown_is_moved_with_that_version_as_the_precondition() -> None:
+    ports = _versioned_ports()
+    sent_versions: list[str | None] = []
+    scheduler = _scheduler(ports)
+    patch = scheduler.patch
+
+    async def recording_patch(meeting_id: str, change: Any, *, if_version: str | None = None) -> Any:
+        sent_versions.append(if_version)
+        return await patch(meeting_id, change, if_version=if_version)
+
+    scheduler.patch = recording_patch  # type: ignore[method-assign]
+
+    result = await _reschedule(ports, replace(_request(), seen_version='"shown"'))
+
+    assert result.data.state is RescheduleState.RESCHEDULED
+    assert sent_versions == ['"shown"']
+
+
+async def test_a_request_without_a_shown_version_patches_at_the_version_read() -> None:
+    ports = _versioned_ports()
+    sent_versions: list[str | None] = []
+    scheduler = _scheduler(ports)
+    patch = scheduler.patch
+
+    async def recording_patch(meeting_id: str, change: Any, *, if_version: str | None = None) -> Any:
+        sent_versions.append(if_version)
+        return await patch(meeting_id, change, if_version=if_version)
+
+    scheduler.patch = recording_patch  # type: ignore[method-assign]
+
+    result = await _reschedule(ports)
+
+    assert result.data.state is RescheduleState.RESCHEDULED
+    assert sent_versions == ['"shown"']
 
 
 async def test_a_move_posts_one_notice_and_sends_one_rescheduled_event() -> None:

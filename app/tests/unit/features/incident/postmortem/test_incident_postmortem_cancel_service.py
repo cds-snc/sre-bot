@@ -10,6 +10,8 @@ The assertions pin these rules:
   none, nothing is.
 - The deletion applies only to the meeting as it was read: one changed in the calendar
   meanwhile stays.
+- A cancel carrying the version the person was shown deletes only a meeting still at it, and sends it as the
+  deletion's precondition; without one it deletes at the version read.
 - An ended meeting is never deleted, and one gone from the calendar is an outcome.
 - The meeting is deleted first, then its reference removed by compare-and-set; the
   notice and one cancelled event follow the deletion, whatever the reference write did.
@@ -130,8 +132,8 @@ def _ports(
     )
 
 
-async def _cancel(ports: SchedulePorts, user_id: str = "U0IC") -> Any:
-    request = CancelRequest(user_id=user_id, meeting_id=MEETING_ID, now=NOW)
+async def _cancel(ports: SchedulePorts, user_id: str = "U0IC", seen_version: str | None = None) -> Any:
+    request = CancelRequest(user_id=user_id, meeting_id=MEETING_ID, now=NOW, seen_version=seen_version)
     return await cancel(ports, CONVERSATION, request, texts=StubTexts(), roles=ROLES)  # type: ignore[arg-type]
 
 
@@ -280,6 +282,54 @@ async def test_a_meeting_moved_in_the_calendar_after_it_was_read_is_not_deleted(
     assert MEETING_ID in scheduler.meetings
     assert await _stored_id(ports) == MEETING_ID
     await _assert_untouched(ports)
+
+
+async def test_a_meeting_at_another_version_than_the_one_shown_is_not_deleted_posted_or_sent() -> None:
+    ports = _ports()
+
+    result = await _cancel(ports, seen_version='"older"')
+
+    assert result.data.state is CancelState.CHANGED
+    assert MEETING_ID in _scheduler(ports).meetings
+    assert await _stored_id(ports) == MEETING_ID
+    await _assert_untouched(ports)
+
+
+async def test_a_meeting_at_the_version_shown_is_deleted_with_that_version_as_the_precondition() -> None:
+    ports = _ports()
+    scheduler = _scheduler(ports)
+    sent_versions: list[str | None] = []
+    delete = scheduler.delete
+
+    async def recording_delete(meeting_id: str, *, if_version: str | None = None) -> OperationResult[None]:
+        sent_versions.append(if_version)
+        return await delete(meeting_id, if_version=if_version)
+
+    scheduler.delete = recording_delete  # type: ignore[method-assign]
+
+    result = await _cancel(ports, seen_version='"read"')
+
+    assert result.data.state is CancelState.CANCELLED
+    assert sent_versions == ['"read"']
+    assert scheduler.meetings == {}
+
+
+async def test_a_cancel_without_a_shown_version_deletes_at_the_version_read() -> None:
+    ports = _ports()
+    scheduler = _scheduler(ports)
+    sent_versions: list[str | None] = []
+    delete = scheduler.delete
+
+    async def recording_delete(meeting_id: str, *, if_version: str | None = None) -> OperationResult[None]:
+        sent_versions.append(if_version)
+        return await delete(meeting_id, if_version=if_version)
+
+    scheduler.delete = recording_delete  # type: ignore[method-assign]
+
+    result = await _cancel(ports)
+
+    assert result.data.state is CancelState.CANCELLED
+    assert sent_versions == ['"read"']
 
 
 async def test_a_meeting_booked_during_the_cancel_keeps_its_reference() -> None:

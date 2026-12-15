@@ -82,6 +82,8 @@ from features.incident.postmortem.entrypoints.slack_views import (
     SCHEDULED_CALLBACK_ID,
     START_AFTER_ACTION_ID,
     START_AFTER_BLOCK_ID,
+    read_meeting_version,
+    view_metadata,
 )
 from features.incident.postmortem.settings import get_incident_postmortem_settings
 from infrastructure.records.in_memory import InMemoryRecordStore
@@ -202,27 +204,34 @@ class _Surface:
         self.submit(self.opened(), required=["U0IC"], optional=["U0BO"])
         self.reply.calls.clear()
 
-    def press_reschedule(self, user_id: str = "U0IC", languages: tuple[str, ...] = ("en-US",)) -> list[str]:
+    def press_reschedule(
+        self, user_id: str = "U0IC", languages: tuple[str, ...] = ("en-US",), *, version: str | None = None
+    ) -> list[str]:
         acks: list[str] = []
         body = {
             "type": "block_actions",
             "trigger_id": "T0RESCHEDULE",
             "user": {"id": user_id},
-            "view": {"id": "VROOT", "private_metadata": json.dumps({"channel_id": CHANNEL_ID, "languages": list(languages)})},
+            "view": {"id": "VROOT", "private_metadata": _metadata(languages, version)},
             "actions": [{"action_id": RESCHEDULE_ACTION_ID}],
         }
         handle_reschedule_press(lambda **_: acks.append("ack"), body, self.reply, self.scopes)
         return acks
 
     def press_cancel(
-        self, user_id: str = "U0IC", *, meeting_id: str | None = None, languages: tuple[str, ...] = ("en-US",)
+        self,
+        user_id: str = "U0IC",
+        *,
+        meeting_id: str | None = None,
+        languages: tuple[str, ...] = ("en-US",),
+        version: str | None = None,
     ) -> list[str]:
         """Confirm the scheduled view's Cancel button, which carries the meeting it was shown for."""
         acks: list[str] = []
         body = {
             "type": "block_actions",
             "user": {"id": user_id},
-            "view": {"id": "VROOT", "private_metadata": json.dumps({"channel_id": CHANNEL_ID, "languages": list(languages)})},
+            "view": {"id": "VROOT", "private_metadata": _metadata(languages, version)},
             "actions": [{"action_id": CANCEL_ACTION_ID, "value": meeting_id or self.meeting().id}],
         }
         handle_cancel_press(lambda **_: acks.append("ack"), body, self.reply, self.scopes)
@@ -245,8 +254,9 @@ class _Surface:
         picked: datetime | None = None,
         replace_with: tuple[list[str], list[str]] | None = None,
         days: str = "1",
+        version: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Submit the pushed reschedule view; return the ack calls' keyword arguments."""
+        """Submit the pushed reschedule view, recording ``version`` as the meeting version it was opened on; return the ack calls' keyword arguments."""
         values: dict[str, Any] = {
             PICK_BLOCK_ID: {
                 PICK_ACTION_ID: {"type": "datetimepicker", "selected_date_time": int(picked.timestamp()) if picked else None}
@@ -275,7 +285,7 @@ class _Surface:
                 "id": "VPUSH",
                 "root_view_id": "VROOT",
                 "callback_id": RESCHEDULE_CALLBACK_ID,
-                "private_metadata": json.dumps({"channel_id": CHANNEL_ID, "languages": ["en-US"]}),
+                "private_metadata": _metadata(("en-US",), version),
                 "state": {"values": values},
             },
         }
@@ -309,6 +319,11 @@ class _Surface:
 @pytest.fixture
 def surface(monkeypatch: pytest.MonkeyPatch) -> _Surface:
     return _Surface(monkeypatch)
+
+
+def _metadata(languages: tuple[str, ...], version: str | None) -> str:
+    """A postmortem view's private metadata, with the meeting version it was opened on when given."""
+    return view_metadata(CHANNEL_ID, languages, version)
 
 
 def _state(required: list[str], optional: list[str], days: str) -> dict[str, Any]:
@@ -889,6 +904,113 @@ def test_a_meeting_changed_meanwhile_says_so_and_shows_it_as_it_now_is_beneath(
     assert "The retro changed while you were choosing" in _text(surface.updated_view("VPUSH"))
     assert "Tuesday, May 4, 2100" in _text(surface.updated_view("VROOT"))
     assert surface.scheduler.changes == []
+
+
+def test_the_scheduled_view_records_the_version_of_the_meeting_it_shows(surface: _Surface) -> None:
+    surface.book()
+
+    surface.command()
+
+    version = surface.meeting().version
+    assert version is not None
+    assert read_meeting_version(surface.opened()["private_metadata"]) == version
+
+
+def test_pressing_reschedule_on_the_current_version_pushes_a_view_that_records_it(surface: _Surface) -> None:
+    surface.book()
+    version = surface.meeting().version
+
+    surface.press_reschedule(version=version)
+
+    view = surface.pushed()
+    assert view["callback_id"] == RESCHEDULE_CALLBACK_ID
+    assert read_meeting_version(view["private_metadata"]) == version
+
+
+def test_pressing_reschedule_on_a_view_of_an_older_version_pushes_the_changed_outcome_instead_of_the_pickers(
+    surface: _Surface,
+) -> None:
+    surface.book()
+
+    surface.press_reschedule(version="older")
+
+    view = surface.pushed()
+    assert "The retro changed while you were choosing" in _text(view)
+    assert RESCHEDULE_REQUIRED_BLOCK_ID not in json.dumps(view)
+
+
+def test_a_submission_from_a_view_of_an_older_version_says_the_retro_changed_and_moves_nothing(surface: _Surface) -> None:
+    surface.book()
+    booked_events = len(surface.events.sent)
+
+    surface.submit_reschedule(version="older")
+
+    assert "The retro changed while you were choosing" in _text(surface.updated_view("VPUSH"))
+    assert surface.scheduler.changes == []
+    assert len(surface.events.sent) == booked_events
+
+
+def test_a_submission_from_a_view_of_the_current_version_moves_the_meeting(surface: _Surface) -> None:
+    surface.book()
+
+    surface.submit_reschedule(version=surface.meeting().version)
+
+    assert len(surface.scheduler.changes) == 1
+
+
+def test_the_view_beneath_after_a_reschedule_records_the_new_version_and_a_second_reschedule_from_it_moves(
+    surface: _Surface,
+) -> None:
+    surface.book()
+    surface.submit_reschedule(version=surface.meeting().version)
+
+    refreshed = surface.updated_view("VROOT")
+
+    new_version = surface.meeting().version
+    assert read_meeting_version(refreshed["private_metadata"]) == new_version
+    surface.submit_reschedule(version=read_meeting_version(refreshed["private_metadata"]))
+    assert len(surface.scheduler.changes) == 2
+
+
+def test_two_reschedule_views_opened_on_one_version_move_the_meeting_once(surface: _Surface) -> None:
+    surface.book()
+    version = surface.meeting().version
+    surface.press_reschedule(version=version)
+    surface.press_reschedule(version=version)
+    first, second = (call["view"] for call in surface.reply.calls_to("push_view"))
+
+    surface.submit_reschedule(version=read_meeting_version(first["private_metadata"]))
+    surface.submit_reschedule(version=read_meeting_version(second["private_metadata"]))
+
+    outcomes = [_text(call["view"]) for call in surface.reply.calls_to("update_view") if call["view_id"] == "VPUSH"]
+    assert any("The retro is moved to" in text for text in outcomes)
+    assert any("The retro changed while you were choosing" in text for text in outcomes)
+    assert len(surface.scheduler.changes) == 1
+
+
+def test_cancelling_from_a_view_of_an_older_version_deletes_nothing_and_says_the_retro_changed(surface: _Surface) -> None:
+    surface.book()
+
+    surface.press_cancel(version="older")
+
+    assert "nothing was cancelled" in _text(surface.root_views()[-1])
+    assert surface.scheduler.deletions == []
+
+
+def test_cancelling_from_a_view_of_the_current_version_deletes_the_meeting(surface: _Surface) -> None:
+    surface.book()
+
+    surface.press_cancel(version=surface.meeting().version)
+
+    assert len(surface.scheduler.deletions) == 1
+
+
+def test_cancelling_from_a_view_without_a_recorded_version_deletes_at_the_version_read(surface: _Surface) -> None:
+    surface.book()
+
+    surface.press_cancel()
+
+    assert len(surface.scheduler.deletions) == 1
 
 
 _ENDED_TEXT = "This retro has already taken place, so it cannot be changed."
