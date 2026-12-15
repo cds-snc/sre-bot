@@ -18,6 +18,7 @@ from integrations.notify import build_notify_client, classify_notify_error, get_
 
 _REVOKE_PATH = "/sre-tools/api-key-revoke"
 _CONFIRMED = {201: Revocation.REVOKED, 200: Revocation.NOT_FOUND}
+_ALREADY_REVOKED = "already_revoked"
 
 
 class NotifyKeyRevoker(KeyRevoker):
@@ -46,7 +47,18 @@ class NotifyKeyRevoker(KeyRevoker):
         outcome = _CONFIRMED.get(response.status_code)
         if outcome is None:
             return OperationResult.permanent_error("GC Notify gave an unexpected answer", ErrorCode.HTTP_ERROR)
+        if response.status_code == 200 and _result_of(response) == _ALREADY_REVOKED:
+            outcome = Revocation.ALREADY_REVOKED
         return OperationResult.success(data=outcome)
+
+
+def _result_of(response: httpx.Response) -> object:
+    """The ``result`` member of a JSON object body; None for any other body."""
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    return body.get("result") if isinstance(body, dict) else None
 
 
 def build_key_revoker(settings: NotifyApiKeyLeakSettings) -> NotifyKeyRevoker:
