@@ -54,14 +54,17 @@ cache_name = "sre-bot-rate-limit"
 upgrade_mode = "dry_run"
 upgrade_interval_minutes = 5
 
-# Organisation AWS accounts whose SNS topics subscribe production webhooks (INF-039; the
-# organisation's accounts with a confirmed subscription, personal sandbox accounts excluded).
+# Organisation AWS accounts whose SNS topics subscribe production webhooks (INF-039): the accounts
+# seen sending, so the floor holds them even when the organisation cannot be read, and a personal
+# sandbox account only when its owner asks.
 # An account is added by a pull request here (capabilities/webhooks/README.md).
 sns_sender_accounts = [
   "000789386679",
+  "014097726303",
   "029422952198",
   "154541629452",
   "206482634516",
+  "211125499457",
   "239043911459",
   "274536870005",
   "283582579564",
@@ -74,9 +77,11 @@ sns_sender_accounts = [
   "565393049229",
   "699475931199",
   "723936812785",
+  "729164266357",
   "768102297819",
   "778127141858",
   "780097021060",
+  "794722365809",
   "800095993820",
   "834287107169",
   "915144821201",
