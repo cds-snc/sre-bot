@@ -46,7 +46,6 @@ geolocate = "packages.geolocate"
 "incident.comms" = "features.incident.comms"
 "incident.postmortem" = "features.incident.postmortem.plugin"
 "incident.response" = "features.incident.response.plugin"
-"incident.scribe" = "features.incident.scribe"
 oncall_sync = "packages.oncall_sync"
 rant = "packages.rant"
 oncall = "capabilities.oncall.plugin"
@@ -146,9 +145,9 @@ env = [
     # plugin enable it explicitly. access.sync switched on from app/.env would make
     # lifespan build the AWS Identity Center adapter (and assume its role) at startup.
     'PLUGINS__PLATFORM_ACCESS={{"access.catalog": false, "access.request": false, "access.sync": false}}',
-    # Likewise the plugins that declare a requirement (scribe, oncall_sync, rant): switched on
+    # Likewise the plugins that declare a requirement (oncall_sync, rant): switched on
     # from app/.env they would abort every lifespan test boot. Each table is pinned whole, as the ci files set it.
-    'PLUGINS__INCIDENT_RESPONSE={{"incident.comms": true, "incident.response": false, "incident.scribe": false, "oncall": true, "oncall_sync": false}}',
+    'PLUGINS__INCIDENT_RESPONSE={{"incident.comms": true, "incident.response": false, "oncall": true, "oncall_sync": false}}',
     'PLUGINS__WORKPLACE_UTILITIES={{"geolocate": true, "rant": false}}',
     # Likewise the scheduler: SCHEDULER__ENABLED=true in app/.env would start the real
     # jobs thread in every lifespan test. Tests that need it enable it explicitly.
@@ -403,7 +402,7 @@ name = "(i) Incident subdomains are independent siblings over core"
 type = "layers"
 containers = ["features.incident"]
 layers = [
-    "comms | postmortem | response | scribe",
+    "comms | postmortem | response",
     "core",
     "common",
 ]
@@ -465,7 +464,6 @@ protected_modules = [
     "features.incident.comms",
     "features.incident.postmortem.plugin",
     "features.incident.response.plugin",
-    "features.incident.scribe",
     "packages.oncall_sync",
     "packages.rant",
     "capabilities.oncall.plugin",

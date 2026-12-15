@@ -405,6 +405,13 @@ meeting_change_roles = ["incident_commander", "operations_lead", "postmortem_own
 # How many booking keys one booking tries (1-50): each retro an incident had that was cancelled,
 # deleted or held takes one, and the booking is refused once this many are used.
 max_meetings = 10
+# The report draft (/sre incident draft): conversation messages read without --limit, the most a
+# --limit may ask for, the hours read when the conversation's start is unknown, and the output
+# budget of its one AI call (one JSON object answers every section, so keep it generous).
+draft_default_history_limit = 500
+draft_max_history_limit = 1000
+draft_default_since_hours = 24
+draft_max_output_tokens = 4000
 
 [talent]
 # Non-public: each id is set from the environment as TALENT__<KEY>.
@@ -448,7 +455,6 @@ cloud_accounts = true
 "incident.comms" = true
 "incident.postmortem" = true
 "incident.response" = true
-"incident.scribe" = true
 oncall_sync = true
 oncall = true
 ai_writing = true

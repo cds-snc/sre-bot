@@ -6,11 +6,13 @@ registry. Assertions name the ids Slack sends back and the catalogue location, s
 handler that stops being reachable through the plugin fails here.
 """
 
+from importlib.metadata import entry_points
 from pathlib import Path
 
 import pytest
 
 from contracts.i18n.resources import I18nResourceSpec
+from contracts.plugins.namespace import PLUGIN_NAMESPACE
 from features.incident.common.vocabulary import SCHEDULE_POSTMORTEM_ACTION_ID
 from features.incident.postmortem import plugin
 from features.incident.postmortem.entrypoints.slack import LEGACY_SCHEDULE_VALUES, SCHEDULE_ATTACHMENT_ID
@@ -43,10 +45,21 @@ def _registered() -> FakeSlackRegistrar:
     return registrar
 
 
-def test_the_schedule_command_is_registered_under_sre_incident() -> None:
-    [command] = _registered().commands
+def test_the_schedule_and_draft_commands_are_registered_under_sre_incident() -> None:
+    registered = [(command["command"], command["parent"]) for command in _registered().commands]
 
-    assert (command["command"], command["parent"]) == ("schedule", "sre.incident")
+    assert registered == [("schedule", "sre.incident"), ("draft", "sre.incident")]
+
+
+def test_the_draft_is_served_by_this_plugin_alone() -> None:
+    """The ``incident.postmortem`` entry point names the plugin module and no ``incident.scribe`` entry point remains.
+
+    The installed distribution metadata is read, as boot reads it when it loads plugins.
+    """
+    names = {entry_point.name: entry_point.value for entry_point in entry_points(group=PLUGIN_NAMESPACE)}
+
+    assert names["incident.postmortem"] == "features.incident.postmortem.plugin"
+    assert "incident.scribe" not in names
 
 
 def test_the_view_previews_submissions_buttons_and_stale_notice_button_are_registered() -> None:

@@ -1,4 +1,4 @@
-"""Tests for the platform-agnostic incident scribe service: drafting the incident document."""
+"""Tests for the platform-agnostic report draft service: drafting the incident document."""
 
 import json
 from collections.abc import Iterator, Sequence
@@ -12,8 +12,8 @@ from contracts.operations import OperationResult, OperationStatus
 from contracts.workplace import WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.api import DocumentSection, DraftWriteResult, ReportReference, SectionDraft, TranscriptMessage
-from features.incident.scribe.domain import AI_AUTHOR
-from features.incident.scribe.service import (
+from features.incident.postmortem.domain import AI_AUTHOR
+from features.incident.postmortem.service.report import (
     CREATE_FAILED_CODE,
     DOCUMENT_UNREADABLE_CODE,
     DRAFT_UNPARSEABLE_CODE,
@@ -84,7 +84,7 @@ class TestDraftIncidentDocument:
         documents = _StubIncidentReport(sections=[])
         summarizer = _StubSummarizer(OperationResult.success(data="unused"))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.status == OperationStatus.PERMANENT_ERROR
         assert result.error_code == DOCUMENT_UNREADABLE_CODE
@@ -95,7 +95,7 @@ class TestDraftIncidentDocument:
         documents = _StubIncidentReport(sections=_sections())
         summarizer = _StubSummarizer(OperationResult.success(data="unused"))
 
-        result = await draft_incident_document(_REPORT, [], reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, [], reports=documents, ai_writer=summarizer)
 
         assert result.status == OperationStatus.PERMANENT_ERROR
         assert result.error_code == EMPTY_HISTORY_CODE
@@ -109,7 +109,7 @@ class TestDraftIncidentDocument:
             OperationResult.transient_error(message="rate limited", error_code="RATE_LIMITED", retry_after=30.0)
         )
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.status == OperationStatus.TRANSIENT_ERROR
         assert result.error_code == "RATE_LIMITED"
@@ -120,7 +120,7 @@ class TestDraftIncidentDocument:
         documents = _StubIncidentReport(sections=_sections())
         summarizer = _StubSummarizer(OperationResult.success(data='{"Trigger": "A bad deploy."}'))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         payload = summarizer.calls[-1].source
         assert "### Trigger" in payload
@@ -138,7 +138,7 @@ class TestDraftIncidentDocument:
         documents = _StubIncidentReport(sections=_sections())
         summarizer = _StubSummarizer(OperationResult.success(data=json.dumps(answers)))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.is_success
         assert result.data.document_id == "NEW1"
@@ -151,7 +151,7 @@ class TestDraftIncidentDocument:
         documents = _StubIncidentReport(sections=_sections())
         summarizer = _StubSummarizer(OperationResult.success(data='{"Trigger": "A bad deploy."}'))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         drafts = documents.created_drafts or []
         assert drafts[0] == SectionDraft(heading="Trigger", content="A bad deploy.", is_drafted=True)
@@ -169,7 +169,7 @@ class TestDraftIncidentDocument:
         documents = _StubIncidentReport(sections=_sections())
         summarizer = _StubSummarizer(OperationResult.success(data='{"Trigger": "A bad deploy."}'))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert summarizer.calls[-1].max_output_tokens == 4000
 
@@ -179,7 +179,7 @@ class TestDraftIncidentDocument:
         documents = _StubIncidentReport(sections=_sections())
         summarizer = _StubSummarizer(OperationResult.success(data=wrapped))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.is_success
         assert result.data.drafted_headings == ("Trigger",)
@@ -191,7 +191,7 @@ class TestDraftIncidentDocument:
         documents = _StubIncidentReport(sections=_sections())
         summarizer = _StubSummarizer(OperationResult.success(data=truncated))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.is_success
         assert result.data.partial is True
@@ -203,7 +203,7 @@ class TestDraftIncidentDocument:
         documents = _StubIncidentReport(sections=_sections())
         summarizer = _StubSummarizer(OperationResult.success(data=""))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.error_code == DRAFT_UNPARSEABLE_CODE
         assert documents.created_drafts is None
@@ -214,7 +214,7 @@ class TestDraftIncidentDocument:
         documents = _StubIncidentReport(sections=_sections())
         summarizer = _StubSummarizer(OperationResult.success(data=fenced))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.is_success
         assert result.data.drafted_headings == ("Trigger",)
@@ -224,7 +224,7 @@ class TestDraftIncidentDocument:
         documents = _StubIncidentReport(sections=_sections())
         summarizer = _StubSummarizer(OperationResult.success(data="not json at all"))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.status == OperationStatus.PERMANENT_ERROR
         assert result.error_code == DRAFT_UNPARSEABLE_CODE
@@ -237,7 +237,7 @@ class TestDraftIncidentDocument:
         summarizer = _StubSummarizer(OperationResult.success(data="Sorry, the checkout outage is beyond me"))
 
         with capture_logs() as events:
-            result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+            result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.error_code == DRAFT_UNPARSEABLE_CODE
         assert events
@@ -251,7 +251,7 @@ class TestDraftIncidentDocument:
         summarizer = _StubSummarizer(OperationResult.success(data=json.dumps(answer)))
 
         with capture_logs() as events:
-            result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+            result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.is_success
         assert [e for e in events if e["event"] == "ai_writing_fill_coverage"] == []
@@ -261,7 +261,7 @@ class TestDraftIncidentDocument:
         documents = _StubIncidentReport(sections=_sections())
         summarizer = _StubSummarizer(OperationResult.success(data='{"Trigger": "", "Impact": "  "}'))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.status == OperationStatus.PERMANENT_ERROR
         assert result.error_code == NO_ANSWERS_CODE
@@ -272,7 +272,7 @@ class TestDraftIncidentDocument:
         documents = _StubIncidentReport(sections=_sections())
         summarizer = _StubSummarizer(OperationResult.transient_error(message="boom", error_code="SERVER_ERROR"))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.status == OperationStatus.TRANSIENT_ERROR
         assert result.error_code == "SERVER_ERROR"
@@ -283,7 +283,7 @@ class TestDraftIncidentDocument:
         documents = _StubIncidentReport(sections=_sections(), new_document_id=None)
         summarizer = _StubSummarizer(OperationResult.success(data='{"Trigger": "A bad deploy."}'))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.status == OperationStatus.TRANSIENT_ERROR
         assert result.error_code == CREATE_FAILED_CODE
@@ -299,7 +299,7 @@ class TestListHeadingDetection:
         documents = _StubIncidentReport(sections=[DocumentSection(heading=heading, instructions="x\n")])
         summarizer = _StubSummarizer(OperationResult.success(data=json.dumps({heading: "- do the thing"})))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert (documents.created_drafts or [])[0].as_list is True
 
@@ -308,7 +308,7 @@ class TestListHeadingDetection:
         documents = _StubIncidentReport(sections=[DocumentSection(heading="Trigger", instructions="x\n")])
         summarizer = _StubSummarizer(OperationResult.success(data='{"Trigger": "A bad deploy."}'))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert (documents.created_drafts or [])[0].as_list is False
 
@@ -325,7 +325,7 @@ class TestHeadingMatching:
         documents = _StubIncidentReport(sections=[DocumentSection(heading="Summary", instructions="")])
         summarizer = _StubSummarizer(OperationResult.success(data=json.dumps({model_key: "Checkout was down."})))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.is_success, f"{model_key!r} should have matched the Summary heading"
         assert result.data.drafted_headings == ("Summary",)
@@ -336,7 +336,7 @@ class TestHeadingMatching:
         documents = _StubIncidentReport(sections=[DocumentSection(heading="5. Detection", instructions="")])
         summarizer = _StubSummarizer(OperationResult.success(data='{"Detection": "A bad deploy."}'))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.data.drafted_headings == ("5. Detection",)
 
@@ -350,7 +350,7 @@ class TestHeadingMatching:
         )
         summarizer = _StubSummarizer(OperationResult.success(data='{"Summary": "Checkout was down."}'))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.data.drafted_headings == ("Summary",)
         assert result.data.unanswered_headings == ("Detection",)
@@ -365,7 +365,7 @@ class TestTruncationNeverDestroysContent:
         answers = {"Trigger": "A bad deploy.", "Impact": "Checkout was down.", "Lessons Learned": "Add a canary."}
         summarizer = _StubSummarizer(OperationResult.success(data=json.dumps(answers)))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.is_success
         assert documents.created_drafts is not None
@@ -389,7 +389,7 @@ class TestMetadataFieldInference:
         documents = _StubIncidentReport(sections=self._sections())
         summarizer = _StubSummarizer(OperationResult.success(data=json.dumps(answers)))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         written = {f.label: f.value for f in documents.written_fields}
         assert written["Detection time"] == "2026-08-17 10:46"
@@ -407,7 +407,7 @@ class TestMetadataFieldInference:
             TranscriptMessage(author="Pat", text="failing query"),
         ]
 
-        await draft_incident_document(_REPORT, messages, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, messages, reports=documents, ai_writer=summarizer)
 
         written = {f.label: f.value for f in documents.written_fields}
         assert written["Author(s)"] == "SRE Bot (AI generated)"
@@ -419,7 +419,7 @@ class TestMetadataFieldInference:
         documents = _StubIncidentReport(sections=self._sections())
         summarizer = _StubSummarizer(OperationResult.success(data=json.dumps(answers)))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         written = {f.label: f.value for f in documents.written_fields}
         assert written["On-call"] == "Sylvia"
@@ -431,7 +431,7 @@ class TestMetadataFieldInference:
         documents = _StubIncidentReport(sections=self._sections())
         summarizer = _StubSummarizer(OperationResult.success(data=json.dumps(answers)))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         labels = {f.label for f in documents.written_fields}
         assert "On-call" not in labels
@@ -443,7 +443,7 @@ class TestMetadataFieldInference:
         documents = _StubIncidentReport(sections=self._sections())
         summarizer = _StubSummarizer(OperationResult.success(data='{"Summary": "x"}'))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         payload = summarizer.calls[-1].source
         assert "Metadata fields:" in payload
@@ -460,7 +460,7 @@ class TestPullRequestLinks:
     async def _run(self, messages):
         documents = _StubIncidentReport(sections=self._sections())
         summarizer = _StubSummarizer(OperationResult.success(data='{"Summary": "PR 1899 fixed it."}'))
-        await draft_incident_document(_REPORT, messages, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, messages, reports=documents, ai_writer=summarizer)
         return documents
 
     @pytest.mark.asyncio
@@ -501,7 +501,7 @@ class TestAuthorIsAlwaysTheBot:
         documents = _StubIncidentReport(sections=[DocumentSection(heading="Summary", instructions="")])
         summarizer = _StubSummarizer(OperationResult.success(data=json.dumps(answers)))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         written = {f.label: f.value for f in documents.written_fields}
         assert written["Author(s)"] == AI_AUTHOR
@@ -512,7 +512,7 @@ class TestAuthorIsAlwaysTheBot:
         documents = _StubIncidentReport(sections=[DocumentSection(heading="Summary", instructions="")])
         summarizer = _StubSummarizer(OperationResult.success(data='{"Summary": "x"}'))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         written = {f.label: f.value for f in documents.written_fields}
         assert written["Author(s)"] == "SRE Bot (AI generated)"
@@ -539,7 +539,7 @@ class TestHumanOnlySections:
         )
         summarizer = _StubSummarizer(OperationResult.success(data='{"Summary": "Checkout was down."}'))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert heading not in summarizer.calls[-1].source
 
@@ -556,7 +556,7 @@ class TestHumanOnlySections:
         answers = {"Summary": "Checkout was down.", heading: "Why did it fail?\nBecause X."}
         summarizer = _StubSummarizer(OperationResult.success(data=json.dumps(answers)))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         written = {d.heading for d in (documents.created_drafts or [])}
         assert heading not in written
@@ -573,7 +573,7 @@ class TestHumanOnlySections:
         )
         summarizer = _StubSummarizer(OperationResult.success(data='{"Summary": "Checkout was down."}'))
 
-        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        result = await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert result.data.drafted_headings == ("Summary",)
 
@@ -582,7 +582,7 @@ class TestHumanOnlySections:
         documents = _StubIncidentReport(sections=[DocumentSection(heading="Summary", instructions="")])
         summarizer = _StubSummarizer(OperationResult.success(data='{"Summary": "x"}'))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         instructions = summarizer.calls[-1].instructions
         for gone in ("five whys", "What went wrong", "Where we got lucky", "root-cause section"):
@@ -609,7 +609,7 @@ class TestTimelineNeverCollapsesToOneEntry:
         documents = _StubIncidentReport(sections=[DocumentSection(heading="Detailed Timeline", instructions="List events.\n")])
         summarizer = _StubSummarizer(OperationResult.success(data=json.dumps({"Detailed Timeline": value})))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         drafts = {d.heading: d for d in (documents.created_drafts or [])}
         return drafts["Detailed Timeline"].content.splitlines()
@@ -652,7 +652,7 @@ class TestTimelineNeverCollapsesToOneEntry:
         answers = {"Action Items": ["Ada to add an alert", "Sylvia to document the rollback"]}
         summarizer = _StubSummarizer(OperationResult.success(data=json.dumps(answers)))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         drafts = {d.heading: d for d in (documents.created_drafts or [])}
         assert drafts["Action Items"].is_drafted
@@ -666,7 +666,7 @@ class TestTimelineNeverCollapsesToOneEntry:
         documents = _StubIncidentReport(sections=[DocumentSection(heading="Summary", instructions="")])
         summarizer = _StubSummarizer(OperationResult.success(data='{"Summary": "x"}'))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         instructions = summarizer.calls[-1].instructions
         assert "Never return an array." in instructions
@@ -683,7 +683,7 @@ class TestTimelineNeverCollapsesToOneEntry:
         documents = _StubIncidentReport(sections=[DocumentSection(heading="Summary", instructions="")])
         summarizer = _StubSummarizer(OperationResult.success(data='{"Summary": "x"}'))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         instructions = summarizer.calls[-1].instructions
         timeline_clause = instructions[instructions.index("## TIMELINE") : instructions.index("## ACTION ITEMS")]
@@ -700,7 +700,7 @@ class TestTimelineNeverCollapsesToOneEntry:
         documents = _StubIncidentReport(sections=[DocumentSection(heading="Summary", instructions="")])
         summarizer = _StubSummarizer(OperationResult.success(data='{"Summary": "x"}'))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         instructions = summarizer.calls[-1].instructions
         timeline_clause = instructions[instructions.index("## TIMELINE") : instructions.index("## ACTION ITEMS")]
@@ -714,7 +714,7 @@ class TestTimelineNeverCollapsesToOneEntry:
         documents = _StubIncidentReport(sections=[DocumentSection(heading="Summary", instructions="")])
         summarizer = _StubSummarizer(OperationResult.success(data='{"Summary": "x"}'))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         instructions = summarizer.calls[-1].instructions
         assert "That limit does NOT apply to list sections" in instructions
@@ -841,7 +841,7 @@ class TestAPullRequestIsNamedOnce:
         answer = "Reverted by PR 1898, https://github.com/cds-snc/sre-bot/pull/1898."
         summarizer = _StubSummarizer(OperationResult.success(data=json.dumps({"Summary": answer})))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         assert documents.created_drafts[0].content == "Reverted by PR 1898."
         assert documents.written_links["1898"] == "https://github.com/cds-snc/sre-bot/pull/1898"
@@ -851,7 +851,7 @@ class TestAPullRequestIsNamedOnce:
         documents = _StubIncidentReport(sections=[DocumentSection(heading="Summary", instructions="")])
         summarizer = _StubSummarizer(OperationResult.success(data='{"Summary": "x"}'))
 
-        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, _MESSAGES, reports=documents, ai_writer=summarizer)
 
         instructions = summarizer.calls[-1].instructions
         assert "never paste its URL beside it" in instructions
@@ -885,6 +885,6 @@ class TestTranscriptTimes:
             TranscriptMessage(author="Bob", text="on it"),
         ]
 
-        await draft_incident_document(_REPORT, messages, reports=documents, summarizer=summarizer)
+        await draft_incident_document(_REPORT, messages, reports=documents, ai_writer=summarizer)
 
         assert summarizer.calls[-1].source.endswith(f"Incident channel transcript:\n[{stamp}] Ada: prod is down\nBob: on it")

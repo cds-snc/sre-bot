@@ -55,5 +55,5 @@ generic
 ## Feature consumers
 
 - features.incident.response
-- features.incident.scribe
+- features.incident.postmortem
 - features.incident.comms

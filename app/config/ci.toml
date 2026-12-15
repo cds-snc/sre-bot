@@ -18,7 +18,6 @@ announce_channel_id = "C033L7RGCT0"
 # (decisions/plugins.md); a guard test fails if one is left on.
 "incident.postmortem" = false
 "incident.response" = false
-"incident.scribe" = false
 oncall_sync = false
 
 [plugins.workplace_utilities]

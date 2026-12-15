@@ -6,7 +6,8 @@ meeting search policy, tuning and bound value is a typed field whose default mir
 base.toml; an out-of-range value fails the slice at boot, naming the field.
 ``meeting_change_roles`` names the incident roles that may change a booked meeting
 (decisions/incident-management.md, who may change what), and ``max_meetings`` bounds
-the booking keys one booking tries.
+the booking keys one booking tries. The ``draft_*`` fields bound the report draft:
+how much of the conversation it reads and the AI writer's output budget.
 """
 
 from datetime import time, timedelta
@@ -22,7 +23,7 @@ from features.incident.postmortem.domain import HolidayLookupFailure, SlotPolicy
 
 
 class IncidentPostmortemSettings(ConfigurationSlice):
-    """Where the retro meeting is booked, and how its time is chosen.
+    """Where the retro meeting is booked, how its time is chosen, and how much the report draft reads and writes.
 
     Environment only (non-public values):
         INCIDENT_POSTMORTEM__CALENDAR_ID.
@@ -71,6 +72,25 @@ class IncidentPostmortemSettings(ConfigurationSlice):
             "and a booking that finds them all used is refused."
         ),
     )
+    draft_default_history_limit: int = Field(
+        default=500, ge=1, description="Conversation messages the report draft reads when the command names no --limit."
+    )
+    draft_max_history_limit: int = Field(
+        default=1000, ge=1, description="The most conversation messages the report draft reads; a larger --limit is capped."
+    )
+    draft_default_since_hours: int = Field(
+        default=24,
+        ge=1,
+        description="Hours of conversation the report draft reads when the conversation's start cannot be read.",
+    )
+    draft_max_output_tokens: int = Field(
+        default=4000,
+        ge=1,
+        description=(
+            "Output budget of the report draft's one AI call: one JSON object answers every section, "
+            "so a small budget cuts later sections off."
+        ),
+    )
 
     @field_validator("weekdays")
     @classmethod
@@ -103,6 +123,8 @@ class IncidentPostmortemSettings(ConfigurationSlice):
             raise ValueError("duration_minutes must be positive and fit between window_start and window_end")
         if self.default_start_offset_days > self.max_start_offset_days:
             raise ValueError("default_start_offset_days must not exceed max_start_offset_days")
+        if self.draft_default_history_limit > self.draft_max_history_limit:
+            raise ValueError("draft_default_history_limit must not exceed draft_max_history_limit")
         return self
 
     def slot_policy(self, *, time_zone: str) -> SlotPolicy:

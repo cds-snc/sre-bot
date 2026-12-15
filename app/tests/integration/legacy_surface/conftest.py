@@ -60,11 +60,12 @@ from slack_sdk.webhook import WebhookClient
 
 import capabilities.oncall.plugin as oncall_plugin_module
 import features.incident.comms as incident_comms_module
+import features.incident.postmortem.plugin as incident_postmortem_module
 import features.incident.response.plugin as incident_response_module
-import features.incident.scribe as incident_scribe_module
 import packages.access.sync as access_sync_module
 import packages.geolocate as geolocate_module
 import packages.rant as rant_module
+from capabilities.ai_writing.adapters.in_memory import InMemoryAIWriter
 from capabilities.audit.settings import get_audit_settings
 from capabilities.audit.store import audit_table
 from capabilities.webhooks.api import forget_reported_sns_senders
@@ -76,8 +77,8 @@ from contracts.records import RecordStore
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.adapters.slack import SlackIncidentTranscriptReader
+from features.incident.postmortem import providers as incident_postmortem_providers
 from features.incident.response import providers as incident_response_providers
-from features.incident.scribe import service as incident_scribe_service
 from features.notify_key_leak.settings import get_notify_api_key_leak_settings
 from infrastructure.configuration.features.sre_ops import get_sre_ops_settings
 from infrastructure.records.in_memory import InMemoryRecordStore
@@ -97,6 +98,7 @@ from server.configured_systems import StaticConfiguredSystems
 from server.lifespan import _register_legacy_handlers, _register_legacy_slack_commands
 from server.server import create_app
 from server.slack.settings import get_slack_transport_settings
+from tests.factories.i18n import load_plugin_catalogues, reset_translation_service
 from tests.factories.incident import GOOGLE_TENANT, SLACK_TENANT, incident_scopes, seed_legacy_incident
 from tests.factories.services import FakeServiceScopeOpener
 from tests.factories.slack_bolt import FakeSlackClient, InlineExecutor, authorize_single_workspace, unpatched_app_init
@@ -105,7 +107,7 @@ SLACK_COMMAND_HOOKIMPLS: tuple[ModuleType, ...] = (
     rant_module,
     oncall_plugin_module,
     access_sync_module,
-    incident_scribe_module,
+    incident_postmortem_module,
     incident_comms_module,
     incident_response_module,
     geolocate_module,
@@ -215,27 +217,33 @@ class AwaitedSlackClient:
 
 
 @pytest.fixture
-def legacy_scribe_transcript_reader_seam(monkeypatch: pytest.MonkeyPatch) -> FakeSlackClient:
-    """Internal legacy seam: scribe's transcript reader factory, over the harness's Slack client.
+def transcript_reader_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeSlackClient]:
+    """The harness's Slack client, read through the real transcript reader, with AI writing set up.
 
-    Scribe resolves its reader through ``core/api.py``, not a provider, so the
-    real Slack reader is built over an awaited view of the returned fake client and handed to
-    scribe's service module (and to the response providers, which summarize reads through). Owning rebuild task: TASK-145.11, which moves the
-    report draft into incident/postmortem and deletes scribe; this fixture is
-    deleted there.
+    The real Slack reader is built over an awaited view of the returned fake client and
+    handed to the postmortem and response providers, which the report draft and summarize
+    read through; postmortem's AI writer is the capability's in-memory writer, available,
+    so the draft gets past its AI writing check. The harness plugins' catalogues are
+    loaded, as the lifespan loads them at startup, since the draft's replies come only
+    from its catalogue, and the translation service is left empty again afterwards.
     """
     client = FakeSlackClient()
     reader = SlackIncidentTranscriptReader(cast(AsyncWebClient, AwaitedSlackClient(client)))
-    monkeypatch.setattr(incident_scribe_service, "get_incident_transcript_reader", lambda: reader)
+    monkeypatch.setattr(incident_postmortem_providers, "incident_transcript_reader", lambda: reader)
+    monkeypatch.setattr(incident_postmortem_providers, "ai_writer", InMemoryAIWriter)
     monkeypatch.setattr(incident_response_providers, "incident_transcript_reader", lambda: reader)
-    return client
+    load_plugin_catalogues(
+        *(module.register_i18n_resources for module in SLACK_COMMAND_HOOKIMPLS if hasattr(module, "register_i18n_resources"))
+    )
+    yield client
+    reset_translation_service()
 
 
 def build_harness(monkeypatch: pytest.MonkeyPatch, command_prefix: str, client: FakeSlackClient) -> SlackCommandHarness:
-    """Wire the seven hookimpls and the legacy sre and dev commands onto a fresh provider and Bolt app.
+    """Wire the seven hookimpl modules and the legacy sre and dev commands onto a fresh provider and Bolt app.
 
-    ``client`` is the fake from ``legacy_scribe_transcript_reader_seam``, so
-    scribe's transcript reader and every other Slack lookup share it.
+    ``client`` is the fake from ``transcript_reader_client``, so the transcript
+    readers and every other Slack lookup share it.
     """
     app = build_bolt_app(monkeypatch)
     settings = SimpleNamespace(app_token=SecretStr("xapp-test"), bot_token=SecretStr("xoxb-test"))
@@ -270,10 +278,10 @@ def build_harness(monkeypatch: pytest.MonkeyPatch, command_prefix: str, client: 
 
 @pytest.fixture
 def slack_command_harness(
-    monkeypatch: pytest.MonkeyPatch, legacy_scribe_transcript_reader_seam: FakeSlackClient
+    monkeypatch: pytest.MonkeyPatch, transcript_reader_client: FakeSlackClient
 ) -> Iterator[SlackCommandHarness]:
     """Harness using the deployment's configured slash-command prefix."""
-    yield build_harness(monkeypatch, get_slack_transport_settings().command_prefix, legacy_scribe_transcript_reader_seam)
+    yield build_harness(monkeypatch, get_slack_transport_settings().command_prefix, transcript_reader_client)
 
 
 @dataclass

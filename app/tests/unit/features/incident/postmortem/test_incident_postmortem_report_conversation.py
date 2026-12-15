@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from structlog.testing import capture_logs
 
+from capabilities.ai_writing.adapters.in_memory import InMemoryAIWriter
 from contracts.operations import ErrorCode, OperationResult, OperationStatus
 from contracts.workplace import WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
@@ -30,14 +31,15 @@ from features.incident.core.api import (
     ReportReference,
     TranscriptMessage,
 )
-from features.incident.scribe import service
-from features.incident.scribe.domain import DraftedDocument
-from features.incident.scribe.service import (
+from features.incident.postmortem import providers
+from features.incident.postmortem.domain import DraftedDocument
+from features.incident.postmortem.service import report as service
+from features.incident.postmortem.service.report import (
     EMPTY_HISTORY_CODE,
     NO_DOCUMENT_CODE,
     draft_incident_document_from_conversation,
 )
-from features.incident.scribe.settings import IncidentDraftSettings
+from features.incident.postmortem.settings import IncidentPostmortemSettings
 from tests.factories.incident import incident_on, slack_conversation
 
 pytestmark = pytest.mark.unit
@@ -142,17 +144,14 @@ class RecordingIncidentStore(InMemoryIncidentStore):
 
 
 @pytest.fixture(autouse=True)
-def _fixed_clock_and_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pin the service clock and the history settings so windows and limits are exact."""
-    settings = IncidentDraftSettings.model_validate(
-        {
-            "INCIDENT_DRAFT__DEFAULT_HISTORY_LIMIT": 100,
-            "INCIDENT_DRAFT__MAX_HISTORY_LIMIT": 200,
-            "INCIDENT_DRAFT__DEFAULT_SINCE_HOURS": 24,
-        }
+def _fixed_clock_settings_and_writer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the service clock and the history settings so windows and limits are exact; AI writing is set up."""
+    settings = IncidentPostmortemSettings(
+        draft_default_history_limit=100, draft_max_history_limit=200, draft_default_since_hours=24
     )
-    monkeypatch.setattr(service, "get_incident_draft_settings", lambda: settings)
+    monkeypatch.setattr(service, "get_incident_postmortem_settings", lambda: settings)
     monkeypatch.setattr(service, "_now", lambda: _NOW)
+    monkeypatch.setattr(providers, "ai_writer", InMemoryAIWriter)
 
 
 @pytest.fixture
@@ -321,7 +320,7 @@ class TestWindowAndLimit:
     ) -> None:
         """With no reader passed, the one the incident core provider resolves is used."""
         reader = FakeTranscriptReader(events)
-        monkeypatch.setattr(service, "get_incident_transcript_reader", lambda: reader)
+        monkeypatch.setattr(providers, "incident_transcript_reader", lambda: reader)
 
         await draft_incident_document_from_conversation(RecordingIncidentStore(events), _CONVERSATION, user_id="U9")
 
@@ -340,7 +339,7 @@ class TestFailures:
         self, events: list[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Nothing read is the empty-history outcome."""
-        monkeypatch.setattr(service, "get_incident_report", _readable_report)
+        monkeypatch.setattr(providers, "incident_report", _readable_report)
 
         result = await draft_incident_document_from_conversation(
             RecordingIncidentStore(events), _CONVERSATION, user_id="U9", reader=FakeTranscriptReader(events, messages=())
@@ -351,7 +350,7 @@ class TestFailures:
 
     async def test_a_failed_read_gives_the_empty_history_error(self, events: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
         """A classified read failure keeps today's reply: the same empty-history outcome as no messages."""
-        monkeypatch.setattr(service, "get_incident_report", _readable_report)
+        monkeypatch.setattr(providers, "incident_report", _readable_report)
 
         result = await draft_incident_document_from_conversation(
             RecordingIncidentStore(events), _CONVERSATION, user_id="U9", reader=FakeTranscriptReader(events, read_fails=True)
@@ -370,6 +369,31 @@ class TestFailures:
         )
 
         assert result is error
+
+
+class TestAIWritingNotSetUp:
+    async def test_nothing_is_read_and_the_draft_is_refused(
+        self, draft: AsyncMock, events: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without AI writing the draft answers AI_WRITING_UNAVAILABLE before any lookup or read.
+
+        The provider is replaced by the capability's in-memory writer reporting
+        itself unavailable; the recording store and reader prove nothing was asked.
+        """
+        monkeypatch.setattr(providers, "ai_writer", lambda: InMemoryAIWriter(available=False))
+
+        result = await draft_incident_document_from_conversation(
+            RecordingIncidentStore(events),
+            _CONVERSATION,
+            user_id="U9",
+            on_started=lambda: events.append("on_started"),
+            reader=FakeTranscriptReader(events),
+        )
+
+        assert result.error_code == ErrorCode.AI_WRITING_UNAVAILABLE
+        assert result.status is OperationStatus.PERMANENT_ERROR
+        assert events == []
+        draft.assert_not_awaited()
 
 
 @pytest.fixture

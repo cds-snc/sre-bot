@@ -1,136 +1,33 @@
-# Incident scribe
+# Incident postmortem
 
-The scribe subdomain of the incident umbrella
-([`../README.md`](../README.md), `decisions/incident-management.md`):
-an AI-assisted command that works from an incident channel's transcript, read
-through `features/incident/core`.
+The postmortem subdomain of the incident umbrella
+([`../README.md`](../README.md), `decisions/incident-management.md`), plugin
+`incident.postmortem` (entry point `features.incident.postmortem.plugin`): the work
+after recovery, for the postmortem owner and the reviewers.
 
+- `/sre incident schedule` books the retro meeting; the scheduled view reschedules,
+  cancels and books a follow-up (`service/schedule.py`, `service/meeting.py`).
 - `/sre incident draft` writes a filled-in copy of the incident report.
 
-## At a glance
+## At a glance: the report draft
 
-Paths are relative to `app/features/incident/scribe/` unless they start with
+Paths are relative to `app/features/incident/postmortem/` unless they start with
 `core/` (`app/features/incident/core/`) or `tests/` (`app/tests/`).
 
 | | `/sre incident draft` |
 | --- | --- |
-| Slack handler | `handle_draft_command` in `entrypoints/slack.py` |
-| Service function | `draft_incident_document_from_conversation` → `draft_incident_document` in `service.py` |
+| Slack handler | `handle_draft_command` in `entrypoints/slack_draft.py`; replies in `entrypoints/slack_draft_views.py` |
+| Service function | `draft_incident_document_from_conversation` → `draft_incident_document` in `service/report.py`; the prompt in `service/prompt.py` |
 | Interfaces | `IncidentStore`, `IncidentReport`, `IncidentTranscriptReader` (`core/api.py`); `AIWriter` (`capabilities/ai_writing/api.py`) |
 | Adapters | `core/adapters/google_docs.py` (read report, copy, fill copy), `core/adapters/slack.py` (transcript); the capability's OpenAI adapter |
-| Wiring | `entrypoints/slack.py` builds the `IncidentStore` per service scope (`core/api.py`: `build_incident_store`); `core/api.py`: `get_incident_report`, `get_incident_transcript_reader` |
-| Settings | `IncidentDraftSettings`, prefix `INCIDENT_DRAFT__` |
-| Locale files | `locales/incident_draft.en-US.yml`, `locales/incident_draft.fr-FR.yml` |
-| Tests (`tests/unit/features/incident/scribe/`) | `test_incident_scribe_draft_{service,adapter,slack,settings,locales}.py`, `test_incident_scribe_conversation_draft.py`, `test_incident_scribe_draft_report_default.py`, `test_incident_scribe_requirements_report_ids.py` |
-| Details | [Reference: draft](#sre-incident-draft) |
+| Wiring | `entrypoints/slack_draft.py` builds the `IncidentStore` per service scope (`core/api.py`: `build_incident_store`); `providers.py`: `incident_report`, `incident_transcript_reader`, `ai_writer` |
+| Settings | `[incident_postmortem]` `draft_*` keys (`settings.py`) |
+| Wording | the `draft.*` keys of `locales/incident_postmortem.{en-US,fr-FR}.yml` |
+| Tests (`tests/unit/features/incident/postmortem/`) | `test_incident_postmortem_report_{draft,conversation,entrypoint,default,requirements}.py`; registration in `test_incident_postmortem_plugin_registration.py` |
 
-The plugin's registration is covered by `test_incident_scribe_plugin_registration.py`.
-
-## Architecture
-
-Per `decisions/feature-packages.md`, `decisions/transport-slack.md` and
-`decisions/incident-management.md`.
-
-### Call path
-
-```
-Slack  /sre incident draft
-  │
-  ▼
-entrypoints/slack.py      parse args → typed values → one service call → OperationResult → render (slack_views.py, i18n)
-  │
-  ▼
-service.py                platform-agnostic; no Slack, HTTP or Google SDK imports
-  │
-  ├─► IncidentTranscriptReader ── core/api.py ──► core/adapters/slack.py        (Slack history)
-  ├─► AIWriter ──────────── capabilities/ai_writing/api.py            (AI writing)
-  │
-  ├─► IncidentStore ──────────── core/api.py (built per service scope)          (the channel's incident and its report)
-  └─► IncidentReport ─────────── core/api.py ──► core/adapters/google_docs.py   (Docs read, Drive copy, Docs fill)
-```
-
-### Files
-
-- `__init__.py` — pluggy hookimpls only: `register_requirements` (the OpenAI,
-  Slack and Google Workspace tenants and the `[incident_core]` `folder_id` and
-  `report_template_id`), `register_slack_commands` and
-  `register_i18n_resources`. The plugin is loaded from the `incident.scribe`
-  entry point under `[project.entry-points.sre_bot]` in `app/pyproject.toml`
-  (`decisions/plugins.md`); no import-time side effects.
-- `entrypoints/slack.py` — the five-step `draft` command handler, registered
-  under `sre.incident` by `register`; it opens one service scope, builds the incident store and the
-  channel's conversation reference there, and posts the progress notice when
-  the service signals the start; ephemeral responses; no `slack_sdk` import.
-- `entrypoints/slack_views.py` — the replies, notices and every translated
-  string, reached through `core.api.translate` (no scribe module imports
-  `infrastructure.i18n`). No Slack SDK import.
-- `service.py` — the draft use case. It imports
-  `features/incident/core` through `core/api.py` only. Empty history returns an
-  `OperationResult` with `error_code="EMPTY_HISTORY"`.
-  With `[incident_core] security_incident_ai = "off"` a security incident, or one whose flag
-  cannot be read, is refused with `SECURITY_INCIDENT_AI_OFF` before anything is read
-  (`incident_draft_security_ai_off`); under `confirm` draft asks for no confirmation until
-  TASK-145.11.
-- `domain.py` — frozen values of the drafting use case: `DraftedDocument` and
-  `AI_AUTHOR`. `TranscriptMessage` and the document section types
-  (`DocumentSection`, heading + instructions; `SectionDraft`, `DocumentField`,
-  `DraftWriteResult`) come from `features/incident/core` through `core/api.py`.
-- `core/adapters/google_docs.py` — the umbrella's Google Docs and Drive
-  adapter behind `IncidentReport` (Docs read + Drive copy + Docs populate); the scribe package itself
-  imports no Google code. `service.py` imports the AI writing capability's
-  `api.py` (the draft is one `fill_template` call: the capability renders the
-  sections and metadata fields, reads the JSON answer and matches headings) and `entrypoints/slack.py` the transport models, both by design.
-- `settings.py` — partitioned feature settings, one class and one cached getter
-  per use case.
-- `locales/` — EN/FR message catalogues, one pair per use case. One
-  `register_i18n_resources` registration (resource domain `incident_scribe`)
-  loads every `<catalogue>.<locale>.yml` file in the directory.
-
-## Adding a use case
-
-1. **Service.** Add the use case in its own module, taking typed values and
-   returning `OperationResult`. Declare any new
-   interface as a `Protocol` beside it. Read the channel through
-   `IncidentTranscriptReader` from `core/api.py`; import nothing else from
-   `core`. Write text with AI through the AI writing capability's
-   `AIWriter` (`capabilities/ai_writing/api.py`), as `service.py`
-   and comms do; no feature module imports `integrations.openai`
-   (import-linter contract (o)).
-2. **Domain values.** Add frozen dataclasses to `domain.py` only if the use
-   case needs its own values.
-3. **Adapters.** A new external call goes in `adapters/<system>.py`, wired
-   through a cached getter in a `providers.py`. If a second incident subdomain
-   will need the same interface, it belongs in `core/` instead (see
-   [Where does new work go](../README.md#where-does-new-work-go)).
-4. **Settings.** Add a `BaseSettings` class and an `lru_cache` getter to
-   `settings.py`, with its own `INCIDENT_<USE_CASE>__` prefix. Do not reuse
-   another use case's class.
-5. **Slack.** Add the handler to `entrypoints/slack.py`, its wording to
-   `entrypoints/slack_views.py`, and one
-   `registrar.register_command(..., parent="sre.incident")` call inside
-   `register`. No new hookimpl is needed.
-6. **Locales.** Add `locales/<catalogue>.en-US.yml` and
-   `locales/<catalogue>.fr-FR.yml`. The existing `register_i18n_resources`
-   picks them up.
-7. **Tests.** Add `app/tests/unit/features/incident/scribe/test_incident_scribe_<use_case>_<action>.py`
-   for service, Slack handler (success and error mapping), settings and locales.
-8. **This README.** Add a column to [At a glance](#at-a-glance) and a section
-   under [Reference](#reference).
-
-## Naming note
-
-The subdomain is `scribe`, but its use case kept the names it
-shipped with, so nothing deployed has to change:
-
-- The settings prefix `INCIDENT_DRAFT__` (and the class `IncidentDraftSettings`)
-  is the environment variable names' prefix.
-- The `incident_draft` catalogue is the i18n key prefix the handler looks up
-  (`DRAFT_DOMAIN` in `entrypoints/slack_views.py`).
-- The `incident_draft::` named-range prefix (`core/adapters/google_docs.py`) is
-  already written into existing draft documents.
-
-Renaming any of them would be a migration, not a docs change. New use cases are
-named after themselves, not after `scribe`.
+AI writing is optional for the plugin: when `[ai_writing] model` is unset the
+draft answers that AI writing is not set up, before reading anything, and the
+plugin still boots for the meeting (decisions/plugins.md).
 
 ## Reference
 
@@ -386,14 +283,14 @@ re-run adds rather than overwrites. Items beyond the available empty rows stay
 as bullets above the table — filling only what fits would silently drop the
 rest.
 
-#### Settings (all optional)
+#### Settings
 
-| Env var | Default | Meaning |
+| `[incident_postmortem]` key | Default | Meaning |
 | --- | --- | --- |
-| `INCIDENT_DRAFT__DEFAULT_HISTORY_LIMIT` | 500 | Messages fetched when `--limit` is absent |
-| `INCIDENT_DRAFT__MAX_HISTORY_LIMIT` | 1000 | Hard cap on `--limit` |
-| `INCIDENT_DRAFT__DEFAULT_SINCE_HOURS` | 24 | Fallback window when the channel creation time can't be read |
-| `INCIDENT_DRAFT__MAX_OUTPUT_TOKENS` | 4000 | Completion budget for the draft. One response covers every section, so it needs far more than a catch-up summary; less truncates the JSON mid-object. |
+| `draft_default_history_limit` | 500 | Messages fetched when `--limit` is absent |
+| `draft_max_history_limit` | 1000 | Hard cap on `--limit` |
+| `draft_default_since_hours` | 24 | Fallback window when the channel creation time can't be read |
+| `draft_max_output_tokens` | 4000 | Completion budget for the draft. One response covers every section, so it needs far more than a catch-up summary; less truncates the JSON mid-object. |
 
 The draft sends no temperature: the gateway's current model rejects the
 parameter with a 400. `write` takes one per call if a model that supports it
@@ -416,7 +313,7 @@ Two exceptions:
   cutoff otherwise look identical (decisions/observability.md).
 
 `openai_write_truncated` records the budget and how much came back — the
-number to look at before raising `INCIDENT_DRAFT__MAX_OUTPUT_TOKENS`, since a
+number to look at before raising `draft_max_output_tokens`, since a
 length well short of the budget means the model has its own ceiling and raising
 ours will not help.
 
@@ -424,7 +321,7 @@ ours will not help.
 
 `OPENAI__API_KEY` (`integrations.openai`, whose `[openai.tenant]` entry also
 supplies the endpoint, and whose `[openai]` table the timeout), the `[ai_writing]`
-`model` (the plugin declares it, so boot names it when empty) and the Google Workspace service account, with the `documents` and
+`model` (unset, the draft answers that AI writing is not set up) and the Google Workspace service account, with the `documents` and
 `drive` scopes. The `[incident_core]` `folder_id` and `report_template_id`
 (`INCIDENT_CORE__FOLDER_ID`, `INCIDENT_CORE__REPORT_TEMPLATE_ID`) must be set:
 the plugin declares them, so boot stops naming the one that is empty.

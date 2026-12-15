@@ -175,7 +175,6 @@ async def test_the_lifespan_loads_plugins_with_the_disabled_names_from_the_files
             "access.request",
             "access.sync",
             "incident.response",
-            "incident.scribe",
             "oncall_sync",
             "rant",
         }

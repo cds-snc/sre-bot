@@ -1,4 +1,4 @@
-"""Tests for the incident scribe Slack platform adapter: the draft command.
+"""Tests for the report draft's Slack platform adapter: the draft command.
 
 The handler opens a service scope from a fake scope opener resolving an
 in-memory record store and Slack configured under one tenant, so the
@@ -14,9 +14,9 @@ import pytest
 from contracts.operations import ErrorCode, OperationResult, OperationStatus
 from contracts.slack.models import CommandPayload
 from features.incident.core.api import ConversationReference, IncidentStore
-from features.incident.scribe.domain import DraftedDocument
-from features.incident.scribe.entrypoints.slack import handle_draft_command, register
-from features.incident.scribe.service import (
+from features.incident.postmortem.domain import DraftedDocument
+from features.incident.postmortem.entrypoints.slack_draft import handle_draft_command, register
+from features.incident.postmortem.service.report import (
     DOCUMENT_UNREADABLE_CODE,
     EMPTY_HISTORY_CODE,
     NO_ANSWERS_CODE,
@@ -27,7 +27,7 @@ from tests.factories.slack import FakeSlackReply
 
 pytestmark = pytest.mark.unit
 
-_DRAFT = "features.incident.scribe.entrypoints.slack.draft_incident_document_from_conversation"
+_DRAFT = "features.incident.postmortem.entrypoints.slack_draft.draft_incident_document_from_conversation"
 
 
 def _service(result: OperationResult[DraftedDocument], *, signal_start: bool = True) -> AsyncMock:
@@ -80,7 +80,7 @@ class TestRegisterCommands:
         fallback = _draft_registration(provider)["fallback_handler"]
         payload = CommandPayload(text="", user_id="U9", channel_id="C123")
 
-        with patch("features.incident.scribe.entrypoints.slack.handle_draft_command") as mock_handle:
+        with patch("features.incident.postmortem.entrypoints.slack_draft.handle_draft_command") as mock_handle:
             fallback(payload)
 
         mock_handle.assert_called_once_with(payload, {}, provider.reply, provider.service_scopes)
@@ -162,6 +162,24 @@ class TestHandleDraftCommand:
 
         assert response.ephemeral is True
         assert fragment in response.message.lower()
+
+    @pytest.mark.parametrize(
+        ("locale", "expected"),
+        [
+            ("en-US", "AI writing isn't set up here, so no draft was created."),
+            ("fr-FR", "La rédaction par IA n'est pas configurée ici; aucune ébauche n'a donc été créée."),
+        ],
+    )
+    def test_ai_writing_not_set_up_renders_its_notice_in_the_responders_language(self, locale, expected):
+        """AI_WRITING_UNAVAILABLE from the service is the catalogue's unavailable notice, ephemeral."""
+        payload = CommandPayload(text="", user_id="U9", channel_id="C123", user_locale=locale)
+        result = OperationResult.permanent_error(message="x", error_code=ErrorCode.AI_WRITING_UNAVAILABLE)
+
+        with patch(_DRAFT, new=_service(result, signal_start=False)):
+            response = handle_draft_command(payload, {}, FakeSlackReply(), incident_scopes())
+
+        assert response.ephemeral is True
+        assert response.message == expected
 
     def test_unknown_error_renders_generic_error(self):
         payload = CommandPayload(text="", user_id="U9", channel_id="C123")

@@ -1,14 +1,15 @@
-"""Integration tests for the incident plugins' OpenAI requirement at boot, on the real entry points.
+"""Integration tests: no incident plugin requires OpenAI or the AI writing model at boot, on the real entry points.
 
 The real lifespan loads the installed plugins on a freshly built plugin manager;
 core services, security, the directory, the Slack provider, translation and feature
 registration are stubbed, since requirements are resolved before any of them. The
-ci files configure no tenant. With incident.scribe enabled (the
-configuration's disabled set replaced by the access plugins and the other plugins that declare requirements) startup must stop
-before the lifespan yields, naming each tenant, the [ai_writing] model and each incident document id scribe
-declares: it has no fallback. With the ci
-files as they are (scribe off, comms on) startup must reach the yield and the AI writing
-capability must report itself unavailable, comms' designed fallback.
+ci files configure no tenant and no AI writing model. With incident.postmortem enabled
+(the configuration's disabled set replaced by the access plugins and the other plugins
+that declare requirements) startup must stop before the lifespan yields naming each of
+its own requirements and neither the OpenAI tenant nor the [ai_writing] model: the
+report draft treats AI writing as optional. With the ci files as they are (postmortem
+off, comms on) startup must reach the yield and the AI writing capability must report
+itself unavailable, the drafting surfaces' designed fallback.
 """
 
 import dataclasses
@@ -32,7 +33,7 @@ from server.plugins.requirements import PluginRequirementsUnmetError
 pytestmark = pytest.mark.integration
 
 ACCESS_PLUGINS = frozenset({"access.catalog", "access.request", "access.sync"})
-OTHER_REQUIRING_PLUGINS = frozenset({"incident.postmortem", "incident.response", "oncall_sync", "rant"})
+OTHER_REQUIRING_PLUGINS = frozenset({"incident.response", "oncall_sync", "rant"})
 
 
 @pytest.fixture(autouse=True)
@@ -60,7 +61,7 @@ def _stub_startup(stack: ExitStack) -> None:
     stack.enter_context(patch("server.lifespan._register_legacy_slack_commands"))
 
 
-async def test_lifespan_aborts_naming_every_tenant_scribe_lacks_when_it_is_enabled() -> None:
+async def test_lifespan_aborts_naming_postmortems_requirements_and_no_ai_setting_when_it_is_enabled() -> None:
     configuration = dataclasses.replace(load_host_configuration(), disabled_plugins=ACCESS_PLUGINS | OTHER_REQUIRING_PLUGINS)
     reached_yield = False
 
@@ -72,16 +73,16 @@ async def test_lifespan_aborts_naming_every_tenant_scribe_lacks_when_it_is_enabl
     assert reached_yield is False
     failures = [event for event in events if event["event"] == "plugin_boot_failed"]
     assert [(event["plugin"], event["setting"]) for event in failures] == [
-        ("incident.scribe", "openai.tenant"),
-        ("incident.scribe", "ai_writing.model"),
-        ("incident.scribe", "slack.tenant"),
-        ("incident.scribe", "google_workspace.tenant"),
-        ("incident.scribe", "incident_core.folder_id"),
-        ("incident.scribe", "incident_core.report_template_id"),
+        ("incident.postmortem", "slack.tenant"),
+        ("incident.postmortem", "google_workspace.tenant"),
+        ("incident.postmortem", "incident_postmortem.calendar_id"),
+        ("incident.postmortem", "canada_holidays.tenant"),
+        ("incident.postmortem", "incident_core.folder_id"),
+        ("incident.postmortem", "incident_core.report_template_id"),
     ]
 
 
-async def test_lifespan_boots_with_comms_reporting_ai_writing_unavailable_when_scribe_is_off() -> None:
+async def test_lifespan_boots_with_comms_reporting_ai_writing_unavailable_when_postmortem_is_off() -> None:
     configuration = load_host_configuration()
 
     with ExitStack() as stack:
@@ -90,6 +91,6 @@ async def test_lifespan_boots_with_comms_reporting_ai_writing_unavailable_when_s
             registered = {get_plugin_manager().get_name(plugin) for plugin, _ in get_plugin_manager().list_plugin_distinfo()}
             available = get_ai_writer().is_available()
 
-    assert "incident.scribe" in configuration.disabled_plugins
+    assert "incident.postmortem" in configuration.disabled_plugins
     assert "incident.comms" in registered
     assert available is False

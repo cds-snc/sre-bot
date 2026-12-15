@@ -1,4 +1,4 @@
-"""Platform-agnostic incident scribe logic: drafting.
+"""The report draft: an AI-written, filled-in copy of the incident's report, for review.
 
 Drafting: the incident document created at channel creation is a template:
 each heading is followed by guidance describing what belongs in that section.
@@ -15,6 +15,11 @@ core command check, takes the report the record references, reads the
 conversation's transcript through the incident core ``IncidentTranscriptReader``
 and drafts from it.
 
+The report, the transcript reader and the AI writer come from
+``postmortem/providers.py``. AI writing is optional: when it is not set up the draft
+answers ``AI_WRITING_UNAVAILABLE`` before anything is read, and the plugin declares no
+AI requirement (decisions/plugins.md). The prompt is ``service/prompt.py``.
+
 This module is deliberately free of Slack, HTTP, and Google SDK imports: it
 consumes domain values and Protocols and returns an ``OperationResult`` so any
 platform adapter can reuse it.
@@ -29,13 +34,7 @@ from typing import Any
 
 import structlog
 
-from capabilities.ai_writing.api import (
-    AIWriter,
-    FilledTemplate,
-    TemplateField,
-    TemplateSection,
-    get_ai_writer,
-)
+from capabilities.ai_writing.api import AIWriter, FilledTemplate, TemplateField, TemplateSection
 from contracts.operations import ErrorCode, OperationResult, OperationStatus
 from features.incident.common.settings import SecurityIncidentAI, get_incident_core_settings
 from features.incident.core.api import (
@@ -50,12 +49,12 @@ from features.incident.core.api import (
     TranscriptMessage,
     check_security_confirmation,
     find_incident_for_conversation,
-    get_incident_report,
-    get_incident_transcript_reader,
     render_transcript,
 )
-from features.incident.scribe.domain import AI_AUTHOR, DraftedDocument
-from features.incident.scribe.settings import IncidentDraftSettings, get_incident_draft_settings
+from features.incident.postmortem import providers
+from features.incident.postmortem.domain import AI_AUTHOR, DraftedDocument
+from features.incident.postmortem.service.prompt import AUTHORS_FIELD_LABEL, DRAFT_INSTRUCTIONS, MODEL_FIELD_LABELS
+from features.incident.postmortem.settings import IncidentPostmortemSettings, get_incident_postmortem_settings
 
 logger = structlog.get_logger()
 
@@ -67,111 +66,6 @@ NO_ANSWERS_CODE = "NO_ANSWERS"
 _SECURITY_ACTION = "draft"
 CREATE_FAILED_CODE = "CREATE_FAILED"
 
-_DRAFT_INSTRUCTIONS = """\
-You are an incident-response scribe filling in an incident report.
-
-## SOURCES
-You are given the report's sections -- each a heading followed by the template's
-instructions for what belongs under it -- a list of metadata field labels, and the
-incident channel's transcript. Every transcript line begins with its timestamp in
-square brackets: "[YYYY-MM-DD HH:MM ZZZ] Name: message".
-The section instructions tell you WHAT to write. The transcript is your ONLY
-source of facts. Never invent a detail, name, time or cause it does not state.
-
-## OUTPUT
-Return one JSON object and nothing else. Keys are the section headings exactly as
-given, plus every label in the metadata list. Values are plain text -- no
-markdown. Use an empty string for anything the transcript does not support: a
-blank value is expected and fine, a wrong one is not. Where a value runs to
-several lines, separate them with newline characters inside that one string.
-Never return an array.
-
-## WRITING
-Write in past tense, in complete sentences, factually.
-A prose section is 1-4 sentences. That limit does NOT apply to list sections
-(timeline, action items, follow-ups, next steps), which run as long as the
-transcript supports.
-Answer the specific questions a section's instructions ask -- if it asks for
-severity and how long impact lasted, give both.
-When you mention a pull request, write it as "PR <number>" and nothing else --
-never paste its URL beside it. The report turns "PR 1898" into a link on its
-own, so a URL in your text only prints the same reference twice.
-Omit an unsupported detail rather than writing that it was not stated, not
-provided or not confirmed. Do not repeat the instructions back, do not restate a
-point in two sentences, and do not close a section by recapping it.
-
-## TIMELINE (any section whose heading refers to a timeline)
-This section is a LIST of the incident's significant moments, and it MUST hold
-10-15 entries. Returning one entry, or a paragraph, is a failure of the task.
-Rank the transcript's messages by how much each changed the incident and write
-the top 10-15 as lines, in chronological order. Significant means: the first
-alert or detection, confirmation of impact, each diagnostic finding that changed
-what the team understood, each decision, each fix attempted and whether it
-worked, escalations, customer or status communications, recovery, and
-resolution.
-List every one of them only if the incident genuinely produced fewer than 10
-such moments; a long transcript always produces more.
-Merge two messages only when they describe the same moment. Skip greetings,
-acknowledgements ("ok", "thanks", "on it"), status pings and routine chatter.
-Before you answer, count the lines you have written for this section. If there
-are fewer than 10 and the transcript still holds significant messages you left
-out, add them until you reach at least 10.
-Every line takes this shape, in chronological order:
-- YYYY-MM-DD HH:MM ZZZ Name: what happened
-Each line MUST open with the full YYYY-MM-DD HH:MM timestamp, copied from the
-front of that transcript line exactly as written, including the timezone that
-follows it. A bare clock time such as "19:25" is wrong, and a missing date is
-wrong.
-Worked example -- these transcript lines:
-[2026-09-01 19:25 EDT] Jane: pipeline alert just fired
-[2026-09-01 19:31 EDT] John: confirmed, checkout is down for everyone
-[2026-09-01 19:40 EDT] Jane: rolling back the 19:10 deploy
-produce exactly this value:
-"- 2026-09-01 19:25 EDT Jane: Pipeline alert fired.\\n- 2026-09-01 19:31 EDT \
-John: Confirmed checkout was down for all users.\\n- 2026-09-01 19:40 EDT \
-Jane: Rolled back the 19:10 deploy."
-
-## ACTION ITEMS (action items, follow-ups, next steps)
-One item per line, each starting with "- ", phrased as a concrete task, naming an
-owner when the transcript identifies one. Never a prose paragraph.
-
-## LABELLED GROUPS
-When a section's instructions list labelled groups -- Impact's "End-users",
-"CDS Staff", "Other government department(s)" and "Other", for example -- answer
-each on its own line as "Label: value", using the labels exactly as given, one or
-two sentences each. Do not run them together into a paragraph, and do not add a
-summary paragraph repeating them.
-
-## BOT ACTIVITY
-Channel setup, topic and description changes, severity-warning posts,
-hangout/meeting links and "an incident report has been created" notices are
-tooling scaffolding, not incident events. Never place them in the timeline, never
-describe them as things the team did, and never raise an action item about work a
-bot performed automatically -- action items are tasks for people.
-
-## METADATA FIELDS
-Fill each label only when the transcript establishes it, otherwise use "".
-"Start-of-impact time", "Detection time", "End-of-impact time" take the
-YYYY-MM-DD HH:MM timestamp of the message evidencing impact starting, the problem
-first being noticed, and impact ending. Never estimate a time no message supports.
-"On-call" takes whoever the transcript says was on call or was paged; do not
-assume the first person to speak was on call.
-"Facilitators" takes anyone the transcript identifies as running or coordinating
-the incident or its review.
-Names must appear in the transcript.\
-"""
-
-# Metadata fields the model is asked to fill from the transcript. Each is left
-# blank unless a message actually establishes it -- a wrong on-call name or
-# detection time in a retro is worse than an empty line.
-_MODEL_FIELD_LABELS = (
-    "On-call",
-    "Facilitators",
-    "Start-of-impact time",
-    "Detection time",
-    "End-of-impact time",
-)
-_AUTHORS_FIELD_LABEL = "Author(s)"
 
 # Pull-request links as they appear in Slack messages. The model writes "PR
 # 1898" in prose, so the number is mapped back to the URL somebody actually
@@ -246,18 +140,24 @@ async def draft_incident_document_from_conversation(
         on_started: Called once when the report is known, before the slow work
             (reading the transcript, the model call, the document writes)
             begins. Not called when there is no report.
-        reader: Optional ``IncidentTranscriptReader``; defaults to the incident
-            core's process singleton. Injected in tests.
+        reader: Optional ``IncidentTranscriptReader``; defaults to the provider's.
 
     Returns:
         The ``OperationResult`` of ``draft_incident_document`` for the report
-        and the messages read; a permanent error with ``NO_DOCUMENT`` when the
+        and the messages read; a permanent error with ``AI_WRITING_UNAVAILABLE``
+        when AI writing is not set up (nothing is read), with ``NO_DOCUMENT`` when the
         conversation is no incident or its incident has no report, or with
         ``SECURITY_INCIDENT_AI_OFF`` for a security incident when the organisation
         switched AI off for them (nothing is read); any other incident lookup
         failure as classified.
     """
     log = logger.bind(operation="draft_incident_document_from_conversation", conversation_id=conversation.vendor_id)
+
+    if not providers.ai_writer().is_available():
+        log.info("incident_draft_ai_writing_unavailable")
+        return OperationResult.permanent_error(
+            message="AI writing is not set up, so no draft was created", error_code=ErrorCode.AI_WRITING_UNAVAILABLE
+        )
 
     found = await find_incident_for_conversation(incidents, conversation)
     if not found.is_success and found.status is not OperationStatus.NOT_FOUND:
@@ -283,8 +183,8 @@ async def draft_incident_document_from_conversation(
     if on_started is not None:
         on_started()
 
-    settings = get_incident_draft_settings()
-    reader = reader or get_incident_transcript_reader()
+    settings = get_incident_postmortem_settings()
+    reader = reader or providers.incident_transcript_reader()
     # The record's conversation is read, not the command's channel: the two are
     # the same today, and the record's stays right once several channels bind one incident.
     recorded = incident.conversation
@@ -337,7 +237,7 @@ async def draft_incident_document(
     messages: Sequence[TranscriptMessage],
     *,
     reports: IncidentReport | None = None,
-    summarizer: AIWriter | None = None,
+    ai_writer: AIWriter | None = None,
 ) -> OperationResult[DraftedDocument]:
     """Draft a filled-in copy of the incident report from channel history.
 
@@ -345,10 +245,8 @@ async def draft_incident_document(
         report: The incident's report. It is only ever read, never modified.
         messages: Chronologically ordered incident-channel messages -- the only
             source of facts for the drafted content.
-        reports: Optional ``IncidentReport``; defaults to the incident core's
-            process singleton. Injected in tests.
-        summarizer: Optional ``AIWriter``; defaults to the capability's process
-            writer. Injected in tests.
+        reports: Optional ``IncidentReport``; defaults to the provider's.
+        ai_writer: Optional ``AIWriter``; defaults to the provider's.
 
     Returns:
         ``OperationResult`` carrying a ``DraftedDocument`` on success, or a
@@ -356,7 +254,7 @@ async def draft_incident_document(
         sections, ``EMPTY_HISTORY`` when there is no transcript to draft from,
         ``DRAFT_UNPARSEABLE`` when the model output is not usable JSON,
         ``NO_ANSWERS`` when no section could be answered, ``CREATE_FAILED``
-        when the draft document cannot be created, or the summarizer's
+        when the draft document cannot be created, or the AI writer's
         classified error.
     """
     log = logger.bind(
@@ -365,7 +263,7 @@ async def draft_incident_document(
         message_count=len(messages),
     )
 
-    reports = reports or get_incident_report()
+    reports = reports or providers.incident_report()
 
     read = await reports.read_sections(report)
     sections = [s for s in (read.data or ()) if not _is_human_only(s.heading)] if read.is_success else []
@@ -383,13 +281,13 @@ async def draft_incident_document(
             error_code=EMPTY_HISTORY_CODE,
         )
 
-    summarizer = summarizer or get_ai_writer()
-    result = await summarizer.fill_template(
+    ai_writer = ai_writer or providers.ai_writer()
+    result = await ai_writer.fill_template(
         _build_source(messages),
         sections=[TemplateSection(s.heading, s.instructions) for s in sections],
-        fields=[TemplateField(label) for label in _MODEL_FIELD_LABELS],
-        instructions=_DRAFT_INSTRUCTIONS,
-        max_output_tokens=get_incident_draft_settings().MAX_OUTPUT_TOKENS,
+        fields=[TemplateField(label) for label in MODEL_FIELD_LABELS],
+        instructions=DRAFT_INSTRUCTIONS,
+        max_output_tokens=get_incident_postmortem_settings().draft_max_output_tokens,
     )
     if result.error_code == ErrorCode.AI_WRITING_UNPARSEABLE:
         return OperationResult.permanent_error(
@@ -489,17 +387,17 @@ def _build_source(messages: Sequence[TranscriptMessage]) -> str:
     return f"Incident channel transcript:\n{transcript}"
 
 
-def _resolve_draft_limit(limit: int | None, settings: IncidentDraftSettings) -> int:
+def _resolve_draft_limit(limit: int | None, settings: IncidentPostmortemSettings) -> int:
     """Turn the requested limit into a safe, capped message count."""
     if limit is None or limit <= 0:
-        return settings.DEFAULT_HISTORY_LIMIT
-    return min(limit, settings.MAX_HISTORY_LIMIT)
+        return settings.draft_default_history_limit
+    return min(limit, settings.draft_max_history_limit)
 
 
 async def _resolve_draft_window_start(
     reader: IncidentTranscriptReader,
     conversation: ConversationReference,
-    settings: IncidentDraftSettings,
+    settings: IncidentPostmortemSettings,
 ) -> datetime:
     """Return the start of the window to draft from.
 
@@ -510,7 +408,7 @@ async def _resolve_draft_window_start(
     started = await reader.conversation_started_at(conversation)
     if started.is_success and started.data is not None:
         return started.data
-    return _now() - timedelta(hours=settings.DEFAULT_SINCE_HOURS)
+    return _now() - timedelta(hours=settings.draft_default_since_hours)
 
 
 def _now() -> datetime:
@@ -582,7 +480,7 @@ def _build_fields(filled: FilledTemplate) -> list[DocumentField]:
     rather than acquiring a guess.
     """
     fields = [DocumentField(label=answer.key, value=answer.text) for answer in filled.fields if answer.text]
-    fields.append(DocumentField(label=_AUTHORS_FIELD_LABEL, value=AI_AUTHOR))
+    fields.append(DocumentField(label=AUTHORS_FIELD_LABEL, value=AI_AUTHOR))
     return fields
 
 

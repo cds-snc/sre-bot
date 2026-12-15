@@ -148,7 +148,7 @@ def harness_fixture(
     integrations, and yields a Harness for dispatching payloads.
 
     Args:
-        plugin_name: The dotted entry-point name for the plugin (e.g. ``incident.scribe``).
+        plugin_name: The dotted entry-point name for the plugin (e.g. ``incident.postmortem``).
         service_scopes: Builds the scope opener the provider hands the plugin's
             handlers, as the host does at startup; none when the plugin opens no scope.
 

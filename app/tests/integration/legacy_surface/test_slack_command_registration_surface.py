@@ -21,10 +21,10 @@ from capabilities.oncall import providers as oncall_providers
 from capabilities.oncall.adapters.in_memory import InMemoryOnCallLookup
 from capabilities.oncall.api import ROTATIONS, Account, OnCallPerson, Rotation, Schedule, ScheduleReference, Shift
 from contracts.operations import OperationResult, OperationStatus
+from features.incident.postmortem.domain import DraftedDocument
+from features.incident.postmortem.service import report as incident_report_service
 from features.incident.response import plugin as incident_response_plugin
 from features.incident.response import providers as incident_response_providers
-from features.incident.scribe import service as incident_scribe_service
-from features.incident.scribe.domain import DraftedDocument
 from packages.access.sync.interactions import slack as access_sync_slack
 from packages.access.sync.interactions.ingress import EnqueuedJob
 from packages.geolocate.platforms import slack as geolocate_slack
@@ -97,6 +97,7 @@ REGISTERED_COMMAND_TREE: dict[str, bool] = {
     "sre.incident": False,
     "sre.incident.close": False,
     "sre.incident.draft": False,
+    "sre.incident.schedule": False,
     "sre.incident.roles": False,
     "sre.incident.roles.manage": False,
     "sre.incident.show": False,
@@ -127,10 +128,10 @@ def test_registered_command_tree_is_unchanged(slack_command_harness: SlackComman
 
 
 def test_command_prefix_is_applied_to_root_slash_commands(
-    monkeypatch: pytest.MonkeyPatch, legacy_scribe_transcript_reader_seam: FakeSlackClient
+    monkeypatch: pytest.MonkeyPatch, transcript_reader_client: FakeSlackClient
 ) -> None:
     """A configured prefix renames the slash commands Slack routes to the app."""
-    harness = build_harness(monkeypatch, "dev-", legacy_scribe_transcript_reader_seam)
+    harness = build_harness(monkeypatch, "dev-", transcript_reader_client)
 
     response = harness.dispatch("sre", "version")
 
@@ -369,7 +370,7 @@ def test_access_sync_user_enqueue_failure_is_reported(
     assert "lock store unavailable" in reply["text"]
 
 
-# --- features/incident/scribe ------------------------------------------------
+# --- features/incident/postmortem ---------------------------------------------
 
 CHANNEL_HISTORY = {
     "ok": True,
@@ -399,7 +400,7 @@ def test_incident_draft_drafts_from_the_records_report(
             data=DraftedDocument(document_id="doc-draft", created=True, drafted_headings=("Summary",), unanswered_headings=())
         )
     )
-    monkeypatch.setattr(incident_scribe_service, "draft_incident_document", drafter)
+    monkeypatch.setattr(incident_report_service, "draft_incident_document", drafter)
 
     response = incident_channel.dispatch("sre", "incident draft")
 
@@ -419,7 +420,7 @@ def test_incident_draft_without_a_report_on_the_record_does_not_draft(
     """When the channel's incident has no report the command explains as before and never calls the drafter."""
     seed_legacy_incident(incident_channel.records, CHANNEL_ID)
     drafter = AsyncRecorder()
-    monkeypatch.setattr(incident_scribe_service, "draft_incident_document", drafter)
+    monkeypatch.setattr(incident_report_service, "draft_incident_document", drafter)
 
     incident_channel.dispatch("sre", "incident draft")
 

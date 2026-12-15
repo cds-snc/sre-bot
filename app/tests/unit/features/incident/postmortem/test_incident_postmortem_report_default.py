@@ -1,10 +1,10 @@
-"""The scribe draft reads the incident report through the incident core's IncidentReport by default.
+"""The report draft reads the incident report through the incident core's IncidentReport by default.
 
 ``get_incident_report`` is the core provider: constructing the Google Docs
 adapter opens no Google client (services are built per call), so the real
 provider runs and is checked against the runtime-checkable Protocol. The
-service's default is then replaced on the service module, where it is looked up
-at call time, by an in-memory report holding no sections, so no Google call is
+service's default, postmortem's ``incident_report`` provider, is then replaced
+by an in-memory report holding no sections, so no Google call is
 made and the read is observable.
 """
 
@@ -17,8 +17,8 @@ from contracts.workplace import WorkplaceSystem
 from features.incident.core.adapters.google_docs import GoogleDocsIncidentReport
 from features.incident.core.adapters.in_memory import InMemoryIncidentReport
 from features.incident.core.api import IncidentReport, ReportReference, TranscriptMessage, get_incident_report
-from features.incident.scribe import service
-from features.incident.scribe.service import DOCUMENT_UNREADABLE_CODE, draft_incident_document
+from features.incident.postmortem import providers
+from features.incident.postmortem.service.report import DOCUMENT_UNREADABLE_CODE, draft_incident_document
 
 pytestmark = pytest.mark.unit
 
@@ -45,7 +45,7 @@ async def test_the_service_reads_through_the_core_provider_when_no_report_interf
     """A report with no sections maps to DOCUMENT_UNREADABLE and nothing is written."""
     reports = InMemoryIncidentReport()
     reports.seed_sections(REPORT, [])
-    monkeypatch.setattr(service, "get_incident_report", lambda: reports)
+    monkeypatch.setattr(providers, "incident_report", lambda: reports)
 
     result = await draft_incident_document(REPORT, [TranscriptMessage(author="Ada", text="prod is down")])
 

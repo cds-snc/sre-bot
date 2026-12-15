@@ -33,7 +33,10 @@ updated_date: '2026-12-14T23:00:00Z'
 | M4b.2a | TASK-145.10.6.2.1 dark: `service/meeting.py` `meeting_state` and `reschedule` (role-checked with `[incident_postmortem] meeting_change_roles`; every current role holder must attend, calendar-only invitees invited, time-only patch unless replaced), `Attendee.account_id` optional, `incident_retro_rescheduled`, EN/FR keys, `TODO(TASK-191)`; implementation-planning split rule | `stack-m/task-145.10.6.2.1-reschedule-service` | #1964 | merged | merged 2026-12-10 as 5fd85890 |
 | M4b.2b | TASK-145.10.6.2.2 the scheduled view and reschedule in Slack, booking by compare-and-set (a lost guard deletes its own new event), incident-management.md :34/:83, reliability.md compensation, people-and-accounts.md display | `stack-m/task-145.10.6.2.2-reschedule-view` | #1969 | merged | merged 2026-12-10 as 97e45408; production; H35 (dev-workspace check: root view refresh, stale If-Match refused) before merge |
 | M4b.3 | TASK-145.10.6.3 cancel (confirm object, delete, remove by compare-and-set, incident_retro_cancelled), follow-up, booking key chain with max_meetings (`MeetingScheduler.meeting_id` gives a used key's meeting id); ADR expansions line; DRAFT-8 archived | `task-145.10.6.3-meeting-cancel-follow-up` | - | implemented 2026-12-14 on main, a single PR | production; alone in a quiet window; H17's live check (deleted id refused on insert) before merge |
-| M5 | TASK-145.11 report draft into postmortem, scribe deleted | - | - | planned (outline) | waits on 145.9 (Stack L rows 18.L10b-L10d), 134 merged; re-plan at pickup |
+| M5 | TASK-145.11 coordinator: report draft into postmortem, scribe deleted (plan v2 approved 2026-12-15) | - | - | In Progress | Done when M5a-M5c are merged; follow-up TASK-219 (draft offered at Ready to be Reviewed) |
+| M5a | TASK-145.11.1 move and cutover: scribe's draft into postmortem (service/report.py, service/prompt.py, draft.* catalogue keys, [incident_postmortem] draft_* settings, providers), scribe deleted, AI writing optional | `task-145.11.1-draft-into-postmortem` | - | implemented 2026-12-15 | single PR from main; production, behaviour unchanged where AI writing is configured |
+| M5b | TASK-145.11.2 draft rules out of core's Google Docs adapter: block body and template profile | - | - | planned | after M5a merges |
+| M5c | TASK-145.11.3 security confirmation under confirm; organisation wording into the profile | - | - | planned | after M5b merges; user announcement |
 
 ## Position
 
@@ -54,7 +57,7 @@ updated_date: '2026-12-14T23:00:00Z'
 
 1. **human**: review M4b.3's PR; merge it alone in a quiet window, after item 2's deleted-id check.
 2. **human**: record on TASK-145.10.2 the TASK-86 past-retro-event check and the live create/get/patch/delete on the dev calendar (A1, A2, A4), including whether an insert with a deleted event's id is refused (409): M4b.3's key chain relies on it. The agent then closes TASK-145.10.2.
-3. **agent**: after M4b.3 merges, close TASK-145.10.6.2, TASK-145.10.6.3 and the coordinator TASK-145.10.6 once their checks are confirmed; then plan M5 (TASK-145.11).
+3. **agent**: M4b.3 merged 2026-12-14 (#2007, b3530f0e) before item 4's check finished: close TASK-145.10.6.2, TASK-145.10.6.3 and the coordinator TASK-145.10.6 once it is confirmed. M5a (TASK-145.11.1) implemented 2026-12-15; M5b next after it merges.
 4. **human**: on the dev workspace (H35, still open after M4b.2b merged): open the scheduled view, Reschedule, submit, and confirm the view underneath shows the new time; in two windows, the second submission says the meeting changed meanwhile and the event moved once.
 
 ## Open decisions
@@ -73,4 +76,4 @@ M4b.2a review fix (#1964 Copilot thread, 2026-12-09): two reschedules at once en
 
 ## Planning queue
 
-- 145.11 (M5): outline; re-plan at pickup after 145.9.4 merges.
+- 145.11 (M5): plan v2 approved 2026-12-15 (H115, all as recommended): three slices M5a-M5c, each a single PR from main; plan on TASK-145.11.

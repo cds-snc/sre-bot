@@ -1,4 +1,4 @@
-"""Postmortem domain: the meeting search rules as pure functions.
+"""Postmortem domain: the meeting search rules as pure functions, and the report draft's result.
 
 The availability model: each attendee is free, busy or unknown at a
 candidate slot (a calendar that could not be read, or an account without an email,
@@ -8,6 +8,9 @@ qualifying slot wins. Candidate slots are built per local date in the meeting's
 zone, so the UTC hour follows daylight saving time, over the weekdays of the policy
 and skipping the holidays of every year the search spans. Nothing here reads a
 clock or does I/O: ``now``, the holidays and the calendars' answers are passed in.
+
+``DraftedDocument`` is what a report draft run produced, and ``AI_AUTHOR`` the
+author the draft names.
 """
 
 from collections.abc import Mapping, Sequence
@@ -281,3 +284,31 @@ def local_time(moment: datetime, policy: SlotPolicy) -> LocalTime:
         clock=local.strftime("%H:%M"),
         zone=local.tzname() or policy.time_zone,
     )
+
+
+# Written into Author(s). The responders who spoke in the channel did not author
+# this document, and a reader needs to know it was machine-written.
+AI_AUTHOR = "SRE Bot (AI generated)"
+
+
+@dataclass(frozen=True)
+class DraftedDocument:
+    """Result of a drafting run: the draft document and what it answered.
+
+    Attributes:
+        document_id: Google Docs id of the draft document.
+        created: True when this run created the draft, False when it rewrote
+            the existing one.
+        drafted_headings: Headings answered from the transcript, in document
+            order.
+        unanswered_headings: Headings the transcript could not answer; these
+            keep their original guidance text in the draft.
+        partial: True when the model's response was cut off, so later sections
+            are missing from an otherwise usable draft.
+    """
+
+    document_id: str
+    created: bool
+    drafted_headings: tuple[str, ...]
+    unanswered_headings: tuple[str, ...]
+    partial: bool = False

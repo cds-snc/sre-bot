@@ -75,7 +75,7 @@ class SlackCommandRegistrar(Protocol):
 
         Args:
             action_id: Exact ``action_id``, starting with the plugin's
-                entry-point name (e.g. "incident.scribe.approve").
+                entry-point name (e.g. "incident.postmortem.approve").
             listener: The Bolt listener.
             legacy_action_ids: Ids already posted in Slack messages that this
                 listener also answers; exempt from the prefix and removed by the
@@ -132,7 +132,7 @@ class SlackCommandRegistrar(Protocol):
 
         Args:
             callback_id: Exact view ``callback_id``, starting with the plugin's
-                entry-point name (e.g. "incident.scribe.submit").
+                entry-point name (e.g. "incident.postmortem.submit").
             listener: The Bolt listener.
 
         Raises:
