@@ -51,6 +51,7 @@ from features.incident.core.domain import (
     ConversationReference,
     DocumentField,
     DocumentSection,
+    DraftSectionBody,
     DraftWriteResult,
     Incident,
     IncidentBinding,
@@ -63,9 +64,9 @@ from features.incident.core.domain import (
     ReferenceKind,
     ReportPlacement,
     ReportReference,
+    ReportTemplateProfile,
     ResourceReference,
     ScheduledMeeting,
-    SectionDraft,
     StatusUpdate,
     StatusUpdateState,
     TimelineEntry,
@@ -442,9 +443,9 @@ class DraftCopy:
     """One draft copy the fake was asked to write."""
 
     report: ReportReference
-    drafts: tuple[SectionDraft, ...]
+    bodies: tuple[DraftSectionBody, ...]
     fields: tuple[DocumentField, ...]
-    links: Mapping[str, str]
+    profile: ReportTemplateProfile
 
 
 class InMemoryIncidentReport:
@@ -556,7 +557,9 @@ class InMemoryIncidentReport:
         stored.status = status
         return OperationResult.success()
 
-    async def read_sections(self, report: ReportReference) -> OperationResult[Sequence[DocumentSection]]:
+    async def read_sections(
+        self, report: ReportReference, profile: ReportTemplateProfile
+    ) -> OperationResult[Sequence[DocumentSection]]:
         """Return a known report's sections in order."""
         if report.system is not WorkplaceSystem.GOOGLE:
             return _report_unsupported(report)
@@ -569,9 +572,9 @@ class InMemoryIncidentReport:
     async def write_draft_copy(
         self,
         report: ReportReference,
-        drafts: Sequence[SectionDraft],
+        bodies: Sequence[DraftSectionBody],
         fields: Sequence[DocumentField],
-        links: Mapping[str, str],
+        profile: ReportTemplateProfile,
     ) -> OperationResult[DraftWriteResult]:
         """Record a draft copy of a known report; nothing to write is a transient failure, as the writer returns."""
         if report.system is not WorkplaceSystem.GOOGLE:
@@ -579,9 +582,9 @@ class InMemoryIncidentReport:
         stored = self._reports.get(report.vendor_id)
         if stored is None:
             return _no_such_report()
-        if not drafts and not fields:
+        if not bodies and not fields:
             return OperationResult.transient_error(message="The draft copy could not be written")
-        self.draft_copies.append(DraftCopy(report, tuple(drafts), tuple(fields), dict(links)))
+        self.draft_copies.append(DraftCopy(report, tuple(bodies), tuple(fields), profile))
         return OperationResult.success(
             data=DraftWriteResult(document_id=f"{report.vendor_id}-draft-{len(self.draft_copies)}", created=True)
         )

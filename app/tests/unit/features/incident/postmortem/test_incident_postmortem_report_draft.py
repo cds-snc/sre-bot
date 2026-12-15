@@ -11,7 +11,14 @@ from capabilities.ai_writing.adapters.in_memory import InMemoryAIWriter
 from contracts.operations import OperationResult, OperationStatus
 from contracts.workplace import WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
-from features.incident.core.api import DocumentSection, DraftWriteResult, ReportReference, SectionDraft, TranscriptMessage
+from features.incident.core.api import (
+    DocumentSection,
+    DraftWriteResult,
+    ReportReference,
+    ReportTemplateProfile,
+    SectionDraft,
+    TranscriptMessage,
+)
 from features.incident.postmortem.domain import AI_AUTHOR
 from features.incident.postmortem.service.report import (
     CREATE_FAILED_CODE,
@@ -57,14 +64,29 @@ class _StubIncidentReport:
         self.written_fields: list = []
         self.written_links: dict = {}
 
-    async def read_sections(self, report: ReportReference) -> OperationResult[Sequence[DocumentSection]]:
+    async def read_sections(
+        self, report: ReportReference, profile: ReportTemplateProfile
+    ) -> OperationResult[Sequence[DocumentSection]]:
         return OperationResult.success(data=self._sections)
 
-    async def write_draft_copy(self, report: ReportReference, drafts, fields, links) -> OperationResult[DraftWriteResult]:
+    async def write_draft_copy(
+        self, report: ReportReference, bodies, fields, profile: ReportTemplateProfile
+    ) -> OperationResult[DraftWriteResult]:
         self.created_from = report
-        self.created_drafts = list(drafts)
+        self.created_drafts = [
+            SectionDraft(
+                heading=body.heading,
+                content="\n".join(block.text for block in body.blocks),
+                is_drafted=body.is_drafted,
+                as_list=body.as_list,
+            )
+            for body in bodies
+        ]
         self.written_fields = list(fields)
-        self.written_links = dict(links or {})
+        # The pull requests the bodies link, by number.
+        self.written_links = {
+            run.url.rsplit("/", 1)[-1]: run.url for body in bodies for block in body.blocks for run in block.runs if run.url
+        }
         if self._new_document_id is None:
             return OperationResult.transient_error(message="write failed")
         return OperationResult.success(data=DraftWriteResult(document_id=self._new_document_id, created=self._created))
@@ -457,9 +479,9 @@ class TestPullRequestLinks:
     def _sections():
         return [DocumentSection(heading="Summary", instructions="")]
 
-    async def _run(self, messages):
+    async def _run(self, messages, answer="PR 1899 fixed it."):
         documents = _StubIncidentReport(sections=self._sections())
-        summarizer = _StubSummarizer(OperationResult.success(data='{"Summary": "PR 1899 fixed it."}'))
+        summarizer = _StubSummarizer(OperationResult.success(data=json.dumps({"Summary": answer})))
         await draft_incident_document(_REPORT, messages, reports=documents, ai_writer=summarizer)
         return documents
 
@@ -470,7 +492,7 @@ class TestPullRequestLinks:
             TranscriptMessage(author="Guillaume", text="opened https://github.com/cds-snc/sre-bot/pull/1898"),
         ]
 
-        documents = await self._run(messages)
+        documents = await self._run(messages, answer="PR 1899 and PR 1898 fixed it.")
 
         assert documents.written_links == {
             "1899": "https://github.com/cds-snc/sre-bot/pull/1899",

@@ -1,10 +1,10 @@
 ---
 id: TASK-218
 title: Security incidents can get a private conversation
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-14T20:23:00Z'
-updated_date: '2026-12-14T23:18:00Z'
+updated_date: '2026-12-15T15:29:00Z'
 labels:
   - incident
 milestone: m-7
@@ -23,7 +23,7 @@ A security incident's Slack channel is created public and its announcement names
 - [x] #1 [incident_response] security_incident_conversation takes public or private, default public, which keeps today's behaviour.
 - [x] #2 When private, an incident declared as a security incident gets a private channel with the declarer and the configured groups invited, and its announcement says only that a security incident is open and who to contact.
 - [x] #3 Turning the security flag on later does not convert the channel: it posts a reminder that a person must make it private.
-- [ ] #4 The bot's later steps (posts, invites, archive, capture) work in a private channel, shown by tests.
+- [x] #4 The bot's later steps (posts, invites, archive, capture) work in a private channel, shown by tests.
 - [x] #5 A user announcement is drafted for the production switch.
 <!-- AC:END -->
 
@@ -58,4 +58,12 @@ Each is undone by one `git revert`; reverting TASK-218.2 does not make existing 
 2026-12-14 (human): the incident list sheet stays as it is; everyone at CDS can open it. The bot has groups:write and groups:read; groups:history is to be added before TASK-218.2.
 
 AC #4: every channel step is tested in a private channel. Capture reads by channel id and needs groups:history, so it is confirmed with TASK-218.2.
+
+2026-12-15: AC #4 confirmed: every channel step is tested in a private channel (TASK-218.1) and capture's groups:history scope is on the app (H103). Both subtasks Done.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Security incidents can get a private conversation: TASK-218.1 (#2006) built it off by default, TASK-218.2 (#2008) turned it on in production with the administrators' group; the Slack app holds the private-channel scopes.
+<!-- SECTION:FINAL_SUMMARY:END -->

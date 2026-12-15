@@ -80,14 +80,18 @@ from features.incident.core.adapters.timeline_items import captured_entry_id
 from features.incident.core.domain import (
     AttendeeBusy,
     BindingKind,
+    BulletBlock,
     BusyInterval,
     CapturedMessage,
     ConversationName,
     ConversationReference,
     DocumentField,
     DocumentSection,
+    DraftBlock,
+    DraftSectionBody,
     DraftWriteResult,
     ExternalCaseReference,
+    HeadingBlock,
     Incident,
     IncidentBinding,
     IncidentChanges,
@@ -99,10 +103,12 @@ from features.incident.core.domain import (
     MeetingRequest,
     MeetingStatus,
     MessageReference,
+    ParagraphBlock,
     PostmortemMeetingReference,
     ReferenceKind,
     ReportPlacement,
     ReportReference,
+    ReportTemplateProfile,
     ResourceReference,
     ScheduledMeeting,
     SectionDraft,
@@ -111,6 +117,7 @@ from features.incident.core.domain import (
     StatusUpdateOrigin,
     StatusUpdateState,
     StatusUpdateText,
+    TextRun,
     TimelineEntry,
     TimelineEntryKind,
     TranscriptMessage,
@@ -144,6 +151,7 @@ logger = structlog.get_logger()
 __all__ = [
     "AttendeeBusy",
     "BindingKind",
+    "BulletBlock",
     "BusyInterval",
     "CalendarAvailability",
     "CapturedMessage",
@@ -151,8 +159,11 @@ __all__ = [
     "ConversationReference",
     "DocumentField",
     "DocumentSection",
+    "DraftBlock",
+    "DraftSectionBody",
     "DraftWriteResult",
     "ExternalCaseReference",
+    "HeadingBlock",
     "Incident",
     "IncidentBinding",
     "IncidentChanges",
@@ -177,11 +188,13 @@ __all__ = [
     "MessageReference",
     "OpenIncident",
     "OpenIncidentPage",
+    "ParagraphBlock",
     "PlacementScheduleLookup",
     "PostmortemMeetingReference",
     "ReferenceKind",
     "ReportPlacement",
     "ReportReference",
+    "ReportTemplateProfile",
     "ResourceReference",
     "ScheduledMeeting",
     "SectionDraft",
@@ -193,6 +206,7 @@ __all__ = [
     "StatusUpdateState",
     "StatusUpdateStore",
     "StatusUpdateText",
+    "TextRun",
     "TimelineEntry",
     "TimelineEntryKind",
     "TimelineStore",
@@ -501,21 +515,28 @@ class IncidentReport(Protocol):
         """
         ...
 
-    async def read_sections(self, report: ReportReference) -> OperationResult[Sequence[DocumentSection]]:
-        """Return the report's heading-delimited sections in document order; the report is only read."""
+    async def read_sections(
+        self, report: ReportReference, profile: ReportTemplateProfile
+    ) -> OperationResult[Sequence[DocumentSection]]:
+        """Return the report's heading-delimited sections in document order; the report is only read.
+
+        The profile's labels name the template's labelled values, which are not sections.
+        """
         ...
 
     async def write_draft_copy(
         self,
         report: ReportReference,
-        drafts: Sequence[SectionDraft],
+        bodies: Sequence[DraftSectionBody],
         fields: Sequence[DocumentField],
-        links: Mapping[str, str],
+        profile: ReportTemplateProfile,
     ) -> OperationResult[DraftWriteResult]:
-        """Write a new copy of the report filled in with the drafted sections, fields and pull-request links.
+        """Write a new copy of the report filled in with the section bodies and fields.
 
-        Each call creates a new copy beside the report; the report itself is never
-        written to. Nothing to write (no drafts and no fields) is a failure.
+        The blocks are written as they are given and the profile says how the template's
+        own labelled lines, guidance and title are treated. Each call creates a new copy
+        beside the report; the report itself is never written to. Nothing to write (no
+        bodies and no fields) is a failure.
         """
         ...
 
