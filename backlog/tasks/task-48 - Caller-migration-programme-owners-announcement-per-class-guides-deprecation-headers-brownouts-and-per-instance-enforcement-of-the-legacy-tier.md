@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-24 13:59
-updated_date: '2026-12-11T18:29:00Z'
+updated_date: '2026-12-15T21:34:00Z'
 labels:
   - security
   - webhooks
@@ -59,6 +59,7 @@ Change notice: a series: the announcement with the sunset date, per-class guides
 - [ ] #8 When the legacy population is zero, the legacy tier and the no-dedupe exception are removed and decisions/security.md marks the exception closed (review)
 - [ ] #9 Quiet instances (no matched traffic in the inventory) are notified in their channel and, after an announced period, disabled reversibly, before the announcement, so fewer teams need contacting (review)
 - [ ] #10 The publisher of each SNS kind (AWS or the organisation's own code) and each owned topic's subscription DLQ and delivery policy are recorded, outside the repository where they name a sender, for the owner guides (review)
+- [ ] #11 A mixed-protocol instance (TASK-37.4.2.2 AC #2) is split with its owner, one instance per sender, before its auth_tier moves to enforce (review)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -73,6 +74,8 @@ Change notice: a series: the announcement with the sunset date, per-class guides
 2026-12-10 (INF-039, TASK-210 plan v2, human-approved): legacy webhook URLs (the URL token) were logged by the legacy route in CloudWatch (30 days) and sent to Sentinel until row 22.0c; treat them as exposed: the migration's per-instance move to a signed tier rotates them.
 
 2026-12-11 (TASK-217 plan v2, human-approved): the URL token also reached uvicorn's access line and legacy_api_endpoint_accessed (CloudWatch, 30 days), the legacy Slack admin's lines, and the WAF log (core-services account, 30 days); TASK-217.1 to 217.3 stop each. URLs logged before those merges stay exposed, which the per-instance rotation covers.
+
+2026-12-15 (human-approved, doc-11 open decisions, Lane B 2026-12-15 cutover safety, proposals v2): P1 and P3. Phase 1 (inventory and owners, channel notices for unknown instances) moves ahead of the cutover as subtask TASK-48.1 (row 22.7b); this task keeps phases 2-6 and AC #1's report. A mixed-protocol instance's trust is its weakest member's, so it is split with its owner before its tier is enforced; until then its protocol set is a written, time-boxed exception (webhooks.md phase 5).
 <!-- SECTION:NOTES:END -->
 
 ## Comments

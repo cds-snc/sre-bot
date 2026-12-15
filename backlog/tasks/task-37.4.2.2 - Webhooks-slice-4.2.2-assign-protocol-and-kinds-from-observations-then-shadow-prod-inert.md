@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-01T15:42:00Z'
-updated_date: '2026-12-10T16:29:00Z'
+updated_date: '2026-12-15T21:34:00Z'
 labels:
   - migration
   - webhooks
@@ -41,7 +41,7 @@ Planning note: the app has no OpenFeature dependency and configuration.md adds t
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Instances seen with SNS only get aws_sns and the ten SNS kinds in today's priority order with api-key-detected first; Slack-shaped only get legacy_slack_json, with the upptime kind where a plain-text body was seen; nothing is guessed for an instance with no observation (test)
-- [ ] #2 Instances seen with more than one protocol are flagged, get no protocol and stay legacy (test)
+- [ ] #2 An instance seen with more than one protocol gets the ordered protocol set it was seen with, as a written, time-boxed exception, when every member is identified by a protocol-owned signal before the body is read (SNS x-amz-sns-message-type, Standard Webhooks and GitHub by their headers, the legacy shapes by media type and the legacy decode), never by body shape; otherwise it stays legacy and is listed for its owner (test)
 - [ ] #3 The capability serves the webhook route through register_routes and a per-instance flag (legacy | shadow | pipeline, default legacy) selects the path (test)
 - [ ] #4 In shadow the legacy path answers and posts as today, and the pipeline posts nothing and dispatches nothing (test)
 - [ ] #5 webhook_shadow_result carries instance_ref, the kind matched by each path and structural digests of both renders, and never message text or payload values (test)
@@ -53,6 +53,7 @@ Planning note: the app has no OpenFeature dependency and configuration.md adds t
 - [ ] #11 The ops note lists, per instance, the requests the new route would refuse and the topics learned, so a human can review them before cutover (review)
 - [ ] #12 instances_table and inbox_table have drift tests against terraform/dynamodb.tf (key, indexes, ttl attribute, PITR period equal to the [webhooks] inbox_ttl_seconds default), per cloud-portability.md (test)
 - [ ] #13 A test shows [server] max_body_bytes is at least every [webhooks] *_max_body_bytes (test)
+- [ ] #14 The instance model's protocol becomes protocols (ordered, 1 to n) by expand, migrate, contract; an instance written through WebhookAdmin holds exactly one; an unknown member is unreadable, never defaulted (test)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -66,4 +67,6 @@ Planning note: the app has no OpenFeature dependency and configuration.md adds t
 2026-12-08 (TASK-37.6.1.1 plan v1, human-approved, Q3): WebhookAdmin may set protocol on a legacy record by PATCH; the assignment is guarded on an absent protocol, so it skips that record and reports it as already assigned.
 
 2026-12-10 (INF-039, TASK-210 plan v2, human-approved): a learned topic becomes a topic_arns entry only after the human review checks its account against [webhooks] sns_sender_accounts; a topic from an unlisted account is never learned into an allowlist. TASK-37.4.2.1 recorded topics on 0 instances in production (2026-12-10 read), so the learning input is verified before this task relies on it.
+
+2026-12-15 (human-approved, doc-11 open decisions, Lane B 2026-12-15 cutover safety, proposals v2): P1. AC #2 reworded and AC #14 added: the packet's Q8 rule (mixed instances stay legacy until split) conflicted with the cutover's no-caller-action rule and with unknown senders (7 instances received both SNS and Slack-shaped bodies on 2026-12-01). An upgraded instance may hold an ordered protocol set when each member identifies itself before the body is read (AWS: the x-amz-sns-message-type header suffices); header steering is safe because a claimed SNS message still verifies its signature and a body without the header gets the legacy tier it has today. The exception ends when TASK-48 splits the instance with its owner before its tier is enforced. Run domain-model-evolution on protocol -> protocols at planning. webhooks.md section 2 and the instance model are amended with this task's PR. Shadow results feed TASK-48.1's readiness report and TASK-37.4.4 captures refused deliveries after cutover.
 <!-- SECTION:NOTES:END -->

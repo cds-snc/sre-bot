@@ -4,7 +4,7 @@ title: 'Webhooks slice 4.3: cutover per instance to the pipeline'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:48:00Z'
-updated_date: '2026-12-10T16:29:00Z'
+updated_date: '2026-12-15T21:34:00Z'
 labels:
   - migration
   - webhooks
@@ -13,6 +13,8 @@ milestone: m-4
 dependencies:
   - TASK-37.4.2
   - TASK-145.7.11
+  - TASK-37.4.4
+  - TASK-48.1
 references:
   - decisions/webhooks.md
   - decisions/migration.md
@@ -60,6 +62,7 @@ Change notice: developer notice, no action needed: redelivered SNS messages post
 - [ ] #12 The leak pin test_webhook_route_sns_api_key_leak_is_revoked_and_announced_in_both_channels is edited as a named change of kind (b): the instance channel gets a neutral notice and only the leak channel the outcome (test)
 - [ ] #13 Dead-lettered items alarm (the ERROR webhook_dead_lettered event, or TASK-94's field filter) before the first instance moves, and the ops note says what to do with a dead API-key-leak report: check the key in GC Notify, fix the cause, replay (check)
 - [ ] #14 No instance moves to pipeline while its shadow shows a request the new route would refuse, unless a human has reviewed it; legacy_slack_json accepts what live senders send today (media types and body shape), and tightening waits for TASK-48 (test + review)
+- [ ] #15 An instance moves only once it has an owner, or its channel got a dated notice with no objection, and TASK-37.4.4's capture is live; quiet instances move last, in content tier monitor (review)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -76,4 +79,6 @@ Change notice: developer notice, no action needed: redelivered SNS messages post
 2026-12-07 (TASK-37.6.1 plan v2, human-approved): instances WebhookAdmin creates (TASK-37.6.1.3, row 22.8b, after this task) start in pipeline: they have no legacy sender to prove parity against. Store the matched sender kind id on the inbox item so the control plane's delivery list can show it (it reaches logs only today). The replay this task's runbook (AC #13) relies on ships in TASK-37.6.1.1/37.6.1.2 before this task.
 
 2026-12-10 (INF-039, TASK-210 plan v2, human-approved): corrects the 2026-12-01 note: an aws_sns instance moves to the pipeline only with a non-empty topic_arns; until then the pipeline applies the sender-account floor (row 22.0a.2: an empty topic_arns no longer means no allowlist). The per-instance flag revert is unchanged.
+
+2026-12-15 (human-approved, doc-11 open decisions, Lane B 2026-12-15 cutover safety, proposals v2): P4. The cutover gate gains an owner (TASK-48.1) and the rejected-delivery capture (TASK-37.4.4): 50 of 105 active instances had no matched traffic in the 2026-12-01 export, so shadow parity cannot be shown for them; they move last, in monitor, after a dated channel notice. Dependencies TASK-37.4.4 and TASK-48.1 added (rows 22.7a, 22.7b).
 <!-- SECTION:NOTES:END -->
