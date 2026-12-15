@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-01T15:42:00Z'
-updated_date: '2026-12-10T16:29:00Z'
+updated_date: '2026-12-15T21:41:00Z'
 labels:
   - migration
   - webhooks
@@ -41,7 +41,7 @@ Planning note: the app has no OpenFeature dependency and configuration.md adds t
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Instances seen with SNS only get aws_sns and the ten SNS kinds in today's priority order with api-key-detected first; Slack-shaped only get legacy_slack_json, with the upptime kind where a plain-text body was seen; nothing is guessed for an instance with no observation (test)
-- [ ] #2 Instances seen with more than one protocol are flagged, get no protocol and stay legacy (test)
+- [ ] #2 An instance seen with more than one protocol keeps `protocol` for its one member that carries no protocol-owned header (legacy_slack_json) and lists the others in `signalled_protocols`, each identified by its own header before the body is read (aws_sns by x-amz-sns-message-type; standard_webhooks and github by their headers), as a written, time-boxed exception: a request carrying a member's header goes to that member only, one carrying none goes to `protocol`, and nothing is chosen by body shape; an instance whose members would need two header-less protocols stays legacy and is listed for its owner (test)
 - [ ] #3 The capability serves the webhook route through register_routes and a per-instance flag (legacy | shadow | pipeline, default legacy) selects the path (test)
 - [ ] #4 In shadow the legacy path answers and posts as today, and the pipeline posts nothing and dispatches nothing (test)
 - [ ] #5 webhook_shadow_result carries instance_ref, the kind matched by each path and structural digests of both renders, and never message text or payload values (test)
@@ -53,6 +53,7 @@ Planning note: the app has no OpenFeature dependency and configuration.md adds t
 - [ ] #11 The ops note lists, per instance, the requests the new route would refuse and the topics learned, so a human can review them before cutover (review)
 - [ ] #12 instances_table and inbox_table have drift tests against terraform/dynamodb.tf (key, indexes, ttl attribute, PITR period equal to the [webhooks] inbox_ttl_seconds default), per cloud-portability.md (test)
 - [ ] #13 A test shows [server] max_body_bytes is at least every [webhooks] *_max_body_bytes (test)
+- [ ] #14 The instance model keeps `protocol` unchanged and gains an optional `signalled_protocols` (expand only): written only by the upgrade job; WebhookAdmin shows it read-only, refuses it on create and PATCH, and refuses a PATCH of `protocol` while it is set; a record without it reads and writes as today and older code ignores it, so a revert leaves records readable; TASK-48's split removes it; an unknown member makes the record unreadable, never defaulted (test)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -66,4 +67,8 @@ Planning note: the app has no OpenFeature dependency and configuration.md adds t
 2026-12-08 (TASK-37.6.1.1 plan v1, human-approved, Q3): WebhookAdmin may set protocol on a legacy record by PATCH; the assignment is guarded on an absent protocol, so it skips that record and reports it as already assigned.
 
 2026-12-10 (INF-039, TASK-210 plan v2, human-approved): a learned topic becomes a topic_arns entry only after the human review checks its account against [webhooks] sns_sender_accounts; a topic from an unlisted account is never learned into an allowlist. TASK-37.4.2.1 recorded topics on 0 instances in production (2026-12-10 read), so the learning input is verified before this task relies on it.
+
+2026-12-15 (human-approved, doc-11 open decisions, Lane B 2026-12-15 cutover safety, proposals v2): P1. AC #2 reworded and AC #14 added: the packet's Q8 rule (mixed instances stay legacy until split) conflicted with the cutover's no-caller-action rule and with unknown senders (7 instances received both SNS and Slack-shaped bodies on 2026-12-01). An upgraded instance may hold an ordered protocol set when each member identifies itself before the body is read (AWS: the x-amz-sns-message-type header suffices); header steering is safe because a claimed SNS message still verifies its signature and a body without the header gets the legacy tier it has today. The exception ends when TASK-48 splits the instance with its owner before its tier is enforced. Run domain-model-evolution on protocol -> protocols at planning. webhooks.md section 2 and the instance model are amended with this task's PR. Shadow results feed TASK-48.1's readiness report and TASK-37.4.4 captures refused deliveries after cutover.
+
+2026-12-15 (#2017 Copilot review, fixed): AC #2 no longer names the legacy decode or media types as identifying signals: both read the body. The legacy path is one protocol (legacy_slack_json), so it is the header-less member that takes requests carrying no member's header. AC #14 no longer renames protocol to protocols: the shipped WebhookAdmin contract (TASK-37.6.1.1, TASK-37.6.1.2.2: singular protocol, PATCHable) stays, and the exception is an optional, read-only signalled_protocols, expand only; this task's PR changes http_admin.py's read model and its PATCH refusal.
 <!-- SECTION:NOTES:END -->

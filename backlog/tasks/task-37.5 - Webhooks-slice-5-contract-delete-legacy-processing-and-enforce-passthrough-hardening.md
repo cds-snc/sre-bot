@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-28 18:40
-updated_date: '2026-12-10T16:29:00Z'
+updated_date: '2026-12-15T21:34:00Z'
 labels:
   - migration
   - webhooks
@@ -52,6 +52,7 @@ Change notice: developer notice, action needed by a date: the dropped passthroug
 - [ ] #5 bin/deploy-checks.zsh post: the Non-JSON section's webhook pattern exclusion (added by TASK-28.2) is removed and any non-JSON line FAILs once import-time pattern discovery is gone
 - [ ] #6 TASK-36 smoke tests pass; deprecated-import and import-linter baselines shrank or held (test + check)
 - [ ] #7 The developer change notice (action needed by a date) went out at least two weeks before merge, and the PR body carries it and the user announcement (review)
+- [ ] #8 No instance is left on legacy without a recorded decision: every mixed-protocol instance holds an approved protocol set (TASK-37.4.2.2 AC #2) or has been split with its owner (check)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -64,6 +65,8 @@ Change notice: developer notice, action needed by a date: the dropped passthroug
 2026-12-01 (human-approved): also removes TASK-37.4.2.1's observation writes with the legacy processing.
 
 2026-12-10 (INF-039, TASK-210 plan v2, human-approved): add a check: no aws_sns instance without topic_arns remains (report, totals) before the legacy route is deleted.
+
+2026-12-15 (human-approved, doc-11 open decisions, Lane B 2026-12-15 cutover safety, proposals v2): P1. Deleting the legacy path needs a decision for every instance that stayed legacy, including mixed-protocol instances; a mixed instance keeps its protocol set as a time-boxed exception until TASK-48 splits it. Passthrough drops leave the field names on the item (TASK-37.4.4 AC #6), so owners can see what was dropped.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
