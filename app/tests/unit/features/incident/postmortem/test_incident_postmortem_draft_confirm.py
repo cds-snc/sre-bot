@@ -238,7 +238,7 @@ class TestThePress:
             assert response["blocks"]
             assert all(block["type"] != "actions" for block in response["blocks"])
 
-    def test_a_second_press_of_the_same_message_drafts_nothing_and_leaves_the_first_presss_messages(
+    def test_a_second_press_of_the_same_message_drafts_nothing_and_keeps_the_first_press_messages(
         self, surface: _Surface
     ) -> None:
         """A double click, or a retry from another client, arrives as a second press of the same message."""

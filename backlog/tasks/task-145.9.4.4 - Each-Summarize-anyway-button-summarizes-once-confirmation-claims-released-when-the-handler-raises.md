@@ -3,10 +3,10 @@ id: TASK-145.9.4.4
 title: >-
   Each Summarize anyway button summarizes once; confirmation claims released
   when the handler raises
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-15T21:37:00Z'
-updated_date: '2026-12-15T21:47:00Z'
+updated_date: '2026-12-15T22:06:00Z'
 labels: []
 dependencies: []
 parent_task_id: TASK-145.9.4
@@ -57,4 +57,12 @@ Implemented 2026-12-15 on main 8c44c504 (clone /home/vscode/clones/summ1press-21
 - Open human check (named risk tests cannot reach): Slack does not document container.message_ts for a button on an ephemeral message. doc-11 H127, a Draft anyway press drafting on the dev workspace, confirms it; the task closes once it does.
 
 Gates 2026-12-15 on 8c44c504: ruff all checks passed; lint-imports 20 kept 0 broken; settings-key-ownership, package-shape, test-seams, task-references OK; mypy 28 errors in 8 files (main's baseline, none in touched files); full pytest 10977 passed, 8 skipped.
+
+H127 passed 2026-12-15 22:04-22:05 UTC (human, dev workspace, this branch at 36c2060d): Summarize anyway and Draft anyway each logged incident_security_confirmed with no *_confirm_no_message, so Slack sends container.message_ts for an ephemeral message's button; the draft document was written. Copilot on #2019: the test name typo fixed in both files (presss); the two findings asking to release the claim when complete raises were answered and left open: the outcome is already shown, so releasing would allow a second model call under one consent (incident-management.md Consent); an in-progress claim expiring after its TTL is Powertools' behaviour when saving a success fails and reliability.md's crash path.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summarize anyway now claims its message like Draft anyway and the alert Ignore button: a repeat press is acked and sends nothing, so one consent gives one model call and one incident_security_confirmed. Both confirmation buttons complete their claim on a returned outcome and release it when the handler raises. reliability.md defines failure as the handler raising (cited Powertools); incident-management.md Consent states the once-per-message rule. Checked on the dev workspace (H127): both buttons carry container.message_ts on ephemeral messages.
+<!-- SECTION:FINAL_SUMMARY:END -->

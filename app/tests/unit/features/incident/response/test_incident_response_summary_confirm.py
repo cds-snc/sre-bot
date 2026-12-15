@@ -286,7 +286,7 @@ class _UnreadableClaims(InMemoryConditionalWriteStore):
         return ClaimOutcome(result=ClaimResult.INDETERMINATE)
 
 
-def test_a_second_press_of_the_same_message_summarizes_nothing_and_leaves_the_first_presss_messages(
+def test_a_second_press_of_the_same_message_summarizes_nothing_and_keeps_the_first_press_messages(
     surface: _Surface,
 ) -> None:
     """A double click, or a press from another client, arrives as a second press of the same message."""
