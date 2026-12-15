@@ -2,7 +2,8 @@
 
 The organisation is the cloud accounts capability's in-memory source, a seeded tree or a scripted failure;
 the clock is the test's. Assertions are on the effective list callers would read and on the one outcome
-line a run logs, which is checked for account and group ids.
+line a run logs, which is checked for account and group ids. The group ids are env-only, so they reach
+the slice from the environment while the files carry the other keys.
 """
 
 from collections.abc import Callable
@@ -32,17 +33,14 @@ SANDBOX = "3" * 12
 SUSPENDED = "4" * 12
 NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 MAX_AGE = timedelta(minutes=60)
-GROUPS = (
-    'sns_sender_account_groups = ["group-root"]\n'
-    'sns_sender_excluded_account_groups = ["group-sandbox"]\n'
-    "sns_sender_groups_refresh_minutes = 5\n"
-    "sns_sender_groups_max_age_minutes = 60\n"
-)
+TIMINGS = "sns_sender_groups_refresh_minutes = 5\nsns_sender_groups_max_age_minutes = 60\n"
 
 
 @pytest.fixture(autouse=True)
-def _groups_listed(tmp_path: Path) -> None:
-    install_webhooks_files(tmp_path, base=f'[webhooks]\nsns_sender_accounts = ["{CONFIGURED}"]\n{GROUPS}')
+def _groups_listed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WEBHOOKS__SNS_SENDER_ACCOUNT_GROUPS", '["group-root"]')
+    monkeypatch.setenv("WEBHOOKS__SNS_SENDER_EXCLUDED_ACCOUNT_GROUPS", '["group-sandbox"]')
+    install_webhooks_files(tmp_path, base=f'[webhooks]\nsns_sender_accounts = ["{CONFIGURED}"]\n{TIMINGS}')
 
 
 def _organisation() -> InMemoryCloudAccounts:
@@ -168,8 +166,9 @@ def test_a_listed_group_registers_the_refresh_on_every_replica() -> None:
     assert registry.jobs == [("webhooks_sender_groups_refresh", timedelta(minutes=5), None)]
 
 
-def test_no_listed_group_registers_no_refresh(tmp_path: Path) -> None:
-    install_webhooks_files(tmp_path, base='[webhooks]\nsns_sender_excluded_account_groups = ["group-sandbox"]\n')
+def test_no_listed_group_registers_no_refresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("WEBHOOKS__SNS_SENDER_ACCOUNT_GROUPS")
+    install_webhooks_files(tmp_path, base="[webhooks]\n")
     registry = _Registry()
 
     plugin.register_background_jobs(registry)

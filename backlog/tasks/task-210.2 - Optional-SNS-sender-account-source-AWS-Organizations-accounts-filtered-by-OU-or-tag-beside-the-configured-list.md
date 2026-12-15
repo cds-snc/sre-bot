@@ -3,10 +3,10 @@ id: TASK-210.2
 title: >-
   Optional SNS sender-account source: AWS Organizations accounts filtered by OU
   or tag, beside the configured list
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-10T19:05:00Z'
-updated_date: '2026-12-14T14:47:00Z'
+updated_date: '2026-12-15T16:08:00Z'
 labels:
   - webhooks
   - security
@@ -57,4 +57,14 @@ Order: TASK-210.2.1 (dark, no consumer), TASK-210.2.2 (the floor reads the effec
 2026-12-11 (human-approved): no manual organisations-role check before the configuration PR. The bot's task role already assumes the organisation role, and the floor fails safe, so the configuration PR lists the account groups while sns_sender_account_mode stays report_only. Its evidence is the refresh log line after the deploy: an account count above 0 and no UNAUTHORIZED. A denial logs a WARNING, the floor keeps the configured list, and the grant goes to the organisation account's own repository.
 
 2026-12-14: all ACs met by TASK-210.2.1 (#1986) and TASK-210.2.2. Stays In Progress for the configuration PR that lists production's account groups; its evidence is webhook_sns_sender_groups_refresh with outcome ok and account_count above 0 on every replica.
+
+2026-12-15 (human-approved): production includes the whole organisation by its root id and excludes the sandbox and quarantine units; sandbox accounts that need webhooks are listed one by one in sns_sender_accounts (the configured list holds them whatever group excludes them), found from the webhook_sns_sender_unlisted reports after the groups deploy. The root and unit ids are non-public by the organisation's choice (they map it for social engineering, although AWS treats such ids as not secret): two SSM parameters, /sre-bot/WEBHOOKS__SNS_SENDER_ACCOUNT_GROUPS and /sre-bot/WEBHOOKS__SNS_SENDER_EXCLUDED_ACCOUNT_GROUPS (JSON lists), never in a file, a task or a pull request. The configuration PR became two: the SSM names (terraform/ssm.tf) and the fields made env_only (base.toml keys removed, configuration.md, security.md, webhooks README). The env_only PR merges first, since until then the startup configuration summary logs the values in full; a parameter holding terraform's placeholder fails boot, so both values are set right after the SSM apply and before any deploy. Org-unit check passed 2026-12-15 as sre_bot_role (ListAccountsForParent and ListOrganizationalUnitsForParent; ListRoots and ListParents denied, as expected). Gates on the env_only branch: ruff clean, mypy baseline 28 in 8, pytest 10830 passed with one failure, the .env.example drift test, fixed by make env-example before the commit.
+
+2026-12-15, #2012 review (Copilot, 3 threads, all real): an env_only field was still read from a configuration file, so a slice build now refuses a non-empty env_only value in any file (contracts/configuration.py, naming file and key, never the value; the access permission-set test that read ARNs from a file now reads the environment); base.toml keeps both group keys empty, as configuration.md requires, instead of removing them; the README shows the full put-parameter commands. Full gates after the fix: mypy baseline 28 in 8, pytest 10833 passed plus the corrected access test.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The SNS sender floor adds the organisation's active accounts by account group beside the configured list (TASK-210.2.1, 210.2.2); production includes the whole organisation and excludes the sandbox and quarantine units, ids in SSM; sandbox accounts are listed one by one.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -13,7 +13,7 @@ import pytest
 
 from capabilities.webhooks.domain.sns_senders import SnsSenderMode
 from capabilities.webhooks.settings import WebhooksSettings, get_webhooks_settings
-from contracts.configuration import ConfigurationError, install_configuration_files
+from contracts.configuration import ConfigurationError, install_configuration_files, is_env_only
 from server.configuration.loader import load_configuration_files
 
 pytestmark = pytest.mark.unit
@@ -35,6 +35,12 @@ def test_defaults_list_no_account_and_report_only() -> None:
     assert settings.sns_sender_account_mode is SnsSenderMode.REPORT_ONLY
     assert settings.sns_sender_account_groups == ()
     assert settings.sns_sender_excluded_account_groups == ()
+
+
+@pytest.mark.parametrize("key", ["sns_sender_account_groups", "sns_sender_excluded_account_groups"])
+def test_the_account_groups_come_from_the_environment_only(key: str) -> None:
+    """Group ids map the organisation, so they are non-public values that no configuration file holds."""
+    assert is_env_only(WebhooksSettings.model_fields[key])
 
 
 @pytest.mark.parametrize("key", ["sns_sender_account_groups", "sns_sender_excluded_account_groups"])

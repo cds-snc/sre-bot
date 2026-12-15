@@ -531,9 +531,12 @@ sns_certificate_cache_size = 32
 # notification from one is reported (report_only) or refused (enforce). None listed by default.
 sns_sender_accounts = []
 sns_sender_account_mode = "report_only"
-# Account groups (an AWS organisational unit id) whose active accounts join the list above, read from
-# the organisation by a job on each replica; an excluded group leaves its whole subtree out. The last
-# good read counts until the maximum age, then the list above alone. No group listed runs no job.
+# Account groups (an AWS organisational unit or root id) whose active accounts join the list above,
+# read from the organisation by a job on each replica; an excluded group leaves its whole subtree out.
+# The last good read counts until the maximum age, then the list above alone. No group listed runs no
+# job. The group ids map the organisation, so they are non-public values that no file holds: they come
+# from the environment as JSON lists, WEBHOOKS__SNS_SENDER_ACCOUNT_GROUPS and
+# WEBHOOKS__SNS_SENDER_EXCLUDED_ACCOUNT_GROUPS (decisions/configuration.md); a value here fails boot.
 sns_sender_account_groups = []
 sns_sender_excluded_account_groups = []
 sns_sender_groups_refresh_minutes = 15

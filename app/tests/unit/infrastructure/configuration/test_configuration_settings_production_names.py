@@ -19,6 +19,7 @@ import pytest
 from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings
 
+from capabilities.webhooks.settings import WebhooksSettings
 from features.cloud_operations.spending.settings import CloudOperationsSpendingSettings
 from features.incident.common.settings import IncidentCoreSettings
 from features.incident.postmortem.settings import IncidentPostmortemSettings
@@ -68,6 +69,14 @@ PRODUCTION_NAMES: list[tuple[type[BaseSettings], str, str, str, Any]] = [
     (TalentSettings, "TALENT__PANELIST_GUIDEBOOK_TEMPLATE_ID", "panelist_guidebook_template_id", "sentinel-id", "sentinel-id"),
     (SentinelSettings, "SENTINEL__CUSTOMER_ID", "customer_id", "sentinel-customer", "sentinel-customer"),
     (SentinelSettings, "SENTINEL__LOG_TYPE", "log_type", "SentinelLogs", "SentinelLogs"),
+    (WebhooksSettings, "WEBHOOKS__SNS_SENDER_ACCOUNT_GROUPS", "sns_sender_account_groups", '["group-a"]', ("group-a",)),
+    (
+        WebhooksSettings,
+        "WEBHOOKS__SNS_SENDER_EXCLUDED_ACCOUNT_GROUPS",
+        "sns_sender_excluded_account_groups",
+        '["group-b", "group-c"]',
+        ("group-b", "group-c"),
+    ),
     (IdentitySettings, "ENVIRONMENT", "environment", "production", "production"),
     (IdentitySettings, "GIT_SHA", "git_sha", "sentinel-sha", "sentinel-sha"),
 ]

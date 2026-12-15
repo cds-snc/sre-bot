@@ -114,10 +114,25 @@ subscription.
   sorted, an account id is not secret (decisions/configuration.md). Once it deploys, the owner
   re-requests the subscription confirmation from the SNS console (Subscriptions, Request confirmation),
   since the refused one was never fetched. Personal sandbox accounts are listed only when their owner asks.
-- **Account groups.** `sns_sender_account_groups` lists AWS organisational unit ids (never names); the
-  active accounts under them, at any depth, join the list without a pull request per account.
-  `sns_sender_excluded_account_groups` leaves a unit and everything beneath it out: exclude the sandbox
-  unit when an included one holds it. With a group listed, each replica reads the organisation through
+- **Account groups.** `sns_sender_account_groups` lists AWS organisational unit ids, or the
+  organisation's root id to take every unit (never names); the active accounts under them, at any depth,
+  join the list without a pull request per account. `sns_sender_excluded_account_groups` leaves a unit
+  and everything beneath it out: exclude the sandbox unit when an included one holds it, and list a
+  sandbox account that needs webhooks by itself in `sns_sender_accounts` (the configured list holds it
+  whatever group excludes it). The ids map the organisation, so they are non-public values that no file
+  holds (decisions/configuration.md; `base.toml` keeps both keys empty, and a value there fails boot):
+  each is a JSON list in an SSM parameter, read at the next deploy. A parameter still holding
+  terraform's placeholder is not a JSON list and fails boot, so set both before a deploy reads them,
+  with the ids in place of the placeholders:
+
+  ```zsh
+  aws ssm put-parameter --region ca-central-1 --overwrite --type SecureString \
+    --name /sre-bot/WEBHOOKS__SNS_SENDER_ACCOUNT_GROUPS --value '["<root or unit id>"]'
+  aws ssm put-parameter --region ca-central-1 --overwrite --type SecureString \
+    --name /sre-bot/WEBHOOKS__SNS_SENDER_EXCLUDED_ACCOUNT_GROUPS --value '["<unit id>", "<unit id>"]'
+  ```
+
+  `[]` lists no group. Never name a unit beside its id in a pull request, a task or a log line. With a group listed, each replica reads the organisation through
   `capabilities.cloud_accounts` every `sns_sender_groups_refresh_minutes` (15), the first time one
   interval after it starts; until then, and once `sns_sender_groups_max_age_minutes` (360) pass without
   a good read, the configured list stands alone. It needs `[scheduler] enabled` and the organisations
