@@ -1,10 +1,10 @@
 """The report draft's instructions, built from the report template profile.
 
 The organisation's group labels come from the profile, so a template naming other
-groups gets them in its example. The default profile must give the model exactly
-the text it read before the labels moved into the profile: the built text is held
-to that text's SHA-256 digest and length, and the sentence naming the labels is
-spelled out so a failure shows what moved.
+groups gets them in its example. The default profile's built instructions are held
+to a fixed SHA-256 digest and length, so any change to the wording the model reads
+fails here; the sentence naming the labels is spelled out so a failure shows what
+moved.
 """
 
 import hashlib

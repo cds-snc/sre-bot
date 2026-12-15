@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-15T14:14:00Z'
-updated_date: '2026-12-15T18:54:00Z'
+updated_date: '2026-12-15T20:16:00Z'
 labels:
   - incident
   - features
@@ -42,6 +42,8 @@ Slice M5c of TASK-145.11 (plan v2, approved 2026-12-15). The draft calls check_s
 - AC #3: incident-management.md tolerated line for draft deleted (no scribe line remained), Changes line added; README draft section and doc-17 updated.
 
 Gates (2026-12-15): ruff clean; lint-imports 20 kept; check-settings-key-ownership, check-package-shape, check-test-seams (35 strict, 3 legacy baselined, unchanged), check-task-references (88) OK; mypy 28 errors in 8 files (main's baseline, none in a touched file); pytest tests --ignore=tests/smoke 10932 passed, 8 skipped. The first full run found the confirm test patching an internal target (test-seams baseline): rewritten over the real service with in-memory fakes.
+
+Review fix (#2016, Copilot): each confirmation message's button drafts once. The press claims the message (channel and message_ts) through the shared conditional-write store (IdempotencyStore, failing closed, postmortem providers.press_claims); a press that finds the claim taken (double click, retry from another client, unreadable claim) is acked and does nothing, leaving the first press's messages, so one confirmation gives one draft and one incident_security_confirmed. A press naming no message is refused with the generic error. Tests: same message twice, a press while the first still holds the claim, a press in another message, a press without its message.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

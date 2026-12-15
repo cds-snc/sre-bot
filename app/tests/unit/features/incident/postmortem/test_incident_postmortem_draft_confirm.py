@@ -8,8 +8,10 @@ in-memory report holding no sections, so a run let past the security check reads
 the transcript and ends with the unreadable-report notice before any model call:
 what reached the service (the limit, the channel) is the reader's record, and the
 confirmation is the guard's log. The press listener is read from the fake registrar
-and called as Bolt calls it; ``respond`` is a recorder, and each of its messages
-must replace the one holding the button.
+and called as Bolt calls it, on the private message the button sits in; ``respond``
+is a recorder, and each of its messages must replace the one holding the button.
+Presses are claimed in an in-memory conditional-write store the test can reach,
+so a press still running elsewhere is a claim taken before the press.
 """
 
 import json
@@ -21,6 +23,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from capabilities.ai_writing.adapters.in_memory import InMemoryAIWriter
+from contracts.coordination import ClaimResult
 from contracts.operations import ErrorCode, OperationResult
 from contracts.slack.models import CommandPayload
 from contracts.workplace import WorkplaceSystem
@@ -28,8 +31,9 @@ from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.adapters.in_memory import InMemoryIncidentReport
 from features.incident.core.api import CapturedMessage, ConversationReference, TranscriptMessage
 from features.incident.postmortem import providers
-from features.incident.postmortem.entrypoints.slack_draft import handle_draft_command, register
+from features.incident.postmortem.entrypoints.slack_draft import draft_confirm_claim_key, handle_draft_command, register
 from features.incident.postmortem.entrypoints.slack_draft_views import CONFIRMATION_KEYS, draft_confirm_response
+from infrastructure.coordination.in_memory import InMemoryConditionalWriteStore
 from infrastructure.records.in_memory import InMemoryRecordStore
 from tests.factories.incident import GOOGLE_TENANT, SLACK_TENANT, incident_scopes, seed_legacy_incident, slack_conversation
 from tests.factories.slack import FakeSlackRegistrar, FakeSlackReply
@@ -58,6 +62,7 @@ _ASKS = {
 _BUTTON = {"en-US": "Draft anyway", "fr-FR": "Rédiger quand même"}
 _UNREADABLE = "I couldn't read any sections from the incident document."
 _OFF = "AI isn't used for security incidents here"
+_MESSAGE_TS = "1765800000.000100"
 
 
 class _Reader:
@@ -107,8 +112,11 @@ class _Surface:
         monkeypatch.setattr(providers, "incident_transcript_reader", lambda: self.reader)
         monkeypatch.setattr(providers, "ai_writer", lambda: self.writer)
         monkeypatch.setattr(providers, "incident_report", InMemoryIncidentReport)
+        self.claims = InMemoryConditionalWriteStore(record_ttl_seconds=3600, in_progress_ttl_seconds=300)
         self.scopes = incident_scopes(
-            records, tenants={WorkplaceSystem.SLACK: SLACK_TENANT, WorkplaceSystem.GOOGLE: GOOGLE_TENANT}
+            records,
+            tenants={WorkplaceSystem.SLACK: SLACK_TENANT, WorkplaceSystem.GOOGLE: GOOGLE_TENANT},
+            claims_store=self.claims,
         )
         registrar = FakeSlackRegistrar(service_scopes=self.scopes)
         register(registrar)
@@ -120,8 +128,8 @@ class _Surface:
         payload = CommandPayload(text="", user_id="U9", channel_id="C123", user_locale=locale)
         return handle_draft_command(payload, parsed_args, FakeSlackReply(), self.scopes)
 
-    def press(self, value: Any = '{"limit": null, "locale": "en-US"}') -> list[str]:
-        """Press the button; return each message's text, in order."""
+    def press(self, value: Any = '{"limit": null, "locale": "en-US"}', message_ts: str | None = _MESSAGE_TS) -> list[str]:
+        """Press the button in the private message at ``message_ts``; return each message's text, in order."""
 
         def ack() -> None:
             self.events.append("ack")
@@ -131,7 +139,15 @@ class _Surface:
             self.responses.append(message)
 
         action = {"action_id": ACTION_ID} | ({} if value is None else {"value": value})
-        body = {"type": "block_actions", "actions": [action], "channel": {"id": "C123"}, "user": {"id": "U0PRESSER"}}
+        container = {"type": "message", "channel_id": "C123", "is_ephemeral": True}
+        container |= {} if message_ts is None else {"message_ts": message_ts}
+        body = {
+            "type": "block_actions",
+            "actions": [action],
+            "channel": {"id": "C123"},
+            "user": {"id": "U0PRESSER"},
+            "container": container,
+        }
         self.listener(ack=ack, body=body, respond=respond)
         assert all(response["replace_original"] is True for response in self.responses)
         assert all(response["response_type"] == "ephemeral" for response in self.responses)
@@ -221,6 +237,41 @@ class TestThePress:
         for response in surface.responses:
             assert response["blocks"]
             assert all(block["type"] != "actions" for block in response["blocks"])
+
+    def test_a_second_press_of_the_same_message_drafts_nothing_and_leaves_the_first_presss_messages(
+        self, surface: _Surface
+    ) -> None:
+        """A double click, or a retry from another client, arrives as a second press of the same message."""
+        surface.press()
+        with capture_logs() as logs:
+            surface.press()
+
+        assert surface.events == ["ack", "respond", "respond", "ack"]
+        assert len(surface.reader.reads) == 1
+        assert [log["event"] for log in logs] == ["incident_draft_confirm_already_pressed"]
+
+    def test_a_press_while_the_first_is_still_running_drafts_nothing(self, surface: _Surface) -> None:
+        """The first press runs on another instance: its claim on the message is held and not yet completed."""
+        held = surface.claims.claim(draft_confirm_claim_key("C123", _MESSAGE_TS))
+        assert held.result is ClaimResult.NEW
+
+        assert surface.press() == []
+        assert surface.events == ["ack"]
+        assert surface.reader.reads == []
+
+    def test_a_press_in_another_message_drafts_again(self, surface: _Surface) -> None:
+        """A new refusal, from running the command again, is a new request with its own button."""
+        surface.press()
+        surface.press(message_ts="1765800099.000200")
+
+        assert len(surface.reader.reads) == 2
+
+    def test_a_press_without_its_message_is_refused(self, surface: _Surface) -> None:
+        """Without the message the press cannot be claimed once, so it is not drafted."""
+        (outcome,) = surface.press(message_ts=None)
+
+        assert outcome == "❌ Couldn't create the draft document right now. Please try again shortly."
+        assert surface.reader.reads == []
 
     @pytest.mark.usefixtures("switched_off")
     def test_a_press_after_ai_was_switched_off_is_refused(self, surface: _Surface) -> None:

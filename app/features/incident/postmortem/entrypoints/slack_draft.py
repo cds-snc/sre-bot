@@ -21,8 +21,13 @@ unless the organisation switched AI off for them: then with no button, and a pre
 of an older one is refused too. Its press (``incident.postmortem.draft_confirm``) is
 the responder's consent to this one request: it replaces the refusal, button
 included, with the working notice, then with the outcome of the same call made
-confirmed. The button's value carries the limit and the locale, read again as
-untrusted; the channel and the user are Slack's own.
+confirmed. Each message's button drafts once: the press claims the message
+(its channel and ``message_ts``) in the conditional-write store, and a press
+that finds the claim taken (a double click, a retry from another client, a claim
+that cannot be read) is acked and does nothing, leaving the first press's
+messages; a press naming no message is refused. The button's value carries the
+limit and the locale, read again as untrusted; the channel, the message and the
+user are Slack's own.
 """
 
 import asyncio
@@ -33,6 +38,7 @@ from typing import Any
 
 import structlog
 
+from contracts.coordination import ClaimResult, ConditionalWriteStore
 from contracts.records import RecordStore
 from contracts.services import ServiceScopeOpener
 from contracts.slack.models import Argument, ArgumentType, CommandPayload, CommandResponse
@@ -41,6 +47,7 @@ from contracts.slack.reply import SlackReplySender
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.api import ConversationReference, build_incident_store
+from features.incident.postmortem import providers
 from features.incident.postmortem.entrypoints.slack_draft_views import (
     CONFIRMATION_KEYS,
     DRAFT_CONFIRM_ACTION_ID,
@@ -182,14 +189,35 @@ def handle_draft_confirm(
     ack()
     channel_id = str((body.get("channel") or {}).get("id", ""))
     user_id = str((body.get("user") or {}).get("id", ""))
+    message_ts = str((body.get("container") or {}).get("message_ts") or "")
     actions = body.get("actions") or [{}]
     request = _Request.from_value(actions[0].get("value"))
+    log = logger.bind(command="incident_draft", user_id=user_id, channel_id=channel_id)
 
     def replace(response: CommandResponse) -> None:
         respond(text=response.message, blocks=replacement_blocks(response), response_type="ephemeral", replace_original=True)
 
-    replace(draft_working_response(request.locale))
-    replace(_draft(scopes, channel_id, user_id, request, security_confirmed=True))
+    if not channel_id or not message_ts:
+        log.warning("incident_draft_confirm_no_message")
+        replace(draft_error_response(request.locale))
+        return
+    key = draft_confirm_claim_key(channel_id, message_ts)
+    with scopes.create_scope() as services:
+        claimed = providers.press_claims(services.get(ConditionalWriteStore)).claim(key)
+    if claimed.result is not ClaimResult.NEW or claimed.claim_token is None:
+        log.info("incident_draft_confirm_already_pressed", result=claimed.result.value)
+        return
+    try:
+        replace(draft_working_response(request.locale))
+        replace(_draft(scopes, channel_id, user_id, request, security_confirmed=True))
+    finally:
+        with scopes.create_scope() as services:
+            providers.press_claims(services.get(ConditionalWriteStore)).complete(key, {"pressed": True}, claimed.claim_token)
+
+
+def draft_confirm_claim_key(channel_id: str, message_ts: str) -> str:
+    """The claim of one confirmation message's button: the first press drafts, a repeat does not."""
+    return f"incident:draft_confirm:{channel_id}:{message_ts}"
 
 
 def _draft(

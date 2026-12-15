@@ -59,7 +59,10 @@ asking them to carry changes back into the original incident document.
 For a security incident, or one whose security flag cannot be read, the
 invoker first gets a private refusal with a **Draft anyway** button: pressing
 it is consent for that one request, logged once by the core security guard,
-and the refusal is replaced by the working notice and then the link. Where the
+and the refusal is replaced by the working notice and then the link. Each
+refusal's button drafts once: the press claims that message in the shared
+conditional-write table, so a double click or a retry from another client
+drafts nothing more and leaves the first press's messages. Where the
 organisation switched AI off for security incidents
 (`[incident_core] security_incident_ai = "off"`), the refusal has no button.
 
