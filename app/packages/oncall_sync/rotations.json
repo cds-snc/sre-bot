@@ -78,12 +78,12 @@
       "slack_name": "GC Design System On-Call",
       "rotations": [
         {
-          "opsgenie_rotation_name": "Incident Commander",
+          "opsgenie_rotation_name": "Incident Commander - Design",
           "slack_handle": "gcds-ic",
           "slack_name": "GC Design System - Incident Commander"
         },
         {
-          "opsgenie_rotation_name": "Ops Lead",
+          "opsgenie_rotation_name": "Ops Lead - Dev",
           "slack_handle": "gcds-ol",
           "slack_name": "GC Design System - Operations Lead"
         }
