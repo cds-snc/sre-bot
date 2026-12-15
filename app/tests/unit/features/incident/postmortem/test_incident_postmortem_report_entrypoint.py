@@ -40,6 +40,7 @@ def _service(result: OperationResult[DraftedDocument], *, signal_start: bool = T
         user_id: str,
         limit: int | None = None,
         on_started: Callable[[], None] | None = None,
+        security_confirmed: bool = False,
     ) -> OperationResult[DraftedDocument]:
         if signal_start and on_started is not None:
             on_started()

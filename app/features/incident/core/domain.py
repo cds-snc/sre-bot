@@ -675,6 +675,8 @@ class ReportTemplateProfile:
         banner_suffix: Closing words of the banner, after the time it was generated.
         collapse_repeated_value: Returns the single value when a labelled value is one string written twice,
             ``None`` otherwise.
+        labelled_groups: The labelled groups a section's guidance asks to answer one per line, by section heading,
+            in the template's order; the draft names them to the model as its example.
     """
 
     remove_when_empty_labels: frozenset[str]
@@ -685,6 +687,7 @@ class ReportTemplateProfile:
     banner_prefix: str
     banner_suffix: str
     collapse_repeated_value: Callable[[str], str | None]
+    labelled_groups: Mapping[str, tuple[str, ...]]
 
 
 @dataclass(frozen=True)

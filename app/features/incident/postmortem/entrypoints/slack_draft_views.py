@@ -5,6 +5,7 @@ the builders here, from the ``draft.*`` keys of the ``incident_postmortem`` cata
 No Slack SDK is imported here.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 import structlog
@@ -23,6 +24,14 @@ from features.incident.postmortem.service.report import (
 
 # The catalogue keys of the draft, under the postmortem domain.
 DRAFT_DOMAIN = f"{DOMAIN}.draft"
+DRAFT_CONFIRM_ACTION_ID = "incident.postmortem.draft_confirm"
+_SLACK_BUTTON_TEXT_LIMIT = 75  # Slack's limit on one button's text.
+
+# The refusals a confirmation answers, by the catalogue key that asks for it.
+CONFIRMATION_KEYS: Mapping[str, str] = {
+    ErrorCode.SECURITY_CONFIRMATION_REQUIRED: "draft.confirm.security",
+    ErrorCode.SECURITY_FLAG_UNREADABLE: "draft.confirm.unreadable",
+}
 
 _ERROR_KEYS = {
     NO_DOCUMENT_CODE: "draft.result.no_document",
@@ -83,6 +92,32 @@ def render_error(
         error=getattr(result, "message", None),
     )
     return draft_error_response(locale)
+
+
+def draft_confirm_response(key: str, locale: str, value: str) -> CommandResponse:
+    """Refuse with ``key`` of the catalogue and the button that confirms this one request; ``value`` is the button's."""
+    message = text(key, locale)
+    button = {
+        "type": "button",
+        "action_id": DRAFT_CONFIRM_ACTION_ID,
+        "value": value,
+        "text": {"type": "plain_text", "text": text("draft.confirm.button", locale)[:_SLACK_BUTTON_TEXT_LIMIT]},
+    }
+    return CommandResponse(message=message, ephemeral=True, blocks=[_section(message), {"type": "actions", "elements": [button]}])
+
+
+def draft_working_response(locale: str) -> CommandResponse:
+    """Say the draft is being written; it replaces the confirmation while the draft runs."""
+    return CommandResponse(message=text("draft.result.working", locale), ephemeral=True)
+
+
+def replacement_blocks(response: CommandResponse) -> list[dict[str, Any]]:
+    """The blocks that replace a message and its button; a reply without blocks becomes its text."""
+    return response.blocks or [_section(response.message)]
+
+
+def _section(message: str) -> dict[str, Any]:
+    return {"type": "section", "text": {"type": "mrkdwn", "text": message}}
 
 
 def draft_error_response(locale: str) -> CommandResponse:

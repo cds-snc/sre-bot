@@ -234,7 +234,7 @@ class TestStartSignal:
     async def test_on_started_is_called_once_after_the_lookup_and_before_the_transcript_is_read(
         self, draft: AsyncMock, events: list[str]
     ) -> None:
-        """The signal marks the start of the slow work: the report is known, nothing has been read yet."""
+        """The signal marks the start of the slow work: the report is known and the security check passed, no message has been read yet."""
         await draft_incident_document_from_conversation(
             RecordingIncidentStore(events),
             _CONVERSATION,
@@ -243,7 +243,7 @@ class TestStartSignal:
             reader=FakeTranscriptReader(events),
         )
 
-        assert events == ["find_incident", "on_started", "conversation_started_at", "read_transcript"]
+        assert events == ["find_incident", "read_security_flag", "on_started", "conversation_started_at", "read_transcript"]
 
     async def test_on_started_may_be_omitted(self, draft: AsyncMock, events: list[str]) -> None:
         """A caller with nothing to signal still gets its draft."""
@@ -406,13 +406,16 @@ def switched_off(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 class TestAISwitchedOffForSecurityIncidents:
-    async def _draft(self, store: RecordingIncidentStore, events: list[str]) -> OperationResult[DraftedDocument]:
+    async def _draft(
+        self, store: RecordingIncidentStore, events: list[str], *, security_confirmed: bool = False
+    ) -> OperationResult[DraftedDocument]:
         return await draft_incident_document_from_conversation(
             store,
             _CONVERSATION,
             user_id="U9",
             on_started=lambda: events.append("on_started"),
             reader=FakeTranscriptReader(events),
+            security_confirmed=security_confirmed,
         )
 
     @pytest.mark.usefixtures("switched_off")
@@ -450,7 +453,80 @@ class TestAISwitchedOffForSecurityIncidents:
         assert (await self._draft(RecordingIncidentStore(events), events)).is_success
         draft.assert_awaited_once()
 
-    async def test_with_the_default_rule_the_flag_is_not_read(self, draft: AsyncMock, events: list[str]) -> None:
-        assert (await self._draft(RecordingIncidentStore(events, security=True), events)).is_success
+    @pytest.mark.usefixtures("switched_off")
+    async def test_a_confirmation_changes_nothing(self, draft: AsyncMock, events: list[str]) -> None:
+        result = await self._draft(RecordingIncidentStore(events, security=True), events, security_confirmed=True)
+
+        assert result.error_code == ErrorCode.SECURITY_INCIDENT_AI_OFF
+        draft.assert_not_awaited()
+
+
+class TestSecurityConfirmation:
+    """Under the default rule a security incident, or one whose flag cannot be read, waits for the responder's consent."""
+
+    async def _draft(
+        self, store: RecordingIncidentStore, events: list[str], *, security_confirmed: bool = False
+    ) -> OperationResult[DraftedDocument]:
+        return await draft_incident_document_from_conversation(
+            store,
+            _CONVERSATION,
+            user_id="U9",
+            on_started=lambda: events.append("on_started"),
+            reader=FakeTranscriptReader(events),
+            security_confirmed=security_confirmed,
+        )
+
+    @pytest.mark.parametrize(
+        ("failure", "code", "event", "level"),
+        [
+            (None, ErrorCode.SECURITY_CONFIRMATION_REQUIRED, "incident_draft_security_confirmation_required", "info"),
+            (
+                OperationResult[bool].transient_error("throttled", "THROTTLED"),
+                ErrorCode.SECURITY_FLAG_UNREADABLE,
+                "incident_draft_security_flag_unreadable",
+                "warning",
+            ),
+        ],
+        ids=["security-incident", "unreadable-flag"],
+    )
+    async def test_it_is_refused_before_anything_starts_or_is_read(
+        self,
+        draft: AsyncMock,
+        events: list[str],
+        failure: OperationResult[bool] | None,
+        code: ErrorCode,
+        event: str,
+        level: str,
+    ) -> None:
+        store = RecordingIncidentStore(events, security=True)
+        if failure is not None:
+            store.read_security_flag = AsyncMock(return_value=failure)
+
+        with capture_logs() as logs:
+            result = await self._draft(store, events)
+
+        assert (result.status, result.error_code) == (OperationStatus.PERMANENT_ERROR, code)
+        assert [name for name in events if name != "read_security_flag"] == ["find_incident"]
+        draft.assert_not_awaited()
+        (logged,) = logs
+        assert (logged["event"], logged["log_level"]) == (event, level)
+        assert (logged["incident_id"], logged["error_code"]) == ("inc-1", code)
+
+    async def test_a_confirmed_request_is_drafted_without_reading_the_flag_and_logged_once(
+        self, draft: AsyncMock, events: list[str]
+    ) -> None:
+        with capture_logs() as logs:
+            result = await self._draft(RecordingIncidentStore(events, security=True), events, security_confirmed=True)
+
+        assert result.is_success
         assert "read_security_flag" not in events
+        draft.assert_awaited_once()
+        confirmed = [entry for entry in logs if entry["event"] == "incident_security_confirmed"]
+        assert [(entry["incident_id"], entry["user_id"], entry["action"]) for entry in confirmed] == [("inc-1", "U9", "draft")]
+
+    async def test_an_incident_that_is_not_a_security_incident_is_drafted_unconfirmed(
+        self, draft: AsyncMock, events: list[str]
+    ) -> None:
+        assert (await self._draft(RecordingIncidentStore(events), events)).is_success
+        assert "read_security_flag" in events
         draft.assert_awaited_once()

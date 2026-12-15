@@ -36,7 +36,7 @@ import structlog
 
 from capabilities.ai_writing.api import AIWriter, FilledTemplate, TemplateField, TemplateSection
 from contracts.operations import ErrorCode, OperationResult, OperationStatus
-from features.incident.common.settings import SecurityIncidentAI, get_incident_core_settings
+from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.api import (
     ConversationReference,
     DocumentField,
@@ -53,7 +53,7 @@ from features.incident.core.api import (
 )
 from features.incident.postmortem import providers
 from features.incident.postmortem.domain import AI_AUTHOR, DEFAULT_REPORT_PROFILE, DraftedDocument, draft_body
-from features.incident.postmortem.service.prompt import AUTHORS_FIELD_LABEL, DRAFT_INSTRUCTIONS, MODEL_FIELD_LABELS
+from features.incident.postmortem.service.prompt import AUTHORS_FIELD_LABEL, MODEL_FIELD_LABELS, build_draft_instructions
 from features.incident.postmortem.settings import IncidentPostmortemSettings, get_incident_postmortem_settings
 
 logger = structlog.get_logger()
@@ -124,6 +124,7 @@ async def draft_incident_document_from_conversation(
     limit: int | None = None,
     on_started: Callable[[], None] | None = None,
     reader: IncidentTranscriptReader | None = None,
+    security_confirmed: bool = False,
 ) -> OperationResult[DraftedDocument]:
     """Draft a filled-in copy of the report of the incident a conversation belongs to.
 
@@ -141,14 +142,18 @@ async def draft_incident_document_from_conversation(
             (reading the transcript, the model call, the document writes)
             begins. Not called when there is no report.
         reader: Optional ``IncidentTranscriptReader``; defaults to the provider's.
+        security_confirmed: The responder confirmed this one request for a security
+            incident, or one whose flag cannot be read.
 
     Returns:
         The ``OperationResult`` of ``draft_incident_document`` for the report
         and the messages read; a permanent error with ``AI_WRITING_UNAVAILABLE``
         when AI writing is not set up (nothing is read), with ``NO_DOCUMENT`` when the
-        conversation is no incident or its incident has no report, or with
-        ``SECURITY_INCIDENT_AI_OFF`` for a security incident when the organisation
-        switched AI off for them (nothing is read); any other incident lookup
+        conversation is no incident or its incident has no report; for a security
+        incident without the responder's confirmation, ``SECURITY_CONFIRMATION_REQUIRED``,
+        or ``SECURITY_FLAG_UNREADABLE`` when the flag cannot be read, and
+        ``SECURITY_INCIDENT_AI_OFF`` for either when the organisation switched AI off
+        for them, confirmed or not (nothing is read); any other incident lookup
         failure as classified.
     """
     log = logger.bind(operation="draft_incident_document_from_conversation", conversation_id=conversation.vendor_id)
@@ -176,7 +181,7 @@ async def draft_incident_document_from_conversation(
             error_code=NO_DOCUMENT_CODE,
         )
 
-    refusal = await _switched_off_refusal(incidents, incident.id, user_id)
+    refusal = await _security_refusal(incidents, incident.id, user_id, confirmed=security_confirmed)
     if refusal is not None:
         return refusal
 
@@ -202,34 +207,40 @@ async def draft_incident_document_from_conversation(
     return await draft_incident_document(report, messages)
 
 
-async def _switched_off_refusal(
-    incidents: IncidentStore, incident_id: str, user_id: str
+async def _security_refusal(
+    incidents: IncidentStore, incident_id: str, user_id: str, *, confirmed: bool
 ) -> OperationResult[DraftedDocument] | None:
-    """Return a refusal when the organisation switched AI off and this is, or may be, a security incident.
+    """Return a refusal unless the core security check lets this incident's conversation reach the model.
 
-    TODO(TASK-145.11): the check runs under either rule, with the responder's confirmation.
+    Under ``confirm`` a security incident, or one whose flag cannot be read, waits for
+    the responder's confirmation; under ``off`` it is refused for good. The flag's read
+    error is logged, never returned.
     """
-    rule = get_incident_core_settings().security_incident_ai
-    if rule is not SecurityIncidentAI.OFF:
-        return None
     check = await check_security_confirmation(
-        incidents, incident_id, confirmed=False, user_id=user_id, action=_SECURITY_ACTION, security_incident_ai=rule
+        incidents,
+        incident_id,
+        confirmed=confirmed,
+        user_id=user_id,
+        action=_SECURITY_ACTION,
+        security_incident_ai=get_incident_core_settings().security_incident_ai,
     )
     if check.allowed:
         return None
-    code = ErrorCode.SECURITY_INCIDENT_AI_OFF
+    if check.switched_off:
+        code, message = ErrorCode.SECURITY_INCIDENT_AI_OFF, "AI is not used for security incidents, so no draft was created"
+    else:
+        code = ErrorCode.SECURITY_CONFIRMATION_REQUIRED if check.failed_read is None else ErrorCode.SECURITY_FLAG_UNREADABLE
+        message = "Drafting this incident's report needs the responder's security confirmation"
     log = logger.bind(operation="draft_incident_document_from_conversation", incident_id=incident_id, error_code=code)
     if check.failed_read is None:
-        log.info("incident_draft_security_ai_off")
+        log.info("incident_draft_security_ai_off" if check.switched_off else "incident_draft_security_confirmation_required")
     else:
         log.warning(
             "incident_draft_security_flag_unreadable",
             status=check.failed_read.status,
             read_error_code=check.failed_read.error_code,
         )
-    return OperationResult.permanent_error(
-        message="AI is not used for security incidents, so no draft was created", error_code=code
-    )
+    return OperationResult.permanent_error(message=message, error_code=code)
 
 
 async def draft_incident_document(
@@ -286,7 +297,7 @@ async def draft_incident_document(
         _build_source(messages),
         sections=[TemplateSection(s.heading, s.instructions) for s in sections],
         fields=[TemplateField(label) for label in MODEL_FIELD_LABELS],
-        instructions=DRAFT_INSTRUCTIONS,
+        instructions=build_draft_instructions(DEFAULT_REPORT_PROFILE),
         max_output_tokens=get_incident_postmortem_settings().draft_max_output_tokens,
     )
     if result.error_code == ErrorCode.AI_WRITING_UNPARSEABLE:
