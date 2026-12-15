@@ -30,8 +30,13 @@ new_incident_system = "google"
 [incident_response]
 announcement_channel_id = "CUYR73ESX"
 security_group_id = "S057X3XB5FX"
+# The bot's administrators, invited to every security incident.
+admin_group_id = "S0AQLK5CD88"
 notify_management_group_id = "S0BC6L00PUG"
 policy_group_id = "S0CHP1YRQNQ"
+# Only invited people can find and read a security incident's channel. Needs the Slack app's
+# groups:history scope; without it the bot cannot read the channel's messages.
+security_incident_conversation = "private"
 
 [rate_limit_store]
 # The ElastiCache serverless Valkey cache terraform creates (terraform/elasticache.tf; its endpoint
