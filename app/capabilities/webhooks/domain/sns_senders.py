@@ -5,9 +5,13 @@ topic, so the account inside the ``TopicArn`` is checked against the organisatio
 accounts (decisions/security.md Webhooks; AWS: reject a message with an unexpected TopicArn). A
 subscription from an unlisted account is always refused; a notification is reported in
 ``report_only`` and refused in ``enforce``. An instance's own ``topic_arns`` stays the end state.
+
+The sender accounts are the configured list plus, when account groups are configured, a
+``SenderSnapshot`` of the organisation's accounts that counts until its maximum age.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 from capabilities.webhooks.domain.observation import checked_topic_arn
@@ -36,11 +40,15 @@ def topic_account(topic_arn: object, max_chars: int) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class SnsSenderPolicy:
-    """The configured sender accounts and the notification mode."""
+    """The sender accounts and the notification mode."""
 
     accounts: frozenset[str]
     mode: SnsSenderMode
     max_topic_arn_chars: int
+
+    def including(self, accounts: frozenset[str]) -> SnsSenderPolicy:
+        """This policy with ``accounts`` added to its list."""
+        return replace(self, accounts=self.accounts | accounts)
 
     def account(self, topic_arn: object) -> str | None:
         """The account of ``topic_arn``, or None when it is not a topic ARN."""
@@ -59,3 +67,15 @@ class SnsSenderPolicy:
         if self._listed(topic_arn):
             return SenderVerdict.LISTED
         return SenderVerdict.REPORTED if self.mode is SnsSenderMode.REPORT_ONLY else SenderVerdict.REFUSED
+
+
+@dataclass(frozen=True, slots=True)
+class SenderSnapshot:
+    """The organisation's sender accounts as last read, and when that read started."""
+
+    accounts: frozenset[str]
+    read_at: datetime
+
+    def fresh(self, now: datetime, max_age: timedelta) -> bool:
+        """True until the snapshot is older than ``max_age``."""
+        return now - self.read_at <= max_age

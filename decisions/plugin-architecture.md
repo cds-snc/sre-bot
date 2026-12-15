@@ -120,7 +120,7 @@ This record replaces the former three-tier layers record, the capability-package
 - import-linter `forbidden`: `features` and `capabilities` never import `infrastructure` or `server`; `contracts` imports nothing from the app.
 - import-linter `independence` across the packages in `features/`.
 - Review: every concrete helper in `contracts/` meets the facade criteria in the Decision.
-- CI shape check (`bin/check_package_shape.py`): each capability's README has a `## Classification` section (`generic` or `supporting`) and a `## Feature consumers` section of `- features.<feature>[.<subdomain>]` bullets, at least one, each naming a package under `features/`. Review: features import a capability only through `api.py`.
+- CI shape check (`bin/check_package_shape.py`): each capability's README has a `## Classification` section (`generic` or `supporting`) and a `## Feature consumers` section of `- features.<feature>[.<subdomain>]` bullets, or `- capabilities.<name>` for another capability that imports its `api.py`, at least one, each naming an existing package. Review: features import a capability only through `api.py`.
 - Boot test: every plugin loads, and every extension point is filled before its capability initializes.
 - CI shape check (`bin/check_package_shape.py`): every package under `features/` and `capabilities/` uses only names from the layout table.
 - Boot test: every entry point has an enablement key in the base configuration file, and a disabled plugin is never registered.
@@ -170,3 +170,4 @@ Tolerated until then:
 - 2026-11-19: TASK-25.10.2 (human, 2026-11-19, review of #1877): the text-generation capability is named `ai_writing` (`AIWriter.write`, `AI_WRITING_UNAVAILABLE`) so readers see it is a language model writing text; its purpose is AI-written text only, and any other AI use is its own capability named for its purpose, not a wider `language_model` capability.
 - 2026-11-26: TASK-113 (human, plan review): a capability's declared order is its extension point's `depends_on`; an import-linter layers contract comes with the first capability-to-capability import.
 - 2026-11-30: `summarize` moved to response as a designed optional use of AI writing (TASK-145.9.3).
+- 2026-12-14: the README check accepts another capability as a consumer; cloud accounts is consumed by webhooks alone (TASK-210.2.2).

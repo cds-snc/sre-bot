@@ -7,6 +7,7 @@ deadlines, leases, the inbox's retention and retry policy, and the SNS fetch bou
 instead of in code.
 """
 
+from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
 from typing import Self
@@ -115,6 +116,21 @@ class WebhooksSettings(ConfigurationSlice):
         default=(),
         description="AWS accounts (12 digits) whose SNS topics may subscribe a webhook and send to it; none listed refuses every subscription.",
     )
+    sns_sender_account_groups: tuple[str, ...] = Field(
+        default=(),
+        description="Account groups, by id, whose active accounts (every group beneath included) join sns_sender_accounts; none listed adds nothing.",
+    )
+    sns_sender_excluded_account_groups: tuple[str, ...] = Field(
+        default=(), description="Account groups, by id, left out with everything beneath them; excluded wins."
+    )
+    sns_sender_groups_refresh_minutes: int = Field(
+        default=15, ge=1, description="Minutes between two reads of the account groups, on each replica."
+    )
+    sns_sender_groups_max_age_minutes: int = Field(
+        default=360,
+        ge=1,
+        description="How long the last good read of the account groups counts while later reads fail; then sns_sender_accounts alone.",
+    )
     sns_sender_account_mode: SnsSenderMode = Field(
         default=SnsSenderMode.REPORT_ONLY,
         description="What a notification from an unlisted account gets: report_only (reported, delivered) or enforce (refused).",
@@ -172,10 +188,23 @@ class WebhooksSettings(ConfigurationSlice):
             raise ValueError("sns_sender_accounts lists an account more than once")
         return accounts
 
+    @field_validator("sns_sender_account_groups", "sns_sender_excluded_account_groups")
+    @classmethod
+    def _groups_well_formed(cls, groups: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not group or any(character.isspace() for character in group) for group in groups):
+            raise ValueError("each account group must be an id without spaces")
+        if len(set(groups)) != len(groups):
+            raise ValueError("an account group is listed more than once")
+        return groups
+
     @model_validator(mode="after")
     def _bounds_fit(self) -> Self:
         if self.sns_max_message_age_seconds > self.inbox_ttl_seconds:
             raise ValueError("sns_max_message_age_seconds must not exceed inbox_ttl_seconds")
+        if set(self.sns_sender_account_groups) & set(self.sns_sender_excluded_account_groups):
+            raise ValueError("an account group is in both sns_sender_account_groups and sns_sender_excluded_account_groups")
+        if self.sns_sender_groups_max_age_minutes <= self.sns_sender_groups_refresh_minutes:
+            raise ValueError("sns_sender_groups_max_age_minutes must exceed sns_sender_groups_refresh_minutes")
         if self.retry_base_seconds > self.retry_max_seconds:
             raise ValueError("retry_base_seconds must not exceed retry_max_seconds")
         if self.admin_page_size_default > self.admin_page_size_max:
@@ -184,8 +213,13 @@ class WebhooksSettings(ConfigurationSlice):
             raise ValueError("admin_deliveries_default must not exceed admin_deliveries_max")
         return self
 
+    @property
+    def sns_sender_groups_max_age(self) -> timedelta:
+        """How long a read of the account groups counts."""
+        return timedelta(minutes=self.sns_sender_groups_max_age_minutes)
+
     def sns_sender_policy(self) -> SnsSenderPolicy:
-        """Return the SNS sender-account floor these settings configure."""
+        """Return the floor over the configured accounts alone; a caller reads ``SenderAccounts.current()`` instead."""
         return SnsSenderPolicy(
             accounts=frozenset(self.sns_sender_accounts),
             mode=self.sns_sender_account_mode,

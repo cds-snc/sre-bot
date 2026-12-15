@@ -3,10 +3,10 @@ id: TASK-64.1
 title: >-
   Register the host and legacy scheduled jobs through the scheduler registry and
   delete _tier2
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-18T19:00:00Z'
-updated_date: '2026-11-18T19:35:00Z'
+updated_date: '2026-12-14T18:38:00Z'
 labels:
   - architecture
   - reliability
@@ -104,3 +104,9 @@ None: the shape, split and ADR text were approved on TASK-64 (2026-11-18).
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-18: implemented (TDD) on the working tree from main 98918309 (branch task-64.1-registry-registrations created by the human). jobs/scheduled_tasks.py: init() builds the registry first and registers scheduler_heartbeat and integration_healthchecks (5 min, Tier-1), provision_aws_identity_center (2 h), notify_stale_incident_channels (daily 16:00, Slack tenant gate and skip log unchanged) and spending_generate_spending_data (daily 00:00), the three with lease_ttl = default_tier2_lease_ttl_seconds, so the lease keys stay scheduler:<job_name>; then the plugin callback. _tier2 deleted. Debug event renamed background_job_scheduled. contracts/scheduler/registry.py docstrings state first-run timing (decisions/reliability.md edited at planning). Tests: new tests/unit/jobs/test_jobs_scheduler_init_registrations.py (recording registry: exact registrations, skip without tenant, plugin callback after the host jobs, client per run; real registry: lease key scheduler:provision_aws_identity_center, TTL 1800, a held lease skips); TestTier2Wrapper's expired-lease case moved to test_jobs_scheduled_tasks_registry_lease.py (the other two were already covered there); init cases in test_scheduled_tasks.py moved to the new file, the spending run case kept; integration init tests assert exact cadences (300 s x2, 7200 s x1, 16:00 and 00:00) and the safe_run boundary on a raising host job; INVENTORY.md references. Gates: ruff OK; contracts 14 kept; key ownership OK; package shape 3 baselined; seams 47/12; mypy 40 errors in 13 files (baseline, none in touched files); pytest 7679 passed. ACs #1-#5 checked; In Progress.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Scheduled jobs register through the scheduler registry; _tier2 deleted (#1871). Closed 2026-12-14: every criterion was checked when the PR merged, the PR is part of production's 99cb38ef (read from /version), and no named risk is left open.
+<!-- SECTION:FINAL_SUMMARY:END -->

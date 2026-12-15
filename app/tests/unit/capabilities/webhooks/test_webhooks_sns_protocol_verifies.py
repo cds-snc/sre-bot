@@ -14,6 +14,7 @@ import pytest
 from capabilities.webhooks.domain.inbox import ItemKind, ProtocolDelivery, Rejection, RejectReason
 from capabilities.webhooks.domain.kinds import AuthTier, Owner, TeamConversation, WebhookInstance
 from capabilities.webhooks.entrypoints.http_aws_sns import AwsSnsProtocol
+from capabilities.webhooks.service import sns_sender_accounts
 from capabilities.webhooks.settings import get_webhooks_settings
 from contracts.operations import OperationResult
 from contracts.workplace import WorkplaceSystem
@@ -43,7 +44,7 @@ def _instance(topic_arns: tuple[str, ...] = (TOPIC,)) -> WebhookInstance:
 
 
 def _protocol(certificates: StaticCertificates | None = None, *, now=SENT_AT + timedelta(minutes=1)) -> AwsSnsProtocol:
-    return AwsSnsProtocol(certificates or StaticCertificates(), get_webhooks_settings(), clock=lambda: now)
+    return AwsSnsProtocol(certificates or StaticCertificates(), get_webhooks_settings(), sns_sender_accounts(), clock=lambda: now)
 
 
 @pytest.mark.parametrize("version", ["1", "2"])

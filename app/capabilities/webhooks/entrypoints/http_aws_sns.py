@@ -6,7 +6,7 @@ logged; the signing certificate comes from an SNS host only; a message older tha
 bound is refused, so a captured message never outlives its dedupe key (OWASP Webhook Security:
 a signed timestamp with tolerance plus event-id dedupe); a topic outside the instance's
 allowlist is refused. Until an instance's ``topic_arns`` is set, the account inside the
-``TopicArn`` must be on ``[webhooks] sns_sender_accounts``: a subscription or unsubscribe
+``TopicArn`` must be on the floor's effective list (``SenderAccounts``, read on each message): a subscription or unsubscribe
 confirmation from an unlisted account is refused in every mode, before any SubscribeURL reaches
 the processor; a notification from one is reported and delivered in ``report_only`` and refused in
 ``enforce`` (the sender-account floor, INF-039). Each refusal is ``UNAUTHENTIC``, which the route
@@ -49,7 +49,7 @@ from capabilities.webhooks.schemas import (
     SnsNotification,
     SnsSubscriptionConfirmation,
 )
-from capabilities.webhooks.service import report_sns_sender
+from capabilities.webhooks.service import SenderAccounts, report_sns_sender
 from capabilities.webhooks.settings import WebhooksSettings
 from contracts.operations import OperationStatus
 
@@ -111,11 +111,18 @@ class AwsSnsProtocol:
 
     name = PROTOCOL
 
-    def __init__(self, certificates: SnsCertificates, settings: WebhooksSettings, *, clock: Callable[[], datetime]) -> None:
+    def __init__(
+        self,
+        certificates: SnsCertificates,
+        settings: WebhooksSettings,
+        senders: SenderAccounts,
+        *,
+        clock: Callable[[], datetime],
+    ) -> None:
         self._certificates = certificates
         self._settings = settings
         self._clock = clock
-        self._senders = settings.sns_sender_policy()
+        self._senders = senders
 
     @property
     def content_types(self) -> tuple[str, ...]:
@@ -160,7 +167,7 @@ class AwsSnsProtocol:
         if instance.topic_arns and message.TopicArn not in instance.topic_arns:
             return _unauthentic(instance, "topic")
         if not instance.topic_arns:
-            verdict, _ = report_sns_sender(self._senders, message.Type, message.TopicArn, instance.instance_ref)
+            verdict, _ = report_sns_sender(self._senders.current(), message.Type, message.TopicArn, instance.instance_ref)
             if verdict is SenderVerdict.REFUSED:
                 return _unauthentic(instance, "sender_account")
         logger.info(

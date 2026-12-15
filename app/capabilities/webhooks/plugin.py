@@ -14,10 +14,11 @@ from fastapi import FastAPI
 from capabilities.webhooks.entrypoints.http_admin import ADMIN_PERMISSION
 from capabilities.webhooks.entrypoints.http_admin import router as admin_router
 from capabilities.webhooks.entrypoints.instance_upgrade_job import run_instance_upgrade
+from capabilities.webhooks.entrypoints.sender_groups_job import run_sender_groups_refresh
 from capabilities.webhooks.hookspecs import WebhooksSpecs
 from capabilities.webhooks.schemas import sender_kinds_content_kind
 from capabilities.webhooks.service import WebhookExtensions, initialize_extensions
-from capabilities.webhooks.settings import UpgradeMode, get_webhooks_settings
+from capabilities.webhooks.settings import UpgradeMode, WebhooksSettings, get_webhooks_settings
 from contracts.content import ContentKindRegistrar
 from contracts.i18n.resources import I18nResourceRegistrar, I18nResourceSpec
 from contracts.plugins.extension_points import ExtensionPoint, ExtensionPointRegistrar
@@ -28,6 +29,7 @@ from contracts.security import Permission, PermissionAction, PermissionLevel
 
 logger = structlog.get_logger()
 
+SENDER_GROUPS_JOB_NAME = "webhooks_sender_groups_refresh"
 UPGRADE_JOB_NAME = "webhooks_instance_upgrade"
 
 
@@ -77,8 +79,19 @@ def register_extension_points(registrar: ExtensionPointRegistrar) -> None:
 
 @hookimpl
 def register_background_jobs(registry: BackgroundJobRegistry) -> None:
-    """Register the instance upgrade as a leased interval job unless its mode is off (TODO(TASK-37.6.2): delete)."""
+    """Register the sender-groups refresh when an account group is listed, and the instance upgrade unless it is off."""
     settings = get_webhooks_settings()
+    if settings.sns_sender_account_groups:
+        registry.register_interval(
+            job_name=SENDER_GROUPS_JOB_NAME,
+            every=timedelta(minutes=settings.sns_sender_groups_refresh_minutes),
+            job=run_sender_groups_refresh,
+        )
+    _register_instance_upgrade(registry, settings)
+
+
+def _register_instance_upgrade(registry: BackgroundJobRegistry, settings: WebhooksSettings) -> None:
+    """Register the leased instance upgrade job unless its mode is off (TODO(TASK-37.6.2): delete)."""
     if settings.upgrade_mode is UpgradeMode.OFF:
         logger.debug("webhooks_instance_upgrade_not_registered", reason="upgrade_mode_off")
         return

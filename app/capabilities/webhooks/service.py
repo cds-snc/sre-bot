@@ -118,7 +118,7 @@ from capabilities.webhooks.domain.observation import (
     plan_observation,
 )
 from capabilities.webhooks.domain.sns import is_sns_host_url
-from capabilities.webhooks.domain.sns_senders import SenderVerdict, SnsSenderPolicy
+from capabilities.webhooks.domain.sns_senders import SenderSnapshot, SenderVerdict, SnsSenderPolicy
 from capabilities.webhooks.interfaces import (
     ChannelPoster,
     DeliveryPoster,
@@ -353,6 +353,7 @@ class WebhookProcessor:
         extensions: WebhookExtensions,
         posters: Mapping[WorkplaceSystem, ChannelPoster],
         confirmer: SubscriptionConfirmer,
+        senders: SenderAccounts,
         settings: WebhooksSettings,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         new_token: Callable[[], str] = lambda: uuid.uuid4().hex,
@@ -367,7 +368,7 @@ class WebhookProcessor:
         self._posters = posters
         self._confirmer = confirmer
         self._settings = settings
-        self._senders = settings.sns_sender_policy()
+        self._senders = senders
         self._clock = clock
         self._new_token = new_token
         self._jitter = jitter
@@ -649,7 +650,7 @@ class WebhookProcessor:
         if instance.protocol != AWS_SNS_PROTOCOL or instance.topic_arns:
             return True
         topic_arn = envelope.get("TopicArn") if isinstance(envelope, Mapping) else None
-        return self._senders.subscription(topic_arn) is SenderVerdict.LISTED
+        return self._senders.current().subscription(topic_arn) is SenderVerdict.LISTED
 
     async def _settle(self, run: _Run) -> None:
         if run.lost:
@@ -1089,6 +1090,57 @@ class _ReportedSenders:
 _reported_senders = _ReportedSenders()
 
 
+class SenderSnapshots:
+    """Holds this replica's last good read of the organisation's sender accounts; only the refresh job writes it."""
+
+    def __init__(self) -> None:
+        self._latest: SenderSnapshot | None = None
+
+    @property
+    def latest(self) -> SenderSnapshot | None:
+        """The last snapshot kept, whatever its age."""
+        return self._latest
+
+    def keep(self, snapshot: SenderSnapshot) -> None:
+        """Replace the snapshot whole, so a reader on another thread sees the old one or the new one."""
+        self._latest = snapshot
+
+    def drop(self) -> None:
+        """Forget the snapshot."""
+        self._latest = None
+
+
+SENDER_SNAPSHOTS = SenderSnapshots()
+
+
+class SenderAccounts:
+    """Read-only view of the SNS sender floor's effective list, read at each use.
+
+    The list changes while the process runs, so a caller keeps the view and calls ``current()`` for
+    each message, never keeping the policy it returns (decisions/dependency-injection.md).
+    """
+
+    def __init__(
+        self, settings: WebhooksSettings, snapshots: SenderSnapshots, *, clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+    ) -> None:
+        self._configured = settings.sns_sender_policy()
+        self._max_age = settings.sns_sender_groups_max_age
+        self._snapshots = snapshots
+        self._clock = clock
+
+    def current(self) -> SnsSenderPolicy:
+        """The configured accounts, plus the organisation snapshot's while it is within its maximum age."""
+        snapshot = self._snapshots.latest
+        if snapshot is None or not snapshot.fresh(self._clock(), self._max_age):
+            return self._configured
+        return self._configured.including(snapshot.accounts)
+
+
+def sns_sender_accounts() -> SenderAccounts:
+    """The view over the [webhooks] slice and this process's snapshot."""
+    return SenderAccounts(get_webhooks_settings(), SENDER_SNAPSHOTS)
+
+
 def check_sns_sender(message_type: str, topic_arn: object, instance_ref: str | None) -> SnsSenderCheck:
     """Apply the sender-account floor to one SNS message whose signature verified (decisions/security.md Webhooks).
 
@@ -1099,7 +1151,7 @@ def check_sns_sender(message_type: str, topic_arn: object, instance_ref: str | N
     TODO(TASK-37.5): deleted with the legacy route, its only caller; the pipeline calls report_sns_sender.
     """
     settings = get_webhooks_settings()
-    verdict, account = report_sns_sender(settings.sns_sender_policy(), message_type, topic_arn, instance_ref)
+    verdict, account = report_sns_sender(sns_sender_accounts().current(), message_type, topic_arn, instance_ref)
     if verdict is SenderVerdict.LISTED:
         return SnsSenderCheck(verdict, account, first_report=False)
     reference = instance_ref or _UNREFERENCED
@@ -1134,7 +1186,7 @@ def report_sns_sender(
 
 def sns_sender_listed(topic_arn: object) -> bool:
     """True when the topic's account is on the sender floor; logs nothing, for a handler re-checking its sender."""
-    return get_webhooks_settings().sns_sender_policy().subscription(topic_arn) is SenderVerdict.LISTED
+    return sns_sender_accounts().current().subscription(topic_arn) is SenderVerdict.LISTED
 
 
 def forget_reported_sns_senders() -> None:

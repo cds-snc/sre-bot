@@ -18,6 +18,7 @@ from structlog.testing import capture_logs
 from capabilities.webhooks.domain.inbox import ItemKind, ProtocolDelivery, Rejection, RejectReason
 from capabilities.webhooks.domain.kinds import AuthTier, Owner, TeamConversation, WebhookInstance
 from capabilities.webhooks.entrypoints.http_aws_sns import AwsSnsProtocol
+from capabilities.webhooks.service import sns_sender_accounts
 from capabilities.webhooks.settings import get_webhooks_settings
 from contracts.workplace import WorkplaceSystem
 from tests.unit.capabilities.webhooks.conftest import install_webhooks_files
@@ -49,7 +50,10 @@ def _instance(topic_arns: tuple[str, ...] = ()) -> WebhookInstance:
 def _protocol(tmp_path: Path, mode: str = "report_only", certificates: StaticCertificates | None = None) -> AwsSnsProtocol:
     install_webhooks_files(tmp_path, base=f'[webhooks]\nsns_sender_accounts = ["{LISTED}"]\nsns_sender_account_mode = "{mode}"\n')
     return AwsSnsProtocol(
-        certificates or StaticCertificates(), get_webhooks_settings(), clock=lambda: SENT_AT + timedelta(minutes=1)
+        certificates or StaticCertificates(),
+        get_webhooks_settings(),
+        sns_sender_accounts(),
+        clock=lambda: SENT_AT + timedelta(minutes=1),
     )
 
 

@@ -3,10 +3,10 @@ id: TASK-145.9.1
 title: >-
   IncidentReport.append_timeline_entry; the legacy timeline rewrite moves into
   core/adapters/google_docs.py
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-09T19:06:00Z'
-updated_date: '2026-11-18T22:48:00Z'
+updated_date: '2026-12-14T18:38:00Z'
 labels:
   - incident
   - features
@@ -128,3 +128,9 @@ OQ6 The Docs stub keeps UTF-16 offsets; the Protocol fake has none.
 
 2026-11-18: **Implemented** (TDD) on task-145.9.1-timeline-entry, as the approved plan, in two commits (patch split, see the PR body). Commit 1 (move, repoint, extract): timeline code of modules/incident/incident_document.py (TIMELINE_ENTRY_PATTERN, timeline_message_key, update_timeline_section, _recompute_after, extract_timeline_section, find_heading_indices, build_timeline_replacement) and rearrange_by_datetime_ascending moved into features/incident/core/adapters/google_docs.py section 'Report timeline'; the handlers' closures extracted as timeline_with_entry / timeline_without_entry and called by both handlers (TODO(TASK-145.9.2)); one marker definition TIMELINE_START_HEADING / TIMELINE_END_HEADING (_SRE_BOT_GENERATED_TIMELINE renamed); the recompute bound is [incident_core] timeline_update_attempts (ge=1, default 3, base.toml), read at call time; START_HEADING, END_HEADING, TIMELINE_UPDATE_ATTEMPTS, the incident_drive._utf16_len access and every now-unused import deleted. Two edits beyond verbatim: type annotations on the moved functions, and extract_timeline_section reads element['paragraph'].get('elements', []) (mypy; a paragraph without elements now reads as empty instead of raising). configuration.md no-plain-constants rule; implementation-planning counting rule. Commit 2 (port): IncidentReport.append_timeline_entry / remove_timeline_entry (Protocol docstrings, Google adapter: one asyncio.to_thread of the bounded rewrite, result passed through; UNSUPPORTED_OPERATION for another system, a non-MESSAGE entry, or no message url); pure timeline_entry_url / timeline_entry_line (US/Eastern, the handler's line format); InMemoryIncidentReport timeline keyed by timeline_message_key, timeline_of accessor, unknown report DOCUMENT_UNREADABLE as the adapter; incident-management.md Report errors line and Migration entry. Tests: new strict-zone test_incident_core_report_timeline_rewrite.py (38), _update.py (adapter over StubDocs, UTF-16, revision guard, no sleep, bound 1/3/5), _protocol_parity.py (both implementations); StubDocs in tests/factories/incident_report_docs.py (the legacy FakeDocument on the Docs service API); surface, offload, no_delegation and settings suites extended; legacy tests retargeted (test_incident_timeline_update.py patches google_docs; moved pure tests deleted from tests/modules/incident/test_incident_document.py and the rearrange tests from test_incident_conversation.py; three handler tests drop the rearrange patch). The 11 capture pins untouched and green. Size: production +435/-283 incl. docstrings and ADRs, ~245 lines moved or extracted verbatim, so ~190 new counting a move once (plan ~390 counted once). Gates (from app/): ruff check . OK, ruff format --check OK; lint-imports 14 kept 0 broken; check-settings-key-ownership OK; check-package-shape OK (3 baselined); check-test-seams OK (47 strict, 12 legacy baselined, no new entry); check-fake-coverage OK (4 baselined); mypy 40 errors in 13 files = baseline, none in touched files (one new error in the moved extract fixed); pytest tests --ignore=tests/smoke 7793 passed. Commit-1 state alone: ruff clean, 1969 targeted tests passed. Blast radius: the 💾 capture runs through the moved code; no terraform, IAM, SSM or env-name change, so no deploy-checks run. Kept In Progress for review.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The report timeline rewrite moved into core behind append_timeline_entry (#1873). Closed 2026-12-14: every criterion was checked when the PR merged, the PR is part of production's 99cb38ef (read from /version), and no named risk is left open.
+<!-- SECTION:FINAL_SUMMARY:END -->

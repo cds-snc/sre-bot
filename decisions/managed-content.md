@@ -19,6 +19,8 @@ scope: Organisation content stored as records and changed while the app runs: th
 - The item against the kind's model, the same model the provisioned files use, as Kubernetes validates every custom-resource write against its schema whatever the client ([CRD validation](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/));
 - the kind's effective set with the change applied: unique ids, references that resolve, and the kind's limits on item size, item count and rule and template size. A change that would break the set is refused, so no reader ever sees it.
 
+**A write cannot widen a limit that configuration sets.** Where configuration holds an organisation-wide security list, an item may narrow it and never extend it: a webhook instance's `topic_arns` names only topics in accounts on the SNS sender floor's effective list ([security.md](security.md)). The way to admit another account is a pull request to the configuration, whose review is the approval; no second approval path is added.
+
 **A write is authorised.** Each kind declares a permission to change it, deny by default ([authorization.md](authorization.md)); a per-team kind scopes it to the team. A kind may require a second person's approval before a change applies ([approvals.md](approvals.md)), as LaunchDarkly gates flag changes per environment ([approvals](https://launchdarkly.com/docs/home/releases/approvals)); the kind's record says which changes need one.
 
 **A write appends a version.** Records are never updated in place: each change stores the item's next version, and restoring is a new version copying an old one, as Grafana restores a dashboard ([version history](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/manage-version-history/)). Each kind sets how many versions it keeps. A deletion is a version too (a tombstone), so it can be restored.
@@ -60,3 +62,4 @@ Tickets: the first managed kind (TASK-166, TASK-165 or the TASK-146 re-cut, whic
 - 2026-12-08: the control plane's permission is spelled `webhooks.admin` (authorization.md id format, TASK-131.1).
 - 2026-12-08: a write's audit record uses observability.md's shape, follows the commit, and a 403 is the authorizer's decision event (TASK-191.1, human).
 - 2026-12-09: the webhook instance's `revision` is the version TASK-37.8 adopts; every control-plane write is guarded on it (TASK-37.6.1.1, human).
+- 2026-12-14: a managed item narrows a configured security list and never extends it; a webhook instance's `topic_arns` stays within the sender floor's effective accounts (TASK-210.2 D6, human).

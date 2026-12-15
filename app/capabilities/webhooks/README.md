@@ -25,6 +25,7 @@ Turns inbound webhook deliveries from senders that cannot hold an identity (AWS 
   | POST | `/api/v1/webhooks/{instance_ref}/deliveries/{delivery_id}/replay` | Makes a dead or render_failed delivery due now |
 
 - `entrypoints/jobs.py`: the leased sweeper job (built, not registered yet).
+- `entrypoints/sender_groups_job.py`: the per-replica refresh of the organisation's sender accounts, registered when an account group is listed (SNS sender accounts below).
 - `domain/instance_upgrade.py` and `entrypoints/instance_upgrade_job.py`: the leased job that brings legacy webhook records to the instance shape (off by default; run procedure below).
 - `domain/observation.py` and `observe_delivery` in `service.py`: what a delivery the legacy route answered showed, recorded on its instance (transitional; section below).
 - `settings.py`: the `[webhooks]` limits, the per-attempt platform timeout, and the ingest bounds (body caps, deadlines, leases, inbox retention, retries, SNS replay bound and fetches).
@@ -90,8 +91,9 @@ transitional writer outside `WebhookAdmin`, deleted with the legacy route.
 
 AWS SNS subscriptions and notifications are accepted only from the organisation's AWS accounts
 (decisions/security.md Webhooks, INF-039). The list is `[webhooks] sns_sender_accounts` in the
-environment's configuration file (`app/config/production.toml`); ci and local list none, so they
-refuse every subscription.
+environment's configuration file (`app/config/production.toml`), plus the organisation's accounts by
+account group when groups are listed (below); ci and local list neither, so they refuse every
+subscription.
 
 - **What it does.** A `SubscriptionConfirmation` or `UnsubscribeConfirmation` whose `TopicArn` names an
   unlisted account answers 403 and fetches nothing, in either mode. A notification from one is
@@ -112,6 +114,19 @@ refuse every subscription.
   sorted, an account id is not secret (decisions/configuration.md). Once it deploys, the owner
   re-requests the subscription confirmation from the SNS console (Subscriptions, Request confirmation),
   since the refused one was never fetched. Personal sandbox accounts are listed only when their owner asks.
+- **Account groups.** `sns_sender_account_groups` lists AWS organisational unit ids (never names); the
+  active accounts under them, at any depth, join the list without a pull request per account.
+  `sns_sender_excluded_account_groups` leaves a unit and everything beneath it out: exclude the sandbox
+  unit when an included one holds it. With a group listed, each replica reads the organisation through
+  `capabilities.cloud_accounts` every `sns_sender_groups_refresh_minutes` (15), the first time one
+  interval after it starts; until then, and once `sns_sender_groups_max_age_minutes` (360) pass without
+  a good read, the configured list stands alone. It needs `[scheduler] enabled` and the organisations
+  role.
+- **Reading the refresh.** Each run logs `webhook_sns_sender_groups_refresh`: `outcome` (`ok` at INFO;
+  `unauthorized`, `failed`, or `stale` when the run dropped a read past its age, at WARNING),
+  `account_count` (the organisation accounts the floor adds after the run) and `error_code`, never an
+  id. Logs Insights on `/ecs/sre-bot-app`:
+  `fields @timestamp, outcome, account_count, error_code | filter event = "webhook_sns_sender_groups_refresh" | sort @timestamp desc`.
 - **Finding refusals.** CloudWatch Logs Insights on `/ecs/sre-bot-app`:
   `fields @timestamp, verdict, message_class, account, instance_ref | filter event = "webhook_sns_sender_unlisted" | stats count() by account, instance_ref, verdict`.
 - **Enforcing.** Once the report shows no unlisted notification for a soak the owner agrees, a pull

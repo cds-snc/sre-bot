@@ -3,10 +3,10 @@ id: TASK-156
 title: >-
   Startup configuration summary and self-masking secrets: record the decision
   and implement it
-status: In Progress
+status: Done
 assignee: []
 created_date: 2026-10-20 12:31
-updated_date: '2026-10-29T17:08:00Z'
+updated_date: '2026-12-14T18:38:00Z'
 labels:
   - plugin-architecture
   - configuration
@@ -146,3 +146,9 @@ OQ10 One PR with a size exception.
 
 2026-10-29 (human): no manual deploy or env check is required for this task. Since the SSM blob migration closed, those checks run only for a task that changes terraform, the task definition, IAM or SSM parameters, or adds, renames or removes an environment name or secret, and for the contract step that deletes what a running revision used. Every AC is checked; the human sets Done.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Startup configuration summary and self-masking secrets (#1811). Closed 2026-12-14: every criterion was checked when the PR merged, the PR is part of production's 99cb38ef (read from /version), and no named risk is left open.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -19,7 +19,13 @@ from structlog.testing import capture_logs
 from capabilities.webhooks.domain.inbox import InboxItem, ItemKind, ItemState, ProtocolDelivery, item_key
 from capabilities.webhooks.domain.kinds import AuthTier, Owner, TeamConversation, WebhookInstance
 from capabilities.webhooks.schemas import sender_kinds_content_kind
-from capabilities.webhooks.service import WebhookExtensionError, WebhookExtensions, WebhookProcessor, initialize_extensions
+from capabilities.webhooks.service import (
+    WebhookExtensionError,
+    WebhookExtensions,
+    WebhookProcessor,
+    initialize_extensions,
+    sns_sender_accounts,
+)
 from capabilities.webhooks.settings import get_webhooks_settings
 from capabilities.webhooks.store import RecordInboxStore, inbox_table
 from contracts.content import ContentCatalogue
@@ -163,6 +169,7 @@ def world(registry: svcs.Registry) -> World:
             extensions=_extensions(registry, {"notify_key_leak": plugin.register_webhook_handlers()}),
             posters={},
             confirmer=_Confirmer(),
+            senders=sns_sender_accounts(),
             settings=get_webhooks_settings(),
             clock=lambda: now[0],
             jitter=lambda: 0.0,

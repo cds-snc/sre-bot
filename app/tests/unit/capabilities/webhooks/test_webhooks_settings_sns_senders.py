@@ -33,6 +33,28 @@ def test_defaults_list_no_account_and_report_only() -> None:
 
     assert settings.sns_sender_accounts == ()
     assert settings.sns_sender_account_mode is SnsSenderMode.REPORT_ONLY
+    assert settings.sns_sender_account_groups == ()
+    assert settings.sns_sender_excluded_account_groups == ()
+
+
+@pytest.mark.parametrize("key", ["sns_sender_account_groups", "sns_sender_excluded_account_groups"])
+@pytest.mark.parametrize("groups", [("",), ("group a",), (" group-a",), ("group-a", "group-a")])
+def test_a_blank_spaced_or_repeated_group_is_refused(key: str, groups: tuple[str, ...]) -> None:
+    with pytest.raises(ConfigurationError):
+        WebhooksSettings(**{key: groups})
+
+
+def test_a_group_both_included_and_excluded_is_refused() -> None:
+    """Excluded wins, so the group would silently add nothing."""
+    with pytest.raises(ConfigurationError):
+        WebhooksSettings(sns_sender_account_groups=("group-a",), sns_sender_excluded_account_groups=("group-a",))
+
+
+@pytest.mark.parametrize("max_age", [14, 15])
+def test_a_maximum_age_not_above_the_refresh_interval_is_refused(max_age: int) -> None:
+    """Otherwise every snapshot would expire before the run that renews it."""
+    with pytest.raises(ConfigurationError):
+        WebhooksSettings(sns_sender_groups_refresh_minutes=15, sns_sender_groups_max_age_minutes=max_age)
 
 
 @pytest.mark.parametrize("account", ["12345678901", "1234567890123", "12345678901a", " 123456789012"])
@@ -69,3 +91,4 @@ def test_development_environments_list_no_sender_account(environment: str) -> No
 
     assert settings.sns_sender_accounts == ()
     assert settings.sns_sender_account_mode is SnsSenderMode.REPORT_ONLY
+    assert settings.sns_sender_account_groups == ()

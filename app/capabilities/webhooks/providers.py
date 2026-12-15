@@ -14,7 +14,7 @@ from capabilities.audit.api import build_audit_trail
 from capabilities.webhooks.adapters.aws_sns import AwsSnsHttp, build_aws_sns_http
 from capabilities.webhooks.adapters.slack import build_slack_poster
 from capabilities.webhooks.interfaces import ChannelPoster, SubscriptionConfirmer
-from capabilities.webhooks.service import WebhookAdminService, WebhookExtensions, WebhookProcessor
+from capabilities.webhooks.service import WebhookAdminService, WebhookExtensions, WebhookProcessor, sns_sender_accounts
 from capabilities.webhooks.settings import get_webhooks_settings
 from capabilities.webhooks.store import RecordInboxStore, RecordWebhookStore, inbox_table, instances_table
 from contracts.content import ContentCatalogue
@@ -73,6 +73,7 @@ def build_processor(
         extensions=services.get(WebhookExtensions),
         posters=get_channel_posters() if posters is None else posters,
         confirmer=confirmer,
+        senders=sns_sender_accounts(),
         settings=settings,
     )
 

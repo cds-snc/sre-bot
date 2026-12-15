@@ -35,8 +35,10 @@ Rules, each reported as one key:
     (``<name>:entry-point-name``);
   - a capability's README.md has a ``## Classification`` section whose first
     line is ``generic`` or ``supporting``, and a ``## Feature consumers``
-    section listing ``- features.<feature>[.<subdomain>]`` bullets that each
-    resolve to a directory under features/
+    section listing ``- features.<feature>[.<subdomain>]`` bullets, or
+    ``- capabilities.<name>`` for another capability that reaches it through
+    its api.py (contract (s)), each resolving to a package directory, never
+    to a layout directory inside one
     (``<path>:readme-missing|readme-classification|readme-consumers``).
 
 The names come from bin/package_layout.toml, the machine copy of the layout
@@ -212,6 +214,18 @@ def _section(lines: list[str], heading: str) -> list[str] | None:
     return body
 
 
+def _is_consumer(consumer: str, capability: Path) -> bool:
+    """Return True for another existing package; a layout directory inside a package is not one."""
+    root, *names = consumer.split(".")
+    return (
+        root in (layout().roots.features, layout().roots.capabilities)
+        and bool(names)
+        and consumer != _module(capability)
+        and not _kind(CAPABILITY_KIND).allowed_dirs.intersection(names)
+        and APP_ROOT.joinpath(root, *names).is_dir()
+    )
+
+
 def _check_readme(capability: Path) -> set[str]:
     key = _relative(capability)
     readme = capability / "README.md"
@@ -226,12 +240,7 @@ def _check_readme(capability: Path) -> set[str]:
         violations.add(f"{key}:readme-classification")
 
     consumers = [line.removeprefix("- ") for line in _section(lines, rules.consumers_heading) or [] if line.startswith("- ")]
-    resolved = [
-        consumer
-        for consumer in consumers
-        if consumer.startswith(f"{layout().roots.features}.") and (APP_ROOT.joinpath(*consumer.split("."))).is_dir()
-    ]
-    if not consumers or len(resolved) != len(consumers):
+    if not consumers or not all(_is_consumer(consumer, capability) for consumer in consumers):
         violations.add(f"{key}:readme-consumers")
     return violations
 

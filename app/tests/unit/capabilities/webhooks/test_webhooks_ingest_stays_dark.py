@@ -1,10 +1,9 @@
 """Unit tests that the ingest slice changes nothing production runs.
 
 The webhooks plugin is enabled in every environment, so the slice stays dark while the plugin
-mounts only the control plane's /api/v1/webhooks routes and its one job hook registers nothing at
-the shipped mode. These tests mount the plugin's routes on a bare app (read from its OpenAPI paths) and read the
-plugin module,
-and assert neither reaches the ingress router or the sweeper.
+mounts only the control plane's /api/v1/webhooks routes and its job hook registers neither the
+ingress nor the sweeper. These tests mount the plugin's routes on a bare app (read from its OpenAPI
+paths) and read the plugin module, and assert neither reaches the ingress router or the sweeper.
 """
 
 import inspect

@@ -21,6 +21,7 @@ from capabilities.webhooks.domain.kinds import InstanceState, WebhookInstance
 from capabilities.webhooks.entrypoints.http import Ingress, get_ingress, router
 from capabilities.webhooks.entrypoints.http_aws_sns import AwsSnsProtocol
 from capabilities.webhooks.entrypoints.http_legacy_slack_json import LegacySlackJsonProtocol
+from capabilities.webhooks.service import sns_sender_accounts
 from capabilities.webhooks.settings import get_webhooks_settings
 from contracts.operations import OperationResult, OperationStatus
 from infrastructure.records.in_memory import InMemoryRecordStore
@@ -66,7 +67,9 @@ def _harness(*, records: Any = None, legacy: bool = False) -> Iterator[_Harness]
         instances=instances,
         processor=w.processor,
         protocols={
-            "aws_sns": AwsSnsProtocol(certificates, settings, clock=lambda: SENT_AT + timedelta(minutes=1)),
+            "aws_sns": AwsSnsProtocol(
+                certificates, settings, sns_sender_accounts(), clock=lambda: SENT_AT + timedelta(minutes=1)
+            ),
             "legacy_slack_json": LegacySlackJsonProtocol(settings),
         },
         settings=settings,

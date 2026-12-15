@@ -1,10 +1,10 @@
 ---
 id: TASK-145.8.6
 title: Retire /sre incident create (create resources and the create new stub)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-09T19:06:00Z'
-updated_date: '2026-11-17T16:29:00Z'
+updated_date: '2026-12-14T18:38:00Z'
 labels:
   - incident
   - features
@@ -308,3 +308,9 @@ created: 2026-11-17T15:47:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+/sre incident create retired with its helpers (#1865). Closed 2026-12-14: every criterion was checked when the PR merged, the PR is part of production's 99cb38ef (read from /version), and no named risk is left open.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -1,8 +1,8 @@
 """Isolation and builders for the webhooks capability's unit tests.
 
 ``_isolation`` (autouse) removes every WEBHOOKS_* variable, disables the .env file, installs
-a base file with an empty [webhooks] table (so every limit is its default) and clears the
-cached slice, so a test observes only the values it writes. ``route_configuration`` adds the
+a base file with an empty [webhooks] table (so every limit is its default), and clears the
+cached slice and the process's organisation sender snapshot, so a test observes only the values it writes. ``route_configuration`` adds the
 [security] table a route test's token settings need. ``kind_document`` returns a valid
 sender-kind file as a mapping, which a test changes before ``build_kind`` validates and
 compiles it.
@@ -21,6 +21,7 @@ from capabilities.webhooks.domain.interpret import Delivery
 from capabilities.webhooks.domain.kinds import SenderKind
 from capabilities.webhooks.domain.limits import WebhookLimits
 from capabilities.webhooks.schemas import SenderKindFile, build_sender_kind
+from capabilities.webhooks.service import SENDER_SNAPSHOTS
 from capabilities.webhooks.settings import WebhooksSettings, get_webhooks_settings
 from contracts.configuration import install_configuration_files
 from server.configuration.loader import TomlConfigurationFiles
@@ -68,8 +69,10 @@ def _isolation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None
             monkeypatch.delenv(key, raising=False)
     install_webhooks_files(tmp_path)
     get_webhooks_settings.cache_clear()
+    SENDER_SNAPSHOTS.drop()
     yield
     get_webhooks_settings.cache_clear()
+    SENDER_SNAPSHOTS.drop()
 
 
 @pytest.fixture
