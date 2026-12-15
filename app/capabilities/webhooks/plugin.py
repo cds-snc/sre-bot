@@ -79,13 +79,18 @@ def register_extension_points(registrar: ExtensionPointRegistrar) -> None:
 
 @hookimpl
 def register_background_jobs(registry: BackgroundJobRegistry) -> None:
-    """Register the sender-groups refresh when an account group is listed, and the instance upgrade unless it is off."""
+    """Register the sender-groups refresh when an account group is listed, and the instance upgrade unless it is off.
+
+    The refresh runs once at start, so a new replica's sender floor reads the organisation within seconds
+    of a deploy instead of using the configured list alone for one interval.
+    """
     settings = get_webhooks_settings()
     if settings.sns_sender_account_groups:
         registry.register_interval(
             job_name=SENDER_GROUPS_JOB_NAME,
             every=timedelta(minutes=settings.sns_sender_groups_refresh_minutes),
             job=run_sender_groups_refresh,
+            run_at_start=True,
         )
     _register_instance_upgrade(registry, settings)
 

@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-01T19:29:00Z'
+updated_date: '2026-12-15T18:20:00Z'
 labels:
   - migration
   - infrastructure
@@ -38,3 +39,9 @@ Practice found so far (search summaries, not read in full): one-off ECS tasks fr
 - [ ] #2 The design compares the workflow, an earlier first run and the current interval job, with sources (review)
 - [ ] #3 Follow-up implementation tasks exist for the chosen option, each with its rollback, and the upcoming runs say which way they start (review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-15 (TASK-220): register_interval now has run_at_start (one run when the scheduler starts, next run one interval after it ends), Tier-1 only: a leased job asking for it is rejected at registration, because a start run makes a fleet-wide job run once per deploy. If this design chooses an earlier first run for a leased migration job, it lifts that rule in reliability.md Background jobs with its own reasons.
+<!-- SECTION:NOTES:END -->

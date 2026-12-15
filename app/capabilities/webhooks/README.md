@@ -133,8 +133,8 @@ subscription.
   ```
 
   `[]` lists no group. Never name a unit beside its id in a pull request, a task or a log line. With a group listed, each replica reads the organisation through
-  `capabilities.cloud_accounts` every `sns_sender_groups_refresh_minutes` (15), the first time one
-  interval after it starts; until then, and once `sns_sender_groups_max_age_minutes` (360) pass without
+  `capabilities.cloud_accounts` once at start and then every `sns_sender_groups_refresh_minutes` (15);
+  until the first good read, and once `sns_sender_groups_max_age_minutes` (360) pass without
   a good read, the configured list stands alone. It needs `[scheduler] enabled` and the organisations
   role.
 - **Reading the refresh.** Each run logs `webhook_sns_sender_groups_refresh`: `outcome` (`ok` at INFO;

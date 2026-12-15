@@ -281,6 +281,7 @@ class _Registration:
     job_name: str
     every: timedelta
     lease_ttl: timedelta | None
+    run_at_start: bool = False
 
 
 class _Registry:
@@ -298,9 +299,15 @@ class _Registry:
         raise AssertionError(f"unexpected daily job {job_name}")
 
     def register_interval(
-        self, *, job_name: str, every: timedelta, job: Callable[[], None], lease_ttl: timedelta | None = None
+        self,
+        *,
+        job_name: str,
+        every: timedelta,
+        job: Callable[[], None],
+        lease_ttl: timedelta | None = None,
+        run_at_start: bool = False,
     ) -> None:
-        self.registrations.append(_Registration(job_name, every, lease_ttl))
+        self.registrations.append(_Registration(job_name, every, lease_ttl, run_at_start))
 
 
 @pytest.fixture
@@ -320,6 +327,7 @@ def test_the_default_mode_registers_nothing() -> None:
 
 @pytest.mark.parametrize("mode", ["dry_run", "apply"])
 def test_a_run_mode_registers_one_leased_interval_job(monkeypatch: pytest.MonkeyPatch, _clear_settings: None, mode: str) -> None:
+    """Leased, and without a run at start: its first run stays one interval after registration."""
     monkeypatch.setenv("WEBHOOKS__UPGRADE_MODE", mode)
     registry = _Registry()
 

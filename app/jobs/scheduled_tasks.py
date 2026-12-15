@@ -22,6 +22,8 @@ from packages.aws_platform.adapters.identity_center import build_identity_center
 
 logger = get_logger()
 schedule_lib = schedule
+# Tag on the schedule job of every registration that asked for a run at start.
+_RUN_AT_START_TAG = "run_at_start"
 
 
 class _ScheduleBackgroundJobRegistry(BackgroundJobRegistry):
@@ -61,10 +63,15 @@ class _ScheduleBackgroundJobRegistry(BackgroundJobRegistry):
         every: timedelta,
         job: Callable[[], None],
         lease_ttl: timedelta | None = None,
+        run_at_start: bool = False,
     ) -> None:
+        if run_at_start and lease_ttl is not None:
+            raise ValueError(f"run_at_start is for Tier-1 jobs only; leased job {job_name} cannot ask for it")
         job_to_run, min_hold = _leased_or_plain(job_name, job, lease_ttl, every=every)
         seconds = int(every.total_seconds())
-        schedule_lib.every(seconds).seconds.do(safe_run(job_to_run))
+        scheduled = schedule_lib.every(seconds).seconds.do(safe_run(job_to_run))
+        if run_at_start:
+            scheduled.tag(_RUN_AT_START_TAG)
         logger.debug(
             "background_job_scheduled",
             job_name=job_name,
@@ -72,7 +79,18 @@ class _ScheduleBackgroundJobRegistry(BackgroundJobRegistry):
             every_seconds=seconds,
             lease_ttl_seconds=_seconds(lease_ttl),
             lease_min_hold_seconds=_seconds(min_hold),
+            run_at_start=run_at_start,
         )
+
+
+def run_start_jobs() -> None:
+    """Run once each job registered with run_at_start; Job.run counts its next run from the end of this one.
+
+    The scheduler thread calls it before its first poll. Each job is already wrapped in safe_run, so a
+    failing start run is logged once and the job stays scheduled.
+    """
+    for scheduled in schedule_lib.get_jobs(_RUN_AT_START_TAG):
+        scheduled.run()
 
 
 def _seconds(ttl: timedelta | None) -> int | None:
@@ -266,6 +284,7 @@ def run_continuously(interval=1):
     class ScheduleThread(threading.Thread):
         @classmethod
         def run(cls):
+            run_start_jobs()
             while not cease_continuous_run.is_set():
                 schedule.run_pending()
                 time.sleep(interval)
