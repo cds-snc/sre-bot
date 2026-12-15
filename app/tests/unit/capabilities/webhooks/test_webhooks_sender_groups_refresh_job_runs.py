@@ -141,6 +141,7 @@ def test_an_unavailable_source_leaves_the_configured_list_alone() -> None:
 class _Registry:
     def __init__(self) -> None:
         self.jobs: list[tuple[str, timedelta, timedelta | None]] = []
+        self.started: list[str] = []
 
     @property
     def service_scopes(self) -> ServiceScopeOpener:
@@ -152,9 +153,17 @@ class _Registry:
         raise AssertionError(f"unexpected daily job {job_name}")
 
     def register_interval(
-        self, *, job_name: str, every: timedelta, job: Callable[[], None], lease_ttl: timedelta | None = None
+        self,
+        *,
+        job_name: str,
+        every: timedelta,
+        job: Callable[[], None],
+        lease_ttl: timedelta | None = None,
+        run_at_start: bool = False,
     ) -> None:
         self.jobs.append((job_name, every, lease_ttl))
+        if run_at_start:
+            self.started.append(job_name)
 
 
 def test_a_listed_group_registers_the_refresh_on_every_replica() -> None:
@@ -164,6 +173,15 @@ def test_a_listed_group_registers_the_refresh_on_every_replica() -> None:
     plugin.register_background_jobs(registry)
 
     assert registry.jobs == [("webhooks_sender_groups_refresh", timedelta(minutes=5), None)]
+
+
+def test_the_refresh_runs_once_at_start_so_a_new_replica_reads_the_organisation_at_once() -> None:
+    """The registration asks for a run at start; without it the floor would use the configured list alone for one interval."""
+    registry = _Registry()
+
+    plugin.register_background_jobs(registry)
+
+    assert registry.started == ["webhooks_sender_groups_refresh"]
 
 
 def test_no_listed_group_registers_no_refresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

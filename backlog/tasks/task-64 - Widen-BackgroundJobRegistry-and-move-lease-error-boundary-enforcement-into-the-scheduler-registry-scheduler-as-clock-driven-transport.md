@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-28 16:29
-updated_date: '2026-11-18T19:35:00Z'
+updated_date: '2026-12-15T18:20:00Z'
 labels:
   - architecture
   - reliability
@@ -167,6 +167,8 @@ Merging deploys. Wrong hold: a job skips ticks (at worst until the TTL) or runs 
 2026-11-18 (human approved OQ1-OQ6 as recommended): split refactor first into TASK-64.1 (ACs #1-#5: registrations through the registry, no behavior change; row 18f.1) and TASK-64.2 (AC #6: minimum hold, hold = min(TTL, interval - [scheduler] lease_hold_margin_seconds), primitive expire_at, LeaseStore.release(not_before=); row 18f.2). AC #1 reworded to the existing register_interval/register_daily shape plus first-run timing. Dependencies on TASK-127 and TASK-148 removed (148's per-job TTL is met by get_lease_store(ttl) since 145.5.7.1; 127 decides the sweep's fate, not its registration). Tests move time with freezegun (testing.md:30). TASK-145.9.2 and TASK-147.6 wait on 64.2.
 
 2026-11-18: ACs #1-#5 verified by TASK-64.1 (implemented, in review once pushed); AC #6 is TASK-64.2.
+
+2026-12-15 (TASK-220): OQ4's 'no first_run parameter' was met, not reversed: the SNS sender-groups refresh needs its first read at start, so register_interval gained run_at_start: bool = False (Tier-1 only, rejected with lease_ttl). The plan line 'No first_run parameter' is superseded; reliability.md Background jobs states the rule.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

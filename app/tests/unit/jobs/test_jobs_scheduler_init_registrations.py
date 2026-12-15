@@ -39,6 +39,7 @@ class Registration:
     when: timedelta | str
     lease_ttl: timedelta | None
     job: Callable[[], None]
+    run_at_start: bool = False
 
 
 class RecordingRegistry:
@@ -58,9 +59,15 @@ class RecordingRegistry:
         self.registrations.append(Registration(job_name, "daily", schedule, lease_ttl, job))
 
     def register_interval(
-        self, *, job_name: str, every: timedelta, job: Callable[[], None], lease_ttl: timedelta | None = None
+        self,
+        *,
+        job_name: str,
+        every: timedelta,
+        job: Callable[[], None],
+        lease_ttl: timedelta | None = None,
+        run_at_start: bool = False,
     ) -> None:
-        self.registrations.append(Registration(job_name, "interval", every, lease_ttl, job))
+        self.registrations.append(Registration(job_name, "interval", every, lease_ttl, job, run_at_start))
 
 
 @pytest.fixture
@@ -98,6 +105,14 @@ def test_init_registers_every_host_and_legacy_job_through_the_registry(
     assert jobs["scheduler_heartbeat"].job is scheduled_tasks.scheduler_heartbeat
     assert jobs["integration_healthchecks"].job is scheduled_tasks.integration_healthchecks
     assert jobs["provision_aws_identity_center"].job is scheduled_tasks.provision_aws_identity_center
+
+
+def test_no_host_or_legacy_job_asks_for_a_run_at_start(registries: list[RecordingRegistry]) -> None:
+    """Each host and legacy job keeps its first run one interval after registration."""
+    init(MagicMock(), MagicMock())
+
+    (registry,) = registries
+    assert [r.job_name for r in registry.registrations if r.run_at_start] == []
 
 
 def test_plugin_jobs_register_on_the_same_registry_after_the_host_jobs(

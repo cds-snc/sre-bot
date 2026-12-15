@@ -43,11 +43,18 @@ class BackgroundJobRegistry(Protocol):
         every: timedelta,
         job: Callable[[], None],
         lease_ttl: timedelta | None = None,
+        run_at_start: bool = False,
     ) -> None:
         """Register a job that runs repeatedly at the given interval.
 
         The first run is one interval after registration, so every deploy restarts
         the count; the next run is counted from the end of the previous one.
+        ``run_at_start`` True asks for one run when the scheduler starts instead, the
+        next one interval after that run ends: for a Tier-1 job whose first result
+        matters soon after a deploy, such as a per-replica copy of an external read.
+        It runs on the scheduler thread, never holds startup, and a failure is handled
+        like any other run. A Tier-2 job cannot ask for it: it is rejected with
+        ``lease_ttl`` (decisions/reliability.md).
         ``lease_ttl`` None (the default) is Tier-1: the job runs on every replica. A
         value is Tier-2: each run first takes a lease of that length, so at most one
         replica runs it at a time. The lease only avoids duplicate runs; the job body

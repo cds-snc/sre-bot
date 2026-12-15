@@ -1,7 +1,7 @@
 """The sender-groups refresh: reads the organisation's sender accounts for the SNS sender floor.
 
-A Tier-1 interval job: every replica keeps its own snapshot, so every replica reads
-(decisions/reliability.md, per-replica read caches). The plugin registers it only when
+A Tier-1 interval job that runs once at start: every replica keeps its own snapshot, so every
+replica reads, and reads at once after a deploy (decisions/reliability.md, per-replica read caches). The plugin registers it only when
 ``[webhooks] sns_sender_account_groups`` lists a group. A good read replaces the snapshot; a failed
 one keeps the last good snapshot until its maximum age, then the configured list stands alone.
 

@@ -43,7 +43,7 @@ One ASGI lifespan with ordered phases, each logged with its name in one INFO eve
 
 The error and warning alarms ([observability.md](observability.md)) are the alert path. Boot checks run only at task start, so a credential that breaks mid-life surfaces at first use.
 
-Nothing else calls out before traffic: no connectivity probes, no warmups. Client construction never calls the network ([outbound-clients.md](outbound-clients.md)). Local resources the process owns, such as a database file baked into the image, may be opened.
+Nothing else calls out before traffic: no connectivity probes, no warmups. A scheduled job's run at start ([reliability.md](reliability.md) Background jobs) is not a warmup: it runs on the scheduler thread started in the last phase, may begin a moment before `yield` returns, never holds `yield` and never aborts boot. Client construction never calls the network ([outbound-clients.md](outbound-clients.md)). Local resources the process owns, such as a database file baked into the image, may be opened.
 
 **Fail fast on deploy-coupled defects.** Any other exception before `yield` aborts boot. The ECS deployment circuit breaker counts tasks that fail to reach RUNNING, and tasks replaced because a load balancer or container health check failed; at two replicas it trips after three consecutive failures and rolls back to the last COMPLETED deployment ([ECS](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html), [deployment.md](deployment.md)). The degraded starts are JWKS issuer gaps ([security.md](security.md)) and the credential-check results above. An enabled plugin whose settings slice fails validation, or whose required vendor or capability is not configured, is a configuration defect that ships with the deploy: it aborts boot with a CRITICAL `plugin_boot_failed` event naming the key ([plugins.md](plugins.md)).
 
@@ -99,3 +99,4 @@ Tolerated until closed:
 - 2026-11-03: each phase logs one INFO event with its counts and per-item detail at DEBUG, per the observability.md Startup logging rule (TASK-28.4).
 - 2026-11-26: phase 4 is built (TASK-113): 'unfilled' means not yet collected; the declared order is `depends_on`; a capability's `initialize` enforces how many contributions it needs, so an empty point is valid where the capability's default serves.
 - 2026-12-08: phase 3 collects declared permissions after the requirements and registers the `Authorizer` (TASK-131.1).
+- 2026-12-15: a scheduled job's run at start is not a warmup: scheduler thread, never holds `yield`, never aborts boot (TASK-220, human).
