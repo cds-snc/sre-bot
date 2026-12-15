@@ -52,7 +52,7 @@ from features.incident.core.api import (
     render_transcript,
 )
 from features.incident.postmortem import providers
-from features.incident.postmortem.domain import AI_AUTHOR, DraftedDocument
+from features.incident.postmortem.domain import AI_AUTHOR, DEFAULT_REPORT_PROFILE, DraftedDocument, draft_body
 from features.incident.postmortem.service.prompt import AUTHORS_FIELD_LABEL, DRAFT_INSTRUCTIONS, MODEL_FIELD_LABELS
 from features.incident.postmortem.settings import IncidentPostmortemSettings, get_incident_postmortem_settings
 
@@ -265,7 +265,7 @@ async def draft_incident_document(
 
     reports = reports or providers.incident_report()
 
-    read = await reports.read_sections(report)
+    read = await reports.read_sections(report, DEFAULT_REPORT_PROFILE)
     sections = [s for s in (read.data or ()) if not _is_human_only(s.heading)] if read.is_success else []
     if not sections:
         log.warning("incident_draft_document_unreadable")
@@ -332,7 +332,8 @@ async def draft_incident_document(
     # model supplied still ends up hyperlinking its "PR <number>".
     links = _resolve_pr_links(messages, drafts)
     drafts = _collapse_pr_references(drafts)
-    written = (await reports.write_draft_copy(report, drafts, fields, links)).data
+    bodies = [draft_body(draft, links) for draft in drafts]
+    written = (await reports.write_draft_copy(report, bodies, fields, DEFAULT_REPORT_PROFILE)).data
     if written is None:
         log.warning("incident_draft_write_failed", section_count=len(drafts))
         return OperationResult.transient_error(

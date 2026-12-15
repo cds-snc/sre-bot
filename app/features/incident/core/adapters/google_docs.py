@@ -52,13 +52,18 @@ from contracts.workplace import WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
 from features.incident.common.vocabulary import IncidentStatus
 from features.incident.core.domain import (
+    BulletBlock,
     DocumentField,
     DocumentSection,
+    DraftBlock,
+    DraftSectionBody,
     DraftWriteResult,
+    HeadingBlock,
     MessageReference,
     ReportPlacement,
     ReportReference,
-    SectionDraft,
+    ReportTemplateProfile,
+    TextRun,
     TimelineEntry,
     TimelineEntryKind,
 )
@@ -665,106 +670,53 @@ def incident_drive_healthcheck() -> bool:
 
 # --- Section writer ---
 
-_DRAFT_TITLE_SUFFIX = " - AI draft"
 _SUBHEADING_STYLE = "HEADING_3"
 
 # Only these delimit sections; deeper headings are content within one.
 _SECTION_HEADING_STYLES = frozenset({"HEADING_1", "HEADING_2"})
-_BANNER_PREFIX = "AI draft · generated"
 # Generated content is wrapped in named ranges under this prefix.
 _NAMED_RANGE_PREFIX = "incident_draft::"
-# "PR 1898", "PR #1898", "pr1898" -- how the model refers to a pull request in
-# prose once the original Slack link has been summarised away.
-# Every way a pull request can appear in drafted text: a full URL the model
-# copied through, an explicit "PR 1898"/"pull request 1898", or a bare
-# "#1898". Each becomes a hyperlink so no PR is named without a way to open
-# it.
-_PR_REFERENCE_PATTERN = re.compile(
-    r"(?P<url>https?://(?:www\.)?github\.com/[\w.-]+/[\w.-]+/pull/\d+)"
-    r"|\b(?:PRs?|pull requests?)\s*#?(?P<number>\d+)\b"
-    r"|(?<![\w/])#(?P<issue_number>\d+)\b",
-    re.IGNORECASE,
-)
-
-# (named range, insert index, block lines, inline text). Exactly one of the last
-# two is used: inline text is written on an existing label's line, block lines
-# become new paragraphs.
-_Placement = tuple[str, int, list[tuple[str, str]], str | None]
-
-# Line kinds produced by _render_body_lines.
-_SUBHEADING = "subheading"
-_BULLET = "bullet"
-_TEXT = "text"
-
-# Guidance every draft should carry under these headings. The report's own
-# copy can be missing it, so it is restored rather than assumed.
-_ENSURED_GUIDANCE = {
-    "detailedtimeline": (
-        "Provide a detailed incident timeline, in chronological order, timestamp with timezone(s). "
-        "Include any lead-up; start of impact; detection time; escalations, decisions, and changes; "
-        "and end of impact."
-    ),
-    "trigger": "Was there a clear trigger to the incident/outage? If not, leave it blank.",
-}
-
-# Impact's labelled groups, dropped from a drafted section when nothing fills
-# them rather than left as bare stubs.
-_REMOVE_WHEN_EMPTY_LABELS = frozenset(
-    {
-        "end-users",
-        "cds staff",
-        "other government department(s)",
-        "other",
-    }
-)
-
-# Metadata labels the template renders as bold headings, which makes them loom
-# over the content beneath. They are normalised to ordinary body text instead.
-# Some live in the preamble, others inside the Impact section, so they are
-# matched by label wherever they appear.
-_REGULAR_TEXT_LABELS = frozenset(
-    {
-        "start-of-impact time",
-        "detection time",
-        "end-of-impact time",
-        "on-call",
-        "author(s)",
-        "facilitators",
-        "end-users",
-        "cds staff",
-        "other government department(s)",
-        "other",
-    }
-)
 _REGULAR_LABEL_FONT_PT = 11
 
-# Labels the template may style as headings. A heading reading "Name: ..." is a
-# labelled value, not a section: drafting it as one wrote the value in again
-# beneath itself.
-_METADATA_LABELS = frozenset(
-    {
-        "name",
-        "team",
-        "date",
-        "slack channel",
-        "status",
-    }
-)
-
-# Normalised forms, so "Other government department(s)" matches regardless of
-# punctuation or spacing drift between the template and the model's output.
-_REGULAR_TEXT_LABEL_KEYS = frozenset(re.sub(r"[^a-z0-9]+", "", label) for label in _REGULAR_TEXT_LABELS)
-_REMOVE_WHEN_EMPTY_KEYS = frozenset(re.sub(r"[^a-z0-9]+", "", label) for label in _REMOVE_WHEN_EMPTY_LABELS)
-_KNOWN_LABEL_KEYS = _REGULAR_TEXT_LABEL_KEYS | frozenset(re.sub(r"[^a-z0-9]+", "", label) for label in _METADATA_LABELS)
+# (named range, insert index, block lines, inline runs). Exactly one of the last
+# two is used: inline runs are written on an existing label's line, blocks
+# become new paragraphs.
+_Placement = tuple[str, int, list[DraftBlock], tuple[TextRun, ...] | None]
 
 
-def read_document_sections(document_id: str) -> OperationResult[list[DocumentSection]]:
+def _label_key(label: str) -> str:
+    """Normalise a label for comparison: case, spacing and punctuation."""
+    return re.sub(r"[^a-z0-9]+", "", label.lower())
+
+
+@dataclass(frozen=True)
+class _LabelKeys:
+    """A profile's label sets in normalised form, so "Other government department(s)" matches
+    regardless of punctuation or spacing drift between the template and the model's output."""
+
+    regular_text: frozenset[str]
+    remove_when_empty: frozenset[str]
+    known: frozenset[str]
+
+
+def _label_keys(profile: ReportTemplateProfile) -> _LabelKeys:
+    """The normalised label sets of ``profile``."""
+    regular = frozenset(_label_key(label) for label in profile.regular_text_labels)
+    return _LabelKeys(
+        regular_text=regular,
+        remove_when_empty=frozenset(_label_key(label) for label in profile.remove_when_empty_labels),
+        known=regular | frozenset(_label_key(label) for label in profile.metadata_labels),
+    )
+
+
+def read_document_sections(document_id: str, profile: ReportTemplateProfile) -> OperationResult[list[DocumentSection]]:
     """Return the document's heading-delimited sections in document order.
 
     A paragraph styled ``HEADING_*`` starts a new section; every following
     paragraph's text accumulates as that section's instructions until the
     next heading. Text before the first heading is ignored (template
-    boilerplate: title, status, metadata table). A fetch the Docs API refuses
+    boilerplate: title, status, metadata table). A heading the profile names as a
+    labelled value is not a section. A fetch the Docs API refuses
     is its classified failure; an unusable response is a transient failure.
     Both are logged.
     """
@@ -786,6 +738,7 @@ def read_document_sections(document_id: str) -> OperationResult[list[DocumentSec
         return OperationResult.transient_error(message="The Docs API returned no document")
     document_data = cast("dict[str, Any]", document)
 
+    keys = _label_keys(profile)
     sections: list[DocumentSection] = []
     heading: str | None = None
     instruction_parts: list[str] = []
@@ -795,7 +748,7 @@ def read_document_sections(document_id: str) -> OperationResult[list[DocumentSec
         if not paragraph:
             continue
         text = _paragraph_text(paragraph)
-        if _is_section_heading(paragraph) and text.strip():
+        if _is_section_heading(paragraph, keys) and text.strip():
             if heading is not None:
                 sections.append(DocumentSection(heading=heading, instructions="".join(instruction_parts)))
             heading = text.strip()
@@ -810,9 +763,9 @@ def read_document_sections(document_id: str) -> OperationResult[list[DocumentSec
 
 def write_draft_document(
     source_document_id: str,
-    drafts: Sequence[SectionDraft],
-    fields: Sequence[DocumentField] = (),
-    links: Mapping[str, str] = {},
+    bodies: Sequence[DraftSectionBody],
+    fields: Sequence[DocumentField],
+    profile: ReportTemplateProfile,
 ) -> DraftWriteResult | None:
     """Write the draft as a filled-in copy of the incident report.
 
@@ -826,7 +779,7 @@ def write_draft_document(
     Each run creates a new draft document rather than rewriting one in place.
     Returns ``None`` on any failure; the source report is never written to.
     """
-    if not drafts and not fields:
+    if not bodies and not fields:
         return None
 
     # One Drive metadata call yields both the name and the parent folder;
@@ -835,7 +788,7 @@ def write_draft_document(
     title, folder = _source_name_and_folder(source_document_id)
 
     stamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M")
-    draft_title = f"{title}{_DRAFT_TITLE_SUFFIX} {stamp}"
+    draft_title = f"{title}{profile.title_suffix} {stamp}"
 
     # Every run starts from a pristine copy of the report. Editing a
     # long-lived draft in place meant each run inherited the last one's
@@ -865,7 +818,7 @@ def write_draft_document(
         return None
     document_data = cast("dict[str, Any]", document)
 
-    requests = _fill_section_requests(document_data, drafts, fields, links)
+    requests = _fill_section_requests(document_data, bodies, fields, profile)
     if not requests:
         logger.warning("incident_draft_no_sections_filled", document_id=document_id)
         return None
@@ -892,7 +845,7 @@ def write_draft_document(
     logger.info(
         "incident_draft_document_written",
         document_id=document_id,
-        filled_sections=sum(1 for d in drafts if d.is_drafted),
+        filled_sections=sum(1 for body in bodies if body.is_drafted),
     )
     return DraftWriteResult(document_id=document_id, created=True)
 
@@ -1012,11 +965,13 @@ class GoogleDocsIncidentReport:
             )
         return OperationResult.success()
 
-    async def read_sections(self, report: ReportReference) -> OperationResult[Sequence[DocumentSection]]:
+    async def read_sections(
+        self, report: ReportReference, profile: ReportTemplateProfile
+    ) -> OperationResult[Sequence[DocumentSection]]:
         """Return the report's sections in document order."""
         if report.system is not WorkplaceSystem.GOOGLE:
             return _unsupported(report)
-        read = await asyncio.to_thread(read_document_sections, report.vendor_id)
+        read = await asyncio.to_thread(read_document_sections, report.vendor_id, profile)
         if not read.is_success:
             return OperationResult.error(
                 status=read.status,
@@ -1029,14 +984,14 @@ class GoogleDocsIncidentReport:
     async def write_draft_copy(
         self,
         report: ReportReference,
-        drafts: Sequence[SectionDraft],
+        bodies: Sequence[DraftSectionBody],
         fields: Sequence[DocumentField],
-        links: Mapping[str, str],
+        profile: ReportTemplateProfile,
     ) -> OperationResult[DraftWriteResult]:
         """Write a new filled-in copy of the report beside it; failures are logged by the writer."""
         if report.system is not WorkplaceSystem.GOOGLE:
             return _unsupported(report)
-        written = await asyncio.to_thread(write_draft_document, report.vendor_id, drafts, fields, links)
+        written = await asyncio.to_thread(write_draft_document, report.vendor_id, bodies, fields, profile)
         if written is None:
             return OperationResult.transient_error(message="The draft copy could not be written")
         return OperationResult.success(data=written)
@@ -1107,7 +1062,7 @@ def _google_tenant() -> str | None:
     return tenant.customer_id if tenant is not None else None
 
 
-def _regular_label_requests(document: dict) -> list[dict[str, Any]]:
+def _regular_label_requests(document: dict, keys: _LabelKeys) -> list[dict[str, Any]]:
     """Build the requests turning each recognised label line into body text.
 
     Three things make a label loom: a heading named style, bold text, and an
@@ -1121,7 +1076,7 @@ def _regular_label_requests(document: dict) -> list[dict[str, Any]]:
             continue
         text = _paragraph_text(paragraph)
         label, separator, _ = text.partition(":")
-        if not separator or _label_key(label) not in _REGULAR_TEXT_LABEL_KEYS:
+        if not separator or _label_key(label) not in keys.regular_text:
             continue
 
         start, end = element.get("startIndex"), element.get("endIndex")
@@ -1174,9 +1129,9 @@ def _copy_source_document(source_document_id: str, draft_title: str, folder: str
 
 def _fill_section_requests(
     document: dict,
-    drafts: Sequence[SectionDraft],
-    fields: Sequence[DocumentField] = (),
-    links: Mapping[str, str] = {},
+    bodies: Sequence[DraftSectionBody],
+    fields: Sequence[DocumentField],
+    profile: ReportTemplateProfile,
 ) -> list[dict[str, Any]]:
     """Write each answered section's draft into the copied template.
 
@@ -1194,29 +1149,30 @@ def _fill_section_requests(
     so an edit higher in the document cannot invalidate indices already used
     below it; fields and the banner follow for the same reason.
     """
-    spans = _section_spans(document)
+    keys = _label_keys(profile)
+    spans = _section_spans(document, keys)
     generated = _generated_ranges(document)
-    answered = [d for d in drafts if d.is_drafted and d.heading in spans]
-    field_spans = _field_spans(document)
+    answered = [body for body in bodies if body.is_drafted and body.heading in spans]
+    field_spans = _field_spans(document, keys)
     fillable_fields = [f for f in fields if f.value.strip() and f.label in field_spans]
     # Restyling changes no text lengths, so it can lead the batch: it applies
     # against the snapshot every other edit was computed from, which saves
     # re-fetching the document for a second round trip.
-    requests: list[dict[str, Any]] = _regular_label_requests(document)
-    repairs = _doubled_value_repairs(document)
+    requests: list[dict[str, Any]] = _regular_label_requests(document, keys)
+    repairs = _collapsed_value_operations(document, profile.collapse_repeated_value)
     marker_blocks = _sre_bot_generated_timeline_spans(document)
     if not answered and not fillable_fields and not repairs and not marker_blocks:
         return []
 
     placements: list[_Placement] = []
     stale_blocks: list[tuple[int, int]] = []
-    for draft in answered:
-        section_placements = _placements_for(document, draft, spans[draft.heading], generated)
+    for body in answered:
+        section_placements = _placements_for(document, body, spans[body.heading], generated)
         placements.extend(section_placements)
-        stale_blocks.extend(_empty_label_spans(document, spans[draft.heading], section_placements))
-        stale_blocks.extend(_empty_bullet_spans(document, spans[draft.heading]))
+        stale_blocks.extend(_empty_label_spans(document, spans[body.heading], section_placements, keys))
+        stale_blocks.extend(_empty_bullet_spans(document, spans[body.heading]))
         protected = [span for name, _, _, _ in section_placements for span in generated.get(name, [])]
-        stale_blocks.extend(_stale_content_blocks(document, spans[draft.heading], protected))
+        stale_blocks.extend(_stale_content_blocks(document, spans[body.heading], protected))
 
     # Everything that touches the body is ordered bottom-up together, so an
     # edit higher up cannot invalidate indices already used below it.
@@ -1229,9 +1185,9 @@ def _fill_section_requests(
         for start, end in _merge_overlapping([*stale_blocks, *marker_blocks])
     ]
     operations.extend(repairs)
-    operations.extend(_ensured_guidance_operations(document, spans))
+    operations.extend(_missing_guidance_operations(document, spans, profile.ensured_guidance))
 
-    for name, insert_at, lines, inline_text in sorted(placements, key=lambda p: p[1], reverse=True):
+    for name, insert_at, blocks, inline_runs in sorted(placements, key=lambda p: p[1], reverse=True):
         placement_requests: list[dict[str, Any]] = []
         previous = generated.get(name, [])
         if previous:
@@ -1240,10 +1196,11 @@ def _fill_section_requests(
             for start, end in sorted(previous, reverse=True):
                 placement_requests.append({"deleteContentRange": {"range": {"startIndex": start, "endIndex": end}}})
 
-        if inline_text is not None:
+        if inline_runs is not None:
             # Written on the label's own line, after its colon.
+            inline_text = _runs_text(inline_runs)
             placement_requests.append({"insertText": {"location": {"index": insert_at}, "text": inline_text}})
-            placement_requests.extend(_pr_link_requests(inline_text, insert_at, links))
+            placement_requests.extend(_link_run_requests(inline_runs, insert_at))
             placement_requests.append(
                 {
                     "createNamedRange": {
@@ -1255,15 +1212,15 @@ def _fill_section_requests(
             operations.append((insert_at, placement_requests))
             continue
 
-        builder = _RequestBuilder(start_index=insert_at, links=links)
-        for text, kind in lines:
-            if kind == _SUBHEADING:
-                builder.insert(f"{text}\n", named_style=_SUBHEADING_STYLE)
+        builder = _RequestBuilder(start_index=insert_at)
+        for block in blocks:
+            if isinstance(block, HeadingBlock):
+                builder.insert(block.runs, named_style=_SUBHEADING_STYLE)
                 continue
             builder.insert(
-                f"{text}\n",
+                block.runs,
                 named_style="NORMAL_TEXT",
-                bullet=kind == _BULLET,
+                bullet=isinstance(block, BulletBlock),
             )
         placement_requests.extend(builder.build())
 
@@ -1293,7 +1250,7 @@ def _fill_section_requests(
     # written last. Every previous banner is removed first (highest index
     # first, so the deletions do not disturb one another), which also clears
     # any pile left by earlier runs.
-    existing_banners = _banner_spans(document)
+    existing_banners = _banner_spans(document, profile.banner_prefix)
     for banner_start, banner_end in sorted(existing_banners, reverse=True):
         requests.append({"deleteContentRange": {"range": {"startIndex": banner_start, "endIndex": banner_end}}})
     insert_at = min((start for start, _ in existing_banners), default=1)
@@ -1301,7 +1258,7 @@ def _fill_section_requests(
     generated_on = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     banner = _RequestBuilder(start_index=insert_at)
     banner.insert(
-        f"{_BANNER_PREFIX} {generated_on} · review every section before sharing\n",
+        (TextRun(f"{profile.banner_prefix} {generated_on}{profile.banner_suffix}"),),
         named_style="NORMAL_TEXT",
         italic=True,
         muted=True,
@@ -1312,7 +1269,7 @@ def _fill_section_requests(
 
 def _placements_for(
     document: dict,
-    draft: SectionDraft,
+    body: DraftSectionBody,
     span: tuple[int, int],
     generated: dict[str, list[tuple[int, int]]],
 ) -> list[_Placement]:
@@ -1328,70 +1285,86 @@ def _placements_for(
       beneath that label, without repeating it.
     - Anything left over forms one block at the end of the section.
     """
-    lines = _render_body_lines(draft.content, force_bullets=draft.as_list)
+    blocks = list(body.blocks)
     inline_labels = _inline_label_spans(document, span)
 
     placements: list[_Placement] = []
-    remainder: list[tuple[str, str]] = []
+    remainder: list[DraftBlock] = []
 
     # Action items belong in the template's table, which is where a reader
     # expects to assign a type, owner and priority. Rows are filled first;
     # anything that does not fit falls through to the bullets above it, so no
     # item is silently dropped.
     rows = _empty_table_rows(document, span)
-    if draft.as_list or rows:
+    if body.as_list or rows:
         logger.info(
             "incident_draft_table_scan",
-            heading=draft.heading,
+            heading=body.heading,
             section_span=span,
-            as_list=draft.as_list,
+            as_list=body.as_list,
             tables_in_section=_table_count(document, span),
             empty_rows=len(rows),
         )
-    if rows and draft.as_list:
-        items = [text for text, kind in lines if kind in (_BULLET, _TEXT) and text.strip()]
+    if rows and body.as_list:
+        items = [block for block in blocks if not isinstance(block, HeadingBlock) and block.text.strip()]
         for row_index, (item, cell_index) in enumerate(zip(items, rows, strict=False)):
-            name = f"{_NAMED_RANGE_PREFIX}{draft.heading}::row{row_index}"
-            placements.append((name, _placement_index(name, cell_index, generated), [], item))
-        placed = set(items[: len(rows)])
-        lines = [(text, kind) for text, kind in lines if text not in placed]
+            name = f"{_NAMED_RANGE_PREFIX}{body.heading}::row{row_index}"
+            placements.append((name, _placement_index(name, cell_index, generated), [], item.runs))
+        placed = {item.text for item in items[: len(rows)]}
+        blocks = [block for block in blocks if block.text not in placed]
 
-    for label, group in _group_by_subheading(lines):
-        if label:
-            remainder.append((label, _SUBHEADING))
+    for label, group in _group_by_heading(blocks):
+        if label is not None:
+            remainder.append(label)
 
-        for text, kind in group:
-            inline = _match_inline_label(text, inline_labels)
+        for block in group:
+            inline = _match_inline_label(block, inline_labels)
             if inline is None:
-                remainder.append((text, kind))
+                remainder.append(block)
                 continue
 
             inline_key, value = inline
-            name = f"{_NAMED_RANGE_PREFIX}{draft.heading}::{inline_key}"
+            name = f"{_NAMED_RANGE_PREFIX}{body.heading}::{inline_key}"
             value_start, _, has_value = inline_labels[inline_key]
             if has_value and name not in generated:
                 # The template filled this at incident creation (Name, Team,
                 # Date, Slack channel, Status). That value is authoritative;
                 # writing beside it is what duplicated the text.
                 continue
-            placements.append((name, _placement_index(name, value_start, generated), [], f" {value}"))
+            placements.append((name, _placement_index(name, value_start, generated), [], (TextRun(" "), *value)))
 
     if remainder:
-        name = f"{_NAMED_RANGE_PREFIX}{draft.heading}"
+        name = f"{_NAMED_RANGE_PREFIX}{body.heading}"
         content_end = _section_content_end(document, span)
         placements.append((name, _placement_index(name, content_end, generated), remainder, None))
     return placements
 
 
-def _match_inline_label(text: str, inline_labels: dict[str, tuple[int, int, bool]]) -> tuple[str, str] | None:
-    """Split ``"Label: value"`` when the template prints that label inline."""
+def _match_inline_label(
+    block: DraftBlock, inline_labels: dict[str, tuple[int, int, bool]]
+) -> tuple[str, tuple[TextRun, ...]] | None:
+    """Split a ``"Label: value"`` block into the label and the value's runs when the template prints that label inline."""
+    text = block.text
     label, separator, value = text.partition(":")
     if not separator:
         return None
     key = label.strip().lower()
     if key not in inline_labels or not value.strip():
         return None
-    return key, value.strip()
+    value_start = len(label) + 1 + (len(value) - len(value.lstrip()))
+    return key, _slice_runs(block.runs, value_start, value_start + len(value.strip()))
+
+
+def _slice_runs(runs: Sequence[TextRun], start: int, end: int) -> tuple[TextRun, ...]:
+    """The part of ``runs`` between the character offsets ``start`` and ``end``, links kept."""
+    sliced: list[TextRun] = []
+    offset = 0
+    for run in runs:
+        begin, finish = max(start - offset, 0), min(end - offset, len(run.text))
+        if begin < finish:
+            sliced.append(TextRun(run.text[begin:finish], run.url))
+        offset += len(run.text)
+    return tuple(sliced)
 
 
 def _inline_label_spans(document: dict, span: tuple[int, int]) -> dict[str, tuple[int, int, bool]]:
@@ -1490,15 +1463,16 @@ def _table_cell_insert_index(cell: dict) -> int | None:
     return None
 
 
-def _group_by_subheading(lines: list[tuple[str, str]]) -> list[tuple[str, list[tuple[str, str]]]]:
-    """Split classified lines into ``(subheading, following lines)`` groups."""
-    groups: list[tuple[str, list[tuple[str, str]]]] = [("", [])]
-    for text, kind in lines:
-        if kind == _SUBHEADING:
-            groups.append((text, []))
+def _group_by_heading(blocks: list[DraftBlock]) -> list[tuple[HeadingBlock | None, list[DraftBlock]]]:
+    """Split blocks into ``(heading, following blocks)`` groups; the first group may have no heading."""
+    groups: list[tuple[HeadingBlock | None, list[DraftBlock]]] = [(None, [])]
+    for block in blocks:
+        if isinstance(block, HeadingBlock):
+            # A heading with no text labels nothing and is dropped.
+            groups.append((block if block.text else None, []))
             continue
-        groups[-1][1].append((text, kind))
-    return [(label, group) for label, group in groups if label or group]
+        groups[-1][1].append(block)
+    return [(label, group) for label, group in groups if label is not None or group]
 
 
 def _guidance_spans(document: dict, span: tuple[int, int]) -> list[tuple[int, int]]:
@@ -1643,6 +1617,7 @@ def _empty_label_spans(
     document: dict,
     span: tuple[int, int],
     placements: Sequence[_Placement],
+    keys: _LabelKeys,
 ) -> list[tuple[int, int]]:
     """Spans of labels left with no value after filling a section.
 
@@ -1668,7 +1643,7 @@ def _empty_label_spans(
         text = _paragraph_text(paragraph)
         label, separator, value = text.partition(":")
         key = label.strip().lower()
-        if not separator or _label_key(label) not in _REMOVE_WHEN_EMPTY_KEYS:
+        if not separator or _label_key(label) not in keys.remove_when_empty:
             continue
         if key in filled or value.strip():
             continue
@@ -1676,9 +1651,10 @@ def _empty_label_spans(
     return spans
 
 
-def _ensured_guidance_operations(
+def _missing_guidance_operations(
     document: dict,
     spans: dict[str, tuple[int, int]],
+    guidance: Mapping[str, str],
 ) -> list[tuple[int, list[dict[str, Any]]]]:
     """Restore the template guidance a section is missing.
 
@@ -1688,12 +1664,12 @@ def _ensured_guidance_operations(
     """
     operations: list[tuple[int, list[dict[str, Any]]]] = []
     for heading, span in spans.items():
-        text = _ENSURED_GUIDANCE.get(_label_key(heading))
+        text = guidance.get(_label_key(heading))
         if not text or _has_guidance(document, span):
             continue
 
         builder = _RequestBuilder(start_index=span[0])
-        builder.insert(f"{text}\n", named_style="NORMAL_TEXT", italic=True, muted=True)
+        builder.insert((TextRun(text),), named_style="NORMAL_TEXT", italic=True, muted=True)
         operations.append((span[0], builder.build()))
     return operations
 
@@ -1783,15 +1759,12 @@ def _placement_index(name: str, default: int, generated: dict[str, list[tuple[in
     return default
 
 
-def _doubled_value_repairs(document: dict) -> list[tuple[int, list[dict[str, Any]]]]:
-    """Collapse ``Label: value value`` lines back to a single value.
+def _collapsed_value_operations(document: dict, collapse: Callable[[str], str | None]) -> list[tuple[int, list[dict[str, Any]]]]:
+    """Rewrite each ``Label: value`` line whose value ``collapse`` reduces to a single value.
 
-    Earlier versions wrote a value beside one the template already had, leaving
-    "Status: In Progress In Progress". That text is not inside a named range, so
-    nothing else can identify it as generated -- but a value repeated verbatim
-    is unambiguous, and repairing it is better than asking for the document to
-    be recreated. Only an exact doubling is touched; anything else is left
-    alone.
+    A value written twice is not inside a named range, so nothing else can
+    identify it as generated; ``collapse`` returns the single value for one it
+    recognises and ``None`` for anything else, which is left alone.
     """
     operations: list[tuple[int, list[dict[str, Any]]]] = []
     for element in _body_content(document):
@@ -1807,7 +1780,7 @@ def _doubled_value_repairs(document: dict) -> list[tuple[int, list[dict[str, Any
         if not separator or not _looks_like_label_line(text):
             continue
 
-        single = _halve_if_doubled(value)
+        single = collapse(value)
         if single is None:
             continue
 
@@ -1827,23 +1800,7 @@ def _doubled_value_repairs(document: dict) -> list[tuple[int, list[dict[str, Any
     return operations
 
 
-def _halve_if_doubled(value: str) -> str | None:
-    """Return the single value when ``value`` is one string written twice."""
-    stripped = value.strip()
-    if not stripped:
-        return None
-    for separator in (" ", ""):
-        remainder = len(stripped) - len(separator)
-        if remainder <= 0 or remainder % 2:
-            continue
-        half = remainder // 2
-        first, second = stripped[:half], stripped[half + len(separator) :]
-        if first and first == second:
-            return first
-    return None
-
-
-def _banner_spans(document: dict) -> list[tuple[int, int]]:
+def _banner_spans(document: dict, prefix: str) -> list[tuple[int, int]]:
     """Return the spans of *every* previous run's banner, in document order.
 
     All of them, not just the first: a document that already accumulated
@@ -1855,7 +1812,7 @@ def _banner_spans(document: dict) -> list[tuple[int, int]]:
         paragraph = element.get("paragraph")
         if not paragraph:
             continue
-        if not _paragraph_text(paragraph).lstrip().startswith(_BANNER_PREFIX):
+        if not _paragraph_text(paragraph).lstrip().startswith(prefix):
             continue
         start, end = element.get("startIndex"), element.get("endIndex")
         if isinstance(start, int) and isinstance(end, int) and end > start:
@@ -1863,7 +1820,7 @@ def _banner_spans(document: dict) -> list[tuple[int, int]]:
     return spans
 
 
-def _field_spans(document: dict) -> dict[str, tuple[int, int]]:
+def _field_spans(document: dict, keys: _LabelKeys) -> dict[str, tuple[int, int]]:
     """Map metadata labels to the ``(start, end)`` span of their value.
 
     Only the preamble above the first real section is scanned -- that is where
@@ -1883,7 +1840,7 @@ def _field_spans(document: dict) -> dict[str, tuple[int, int]]:
         if not paragraph:
             continue
         text = _paragraph_text(paragraph)
-        if _is_section_heading(paragraph) and text.strip():
+        if _is_section_heading(paragraph, keys) and text.strip():
             break  # the metadata block ends at the first real section
 
         label, separator, _ = text.partition(":")
@@ -1916,7 +1873,7 @@ def _generated_ranges(document: dict) -> dict[str, list[tuple[int, int]]]:
     return generated
 
 
-def _section_spans(document: dict) -> dict[str, tuple[int, int]]:
+def _section_spans(document: dict, keys: _LabelKeys) -> dict[str, tuple[int, int]]:
     """Map each heading to the ``(start, end)`` span of the body beneath it.
 
     A section's body runs from the end of its heading paragraph to the start of
@@ -1941,7 +1898,7 @@ def _section_spans(document: dict) -> dict[str, tuple[int, int]]:
         if not paragraph:
             continue
         text = _paragraph_text(paragraph).strip()
-        if not (_is_section_heading(paragraph) and text):
+        if not (_is_section_heading(paragraph, keys) and text):
             continue
 
         if heading is not None and start is not None and isinstance(element_start, int) and heading not in spans:
@@ -1959,15 +1916,14 @@ def _section_spans(document: dict) -> dict[str, tuple[int, int]]:
 class _RequestBuilder:
     """Accumulates ``batchUpdate`` requests while tracking the running index."""
 
-    def __init__(self, start_index: int = 1, links: Mapping[str, str] = {}) -> None:
+    def __init__(self, start_index: int = 1) -> None:
         self._requests: list[dict[str, Any]] = []
         self._bullets: list[tuple[int, int]] = []
         self._index = start_index
-        self._links = links
 
     def insert(
         self,
-        text: str,
+        runs: Sequence[TextRun],
         *,
         named_style: str,
         italic: bool = False,
@@ -1976,9 +1932,8 @@ class _RequestBuilder:
         bold: bool = False,
         indent_pt: int = 0,
     ) -> None:
-        """Insert ``text`` at the running index and style the range it occupies."""
-        if not text:
-            return
+        """Insert the runs as one paragraph at the running index and style the range it occupies."""
+        text = f"{_runs_text(runs)}\n"
         start, end = self._index, self._index + _utf16_len(text)
         self._requests.append({"insertText": {"location": {"index": start}, "text": text}})
         self._requests.append(_paragraph_style_request(start, end, named_style, indent_pt=indent_pt))
@@ -1986,7 +1941,7 @@ class _RequestBuilder:
             self._requests.append(_text_style_request(start, end, italic=italic, muted=muted, bold=bold))
         if bullet:
             self._bullets.append((start, end))
-        self._requests.extend(_pr_link_requests(text, start, self._links))
+        self._requests.extend(_link_run_requests(runs, start))
         self._index = end
 
     @property
@@ -2000,64 +1955,6 @@ class _RequestBuilder:
         return [*self._requests, *bullet_requests]
 
 
-def _render_body_lines(content: str, *, force_bullets: bool = False) -> list[tuple[str, str]]:
-    """Classify section content into ``(text, kind)`` lines.
-
-    ``kind`` is one of ``_SUBHEADING``, ``_BULLET`` or ``_TEXT``:
-
-    - A retrospective label ("What went wrong", "What went well", "Where we got
-      lucky") or any unbulleted line ending in a colon becomes a sub-heading,
-      rendered as ``HEADING_3`` with its trailing colon dropped.
-    - A line opening with ``-``, ``*`` or ``•`` becomes a real bullet with the
-      marker stripped, so list-shaped answers render as lists instead of
-      literal dashes.
-    - ``force_bullets`` bullets remaining lines too -- used for action items,
-      follow-ups and timelines, which belong in a list even when the model
-      returns them unmarked. Sub-headings still win over it.
-
-    Blank lines are dropped; an empty section yields a single blank line so the
-    heading still has a paragraph under it.
-    """
-    lines: list[tuple[str, str]] = []
-    for raw_line in content.strip().splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-
-        marker = re.match(r"^[-*•]\s+(.*)$", line)
-        if marker:
-            lines.append((_strip_markdown(marker.group(1)), _BULLET))
-            continue
-
-        text = _strip_markdown(line)
-        if _is_subheading(text):
-            lines.append((text.rstrip(":").strip(), _SUBHEADING))
-            continue
-
-        lines.append((text, _BULLET if force_bullets else _TEXT))
-    return lines or [("", _TEXT)]
-
-
-def _is_subheading(text: str) -> bool:
-    """Whether an unbulleted line introduces a group of points."""
-    stripped = text.rstrip(":").strip().lower()
-    # A short trailing-colon label, not a sentence that merely contains a colon.
-    return text.endswith(":") and len(stripped.split()) <= 6
-
-
-def _strip_markdown(text: str) -> str:
-    """Remove Markdown emphasis and heading markers from model output.
-
-    The prompt asks for plain text, but models still emit ``**bold**`` and
-    ``##`` headings, which Google Docs renders literally. Real styling comes
-    from named styles instead.
-    """
-    text = re.sub(r"^#{1,6}\s+", "", text)
-    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
-    text = re.sub(r"__(.+?)__", r"\1", text)
-    return text.strip()
-
-
 def _utf16_len(text: str) -> int:
     """Return the length of ``text`` in UTF-16 code units.
 
@@ -2068,31 +1965,31 @@ def _utf16_len(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
-def _pr_link_requests(text: str, start: int, links: Mapping[str, str]) -> list[dict[str, Any]]:
-    """Hyperlink every pull request the drafted text names.
+def _runs_text(runs: Sequence[TextRun]) -> str:
+    """The text of ``runs`` with the run boundaries removed."""
+    return "".join(run.text for run in runs)
 
-    A URL written out in the text links to itself; a "PR 1898" or "#1898"
-    reference links to the URL the service resolved for that number. Only a
-    reference the service could not resolve at all is left as plain text -- a
-    wrong link is worse than none.
+
+def _link_run_requests(runs: Sequence[TextRun], start: int) -> list[dict[str, Any]]:
+    """Hyperlink every run that carries a URL, over exactly the run's own text.
+
+    ``start`` is the document index the runs' text is inserted at.
     """
     requests: list[dict[str, Any]] = []
-    for match in _PR_REFERENCE_PATTERN.finditer(text):
-        url = match.group("url") or links.get(match.group("number") or match.group("issue_number") or "")
-        if not url:
-            continue
-        requests.append(
-            {
-                "updateTextStyle": {
-                    "range": {
-                        "startIndex": start + _utf16_len(text[: match.start()]),
-                        "endIndex": start + _utf16_len(text[: match.end()]),
-                    },
-                    "textStyle": {"link": {"url": url}},
-                    "fields": "link",
+    offset = start
+    for run in runs:
+        end = offset + _utf16_len(run.text)
+        if run.url:
+            requests.append(
+                {
+                    "updateTextStyle": {
+                        "range": {"startIndex": offset, "endIndex": end},
+                        "textStyle": {"link": {"url": run.url}},
+                        "fields": "link",
+                    }
                 }
-            }
-        )
+            )
+        offset = end
     return requests
 
 
@@ -2197,7 +2094,7 @@ def _is_heading(paragraph: dict) -> bool:
     return _heading_style(paragraph).startswith("HEADING")
 
 
-def _is_section_heading(paragraph: dict) -> bool:
+def _is_section_heading(paragraph: dict, keys: _LabelKeys) -> bool:
     """Whether a paragraph starts a top-level section of the report.
 
     Only ``HEADING_1``/``HEADING_2`` delimit sections. Deeper headings are
@@ -2213,20 +2110,15 @@ def _is_section_heading(paragraph: dict) -> bool:
     """
     if _heading_style(paragraph) not in _SECTION_HEADING_STYLES:
         return False
-    return not _is_label_heading(_paragraph_text(paragraph))
+    return not _is_label_heading(_paragraph_text(paragraph), keys)
 
 
-def _is_label_heading(text: str) -> bool:
+def _is_label_heading(text: str, keys: _LabelKeys) -> bool:
     """Whether a heading is a ``Label:`` line rather than a section title."""
     label, separator, _ = text.partition(":")
     if not separator:
         return False
-    return _label_key(label) in _KNOWN_LABEL_KEYS
-
-
-def _label_key(label: str) -> str:
-    """Normalise a label for comparison: case, spacing and punctuation."""
-    return re.sub(r"[^a-z0-9]+", "", label.lower())
+    return _label_key(label) in keys.known
 
 
 def _heading_style(paragraph: dict) -> str:

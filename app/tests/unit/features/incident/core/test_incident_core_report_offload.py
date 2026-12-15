@@ -23,6 +23,7 @@ from contracts.workplace import WorkplaceSystem
 from features.incident.common.settings import IncidentCoreSettings
 from features.incident.core.adapters import google_docs
 from features.incident.core.api import MessageReference, ReportReference, SectionDraft, TimelineEntry
+from features.incident.postmortem.domain import DEFAULT_REPORT_PROFILE, draft_body
 
 pytestmark = pytest.mark.unit
 
@@ -56,8 +57,8 @@ CALLS: dict[str, ReportCall] = {
     "list_placements": lambda report: report.list_placements(),
     "create_from_template": lambda report: report.create_from_template("2026-11-16 Incident"),
     "replace_placeholders": lambda report: report.replace_placeholders(REPORT, {"{{title}}": "Outage"}),
-    "read_sections": lambda report: report.read_sections(REPORT),
-    "write_draft_copy": lambda report: report.write_draft_copy(REPORT, [DRAFT], [], {}),
+    "read_sections": lambda report: report.read_sections(REPORT, DEFAULT_REPORT_PROFILE),
+    "write_draft_copy": lambda report: report.write_draft_copy(REPORT, [draft_body(DRAFT, {})], [], DEFAULT_REPORT_PROFILE),
     "append_timeline_entry": lambda report: report.append_timeline_entry(REPORT, ENTRY),
     "remove_timeline_entry": lambda report: report.remove_timeline_entry(REPORT, MESSAGE),
 }

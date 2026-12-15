@@ -11,15 +11,32 @@ clock or does I/O: ``now``, the holidays and the calendars' answers are passed i
 
 ``DraftedDocument`` is what a report draft run produced, and ``AI_AUTHOR`` the
 author the draft names.
+
+The draft's rules are pure functions here as well: model text becomes neutral blocks
+(``render_blocks``, ``draft_body``), a pull-request reference becomes a link run, a
+doubled value collapses (``single_value_if_doubled``), and ``DEFAULT_REPORT_PROFILE``
+names the report template's labels, guidance and the draft's title and banner wording.
+Writing the blocks into a document is the incident core report's job.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
-from features.incident.core.api import AttendeeBusy
+from features.incident.core.api import (
+    AttendeeBusy,
+    BulletBlock,
+    DraftBlock,
+    DraftSectionBody,
+    HeadingBlock,
+    ParagraphBlock,
+    ReportTemplateProfile,
+    SectionDraft,
+    TextRun,
+)
 
 
 class Availability(StrEnum):
@@ -312,3 +329,193 @@ class DraftedDocument:
     drafted_headings: tuple[str, ...]
     unanswered_headings: tuple[str, ...]
     partial: bool = False
+
+
+# Every way a pull request can appear in drafted text: a full URL the model
+# copied through, an explicit "PR 1898"/"pull request 1898", or a bare
+# "#1898". Each becomes a hyperlink so no PR is named without a way to open
+# it.
+_PR_REFERENCE_PATTERN = re.compile(
+    r"(?P<url>https?://(?:www\.)?github\.com/[\w.-]+/[\w.-]+/pull/\d+)"
+    r"|\b(?:PRs?|pull requests?)\s*#?(?P<number>\d+)\b"
+    r"|(?<![\w/])#(?P<issue_number>\d+)\b",
+    re.IGNORECASE,
+)
+_BULLET_MARKER_PATTERN = re.compile(r"^[-*•]\s+(.*)$")
+# The longest label, in words, that still reads as a sub-heading rather than a sentence.
+_SUBHEADING_MAX_WORDS = 6
+
+# Guidance every draft should carry under these headings. The report's own
+# copy can be missing it, so it is restored rather than assumed.
+_ENSURED_GUIDANCE = {
+    "detailedtimeline": (
+        "Provide a detailed incident timeline, in chronological order, timestamp with timezone(s). "
+        "Include any lead-up; start of impact; detection time; escalations, decisions, and changes; "
+        "and end of impact."
+    ),
+    "trigger": "Was there a clear trigger to the incident/outage? If not, leave it blank.",
+}
+
+# Impact's labelled groups, dropped from a drafted section when nothing fills
+# them rather than left as bare stubs.
+_REMOVE_WHEN_EMPTY_LABELS = frozenset(
+    {
+        "end-users",
+        "cds staff",
+        "other government department(s)",
+        "other",
+    }
+)
+
+# Metadata labels the template renders as bold headings, which makes them loom
+# over the content beneath. They are normalised to ordinary body text instead.
+# Some live in the preamble, others inside the Impact section, so they are
+# matched by label wherever they appear.
+_REGULAR_TEXT_LABELS = frozenset(
+    {
+        "start-of-impact time",
+        "detection time",
+        "end-of-impact time",
+        "on-call",
+        "author(s)",
+        "facilitators",
+        "end-users",
+        "cds staff",
+        "other government department(s)",
+        "other",
+    }
+)
+
+# Labels the template may style as headings. A heading reading "Name: ..." is a
+# labelled value, not a section: drafting it as one wrote the value in again
+# beneath itself.
+_METADATA_LABELS = frozenset(
+    {
+        "name",
+        "team",
+        "date",
+        "slack channel",
+        "status",
+    }
+)
+
+
+def single_value_if_doubled(value: str) -> str | None:
+    """Return the single value when ``value`` is one string written twice, else ``None``.
+
+    Earlier versions wrote a value beside one the template already had, leaving
+    "Status: In Progress In Progress". Only an exact doubling, with or without a
+    space between the halves, is recognised.
+    """
+    stripped = value.strip()
+    if not stripped:
+        return None
+    for separator in (" ", ""):
+        remainder = len(stripped) - len(separator)
+        if remainder <= 0 or remainder % 2:
+            continue
+        half = remainder // 2
+        first, second = stripped[:half], stripped[half + len(separator) :]
+        if first and first == second:
+            return first
+    return None
+
+
+DEFAULT_REPORT_PROFILE = ReportTemplateProfile(
+    remove_when_empty_labels=_REMOVE_WHEN_EMPTY_LABELS,
+    regular_text_labels=_REGULAR_TEXT_LABELS,
+    metadata_labels=_METADATA_LABELS,
+    ensured_guidance=_ENSURED_GUIDANCE,
+    title_suffix=" - AI draft",
+    banner_prefix="AI draft · generated",
+    banner_suffix=" · review every section before sharing",
+    collapse_repeated_value=single_value_if_doubled,
+)
+
+
+def draft_body(draft: SectionDraft, links: Mapping[str, str]) -> DraftSectionBody:
+    """The blocks of ``draft``'s text, with the pull requests ``links`` resolves made into link runs."""
+    return DraftSectionBody(
+        heading=draft.heading,
+        blocks=render_blocks(draft.content, force_bullets=draft.as_list, links=links),
+        is_drafted=draft.is_drafted,
+        as_list=draft.as_list,
+    )
+
+
+def render_blocks(content: str, *, force_bullets: bool = False, links: Mapping[str, str] = {}) -> tuple[DraftBlock, ...]:
+    """Classify section content into blocks, one per non-blank line.
+
+    - A retrospective label ("What went wrong", "What went well", "Where we got
+      lucky") or any unbulleted line ending in a colon becomes a heading, with
+      its trailing colon dropped.
+    - A line opening with ``-``, ``*`` or ``•`` becomes a bullet with the marker
+      stripped, so list-shaped answers render as lists instead of literal dashes.
+    - ``force_bullets`` bullets remaining lines too -- used for action items,
+      follow-ups and timelines, which belong in a list even when the model
+      returns them unmarked. Headings still win over it.
+
+    Blank lines are dropped; empty content yields a single blank paragraph so the
+    heading still has a line under it.
+    """
+    blocks: list[DraftBlock] = []
+    for raw_line in content.strip().splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+
+        marker = _BULLET_MARKER_PATTERN.match(line)
+        if marker:
+            blocks.append(BulletBlock(link_runs(_strip_markdown(marker.group(1)), links)))
+            continue
+
+        text = _strip_markdown(line)
+        if _is_subheading(text):
+            blocks.append(HeadingBlock(link_runs(text.rstrip(":").strip(), links)))
+            continue
+
+        runs = link_runs(text, links)
+        blocks.append(BulletBlock(runs) if force_bullets else ParagraphBlock(runs))
+    return tuple(blocks) or (ParagraphBlock((TextRun(""),)),)
+
+
+def link_runs(text: str, links: Mapping[str, str]) -> tuple[TextRun, ...]:
+    """Split ``text`` into runs, making a link of every pull request it names.
+
+    A URL written out in the text links to itself; a "PR 1898" or "#1898" reference
+    links to the URL ``links`` holds for that number. A reference ``links`` cannot
+    resolve stays plain text -- a wrong link is worse than none.
+    """
+    runs: list[TextRun] = []
+    cursor = 0
+    for match in _PR_REFERENCE_PATTERN.finditer(text):
+        url = match.group("url") or links.get(match.group("number") or match.group("issue_number") or "")
+        if not url:
+            continue
+        if match.start() > cursor:
+            runs.append(TextRun(text[cursor : match.start()]))
+        runs.append(TextRun(match.group(0), url))
+        cursor = match.end()
+    if cursor < len(text) or not runs:
+        runs.append(TextRun(text[cursor:]))
+    return tuple(runs)
+
+
+def _is_subheading(text: str) -> bool:
+    """Whether an unbulleted line introduces a group of points."""
+    stripped = text.rstrip(":").strip().lower()
+    # A short trailing-colon label, not a sentence that merely contains a colon.
+    return text.endswith(":") and len(stripped.split()) <= _SUBHEADING_MAX_WORDS
+
+
+def _strip_markdown(text: str) -> str:
+    """Remove Markdown emphasis and heading markers from model output.
+
+    The prompt asks for plain text, but models still emit ``**bold**`` and
+    ``##`` headings, which render literally in a document. Real styling comes
+    from the blocks' kinds instead.
+    """
+    text = re.sub(r"^#{1,6}\s+", "", text)
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+    text = re.sub(r"__(.+?)__", r"\1", text)
+    return text.strip()

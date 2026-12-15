@@ -21,6 +21,7 @@ from contracts.workplace import WorkplaceSystem
 from features.incident.common.settings import IncidentCoreSettings
 from features.incident.core.adapters import google_docs, google_meet
 from features.incident.core.api import MessageReference, ReportReference, SectionDraft, TimelineEntry
+from features.incident.postmortem.domain import DEFAULT_REPORT_PROFILE, draft_body
 
 pytestmark = pytest.mark.unit
 
@@ -84,8 +85,8 @@ async def test_every_report_operation_builds_its_services_with_scopes_only(facto
 
     await report.create_from_template("Incident")
     await report.replace_placeholders(REPORT, {"a": "b"})
-    await report.read_sections(REPORT)
-    await report.write_draft_copy(REPORT, [SectionDraft("Summary", "x", True)], (), {})
+    await report.read_sections(REPORT, DEFAULT_REPORT_PROFILE)
+    await report.write_draft_copy(REPORT, [draft_body(SectionDraft("Summary", "x", True), {})], (), DEFAULT_REPORT_PROFILE)
     await report.append_timeline_entry(
         REPORT, TimelineEntry("I0", "e1", datetime(2025, 10, 2, tzinfo=UTC), "Jane Doe", "first", MESSAGE)
     )

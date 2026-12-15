@@ -30,6 +30,7 @@ from features.incident.common.vocabulary import IncidentStatus
 from features.incident.core.adapters import google_docs
 from features.incident.core.adapters.in_memory import InMemoryIncidentReport
 from features.incident.core.api import DocumentSection, IncidentReport, ReportPlacement, ReportReference, SectionDraft
+from features.incident.postmortem.domain import DEFAULT_REPORT_PROFILE, draft_body
 
 pytestmark = pytest.mark.unit
 
@@ -193,7 +194,7 @@ async def test_a_created_report_reads_back_its_template_sections_in_order(report
     if isinstance(report_interface, InMemoryIncidentReport):
         report_interface.seed_sections(report, [DocumentSection("Summary", "What happened.\n"), DocumentSection("Impact", "")])
 
-    sections = await report_interface.read_sections(report)
+    sections = await report_interface.read_sections(report, DEFAULT_REPORT_PROFILE)
 
     assert sections.is_success
     assert [section.heading for section in sections.data or ()] == ["Summary", "Impact"]
@@ -209,7 +210,7 @@ async def test_placeholders_on_a_created_report_succeed(report_interface: Incide
     "call",
     [
         pytest.param(lambda r, ref: r.replace_placeholders(ref, {"a": "b"}), id="replace_placeholders"),
-        pytest.param(lambda r, ref: r.read_sections(ref), id="read_sections"),
+        pytest.param(lambda r, ref: r.read_sections(ref, DEFAULT_REPORT_PROFILE), id="read_sections"),
     ],
 )
 async def test_an_unknown_google_report_is_not_found(
@@ -226,8 +227,13 @@ async def test_an_unknown_google_report_is_not_found(
     "call",
     [
         pytest.param(lambda r, ref: r.replace_placeholders(ref, {"a": "b"}), id="replace_placeholders"),
-        pytest.param(lambda r, ref: r.read_sections(ref), id="read_sections"),
-        pytest.param(lambda r, ref: r.write_draft_copy(ref, [SectionDraft("Summary", "x", True)], (), {}), id="write_draft_copy"),
+        pytest.param(lambda r, ref: r.read_sections(ref, DEFAULT_REPORT_PROFILE), id="read_sections"),
+        pytest.param(
+            lambda r, ref: r.write_draft_copy(
+                ref, [draft_body(SectionDraft("Summary", "x", True), {})], (), DEFAULT_REPORT_PROFILE
+            ),
+            id="write_draft_copy",
+        ),
     ],
 )
 async def test_a_report_of_another_system_is_unsupported(
@@ -242,7 +248,7 @@ async def test_a_report_of_another_system_is_unsupported(
 async def test_a_draft_copy_with_nothing_to_write_fails(report_interface: IncidentReport) -> None:
     report = await _created(report_interface)
 
-    assert not (await report_interface.write_draft_copy(report, [], (), {})).is_success
+    assert not (await report_interface.write_draft_copy(report, [], (), DEFAULT_REPORT_PROFILE)).is_success
 
 
 def test_the_link_is_the_stored_url_and_none_without_one(report_interface: IncidentReport) -> None:

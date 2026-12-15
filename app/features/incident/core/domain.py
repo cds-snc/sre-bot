@@ -1,6 +1,6 @@
 """Domain types every incident subdomain works on."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime
 from enum import Enum, StrEnum
@@ -596,6 +596,95 @@ class SectionDraft:
     content: str
     is_drafted: bool
     as_list: bool = False
+
+
+@dataclass(frozen=True)
+class TextRun:
+    """A stretch of text inside a block, optionally a hyperlink.
+
+    A run carrying ``url`` is written as a link to it; a run without one is plain text.
+    """
+
+    text: str
+    url: str | None = None
+
+
+@dataclass(frozen=True)
+class _TextBlock:
+    """The runs of one paragraph-shaped block of a drafted section."""
+
+    runs: tuple[TextRun, ...]
+
+    @property
+    def text(self) -> str:
+        """The block's text with the run boundaries removed."""
+        return "".join(run.text for run in self.runs)
+
+
+@dataclass(frozen=True)
+class HeadingBlock(_TextBlock):
+    """A short label introducing the points that follow it."""
+
+
+@dataclass(frozen=True)
+class ParagraphBlock(_TextBlock):
+    """A line of body text."""
+
+
+@dataclass(frozen=True)
+class BulletBlock(_TextBlock):
+    """An item of a bulleted list."""
+
+
+type DraftBlock = HeadingBlock | ParagraphBlock | BulletBlock
+
+
+@dataclass(frozen=True)
+class DraftSectionBody:
+    """A section of the drafted document as blocks, ready to write without further interpretation.
+
+    Attributes:
+        heading: The report's section heading the blocks belong under.
+        blocks: The section's content in order.
+        is_drafted: Whether the blocks are an answer; otherwise they carry the template's own
+            guidance and the section is left as the template has it.
+        as_list: Whether the section reads as a list (action items, follow-ups, timelines), so a
+            table in the section is filled row by row from its items.
+    """
+
+    heading: str
+    blocks: tuple[DraftBlock, ...]
+    is_drafted: bool
+    as_list: bool = False
+
+
+@dataclass(frozen=True)
+class ReportTemplateProfile:
+    """What a report template needs applied when its draft copy is written.
+
+    The label sets hold human-readable labels; the writer compares them ignoring case, spacing
+    and punctuation.
+
+    Attributes:
+        remove_when_empty_labels: Labelled lines of a drafted section dropped when nothing fills them.
+        regular_text_labels: Labels the template styles as headings, reset to ordinary body text.
+        metadata_labels: Labels the template may style as headings that are a labelled value, not a section.
+        ensured_guidance: Guidance restored under a section that lacks it, keyed by the normalised heading.
+        title_suffix: Appended to the source report's title to name the draft copy.
+        banner_prefix: Opening words of the banner on top of a draft, which identify earlier banners to replace.
+        banner_suffix: Closing words of the banner, after the time it was generated.
+        collapse_repeated_value: Returns the single value when a labelled value is one string written twice,
+            ``None`` otherwise.
+    """
+
+    remove_when_empty_labels: frozenset[str]
+    regular_text_labels: frozenset[str]
+    metadata_labels: frozenset[str]
+    ensured_guidance: Mapping[str, str]
+    title_suffix: str
+    banner_prefix: str
+    banner_suffix: str
+    collapse_repeated_value: Callable[[str], str | None]
 
 
 @dataclass(frozen=True)

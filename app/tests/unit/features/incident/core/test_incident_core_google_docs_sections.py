@@ -9,12 +9,19 @@ from googleapiclient.errors import HttpError
 from contracts.operations.status import OperationStatus
 from features.incident.core.adapters.google_docs import _merge_overlapping, read_document_sections, write_draft_document
 from features.incident.core.api import DocumentField, DocumentSection, SectionDraft
+from features.incident.postmortem.domain import DEFAULT_REPORT_PROFILE, draft_body
 from integrations.google_workspace import client as google_workspace_client
 
 pytestmark = pytest.mark.unit
 
 _CLIENT = "features.incident.core.adapters.google_docs.google_workspace_client"
 _RESOURCES = "features.incident.core.adapters.google_docs.get_incident_core_settings"
+
+
+def _write_draft(document_id, drafts, fields=(), links=None):
+    """Write ``drafts`` as section bodies, with the pull requests ``links`` resolves linked, under the template profile."""
+    bodies = [draft_body(draft, links or {}) for draft in drafts]
+    return write_draft_document(document_id, bodies, fields, DEFAULT_REPORT_PROFILE)
 
 
 def _utf16_units(text: str) -> int:
@@ -104,7 +111,7 @@ def _document() -> dict:
 class TestReadSections:
     def test_parses_headings_with_their_instruction_text(self, docs_service):
         docs_service.documents.return_value.get.return_value.execute.return_value = _document()
-        sections = read_document_sections("D1").data or []
+        sections = read_document_sections("D1", DEFAULT_REPORT_PROFILE).data or []
 
         assert sections == [
             DocumentSection(heading="Trigger", instructions="Describe what caused the incident to begin.\n"),
@@ -114,13 +121,13 @@ class TestReadSections:
 
     def test_an_unusable_fetch_is_a_transient_failure(self, docs_service):
         docs_service.documents.return_value.get.return_value.execute.return_value = None
-        assert read_document_sections("D1").status is OperationStatus.TRANSIENT_ERROR
+        assert read_document_sections("D1", DEFAULT_REPORT_PROFILE).status is OperationStatus.TRANSIENT_ERROR
 
     @pytest.mark.parametrize("status", [404, 403, 503])
     def test_a_fetch_http_error_is_its_classified_failure(self, docs_service, google_client, status):
         docs_service.documents.return_value.get.return_value.execute.side_effect = _http_error(status)
         google_client.classify_google_error.side_effect = google_workspace_client.classify_google_error
-        result = read_document_sections("D1")
+        result = read_document_sections("D1", DEFAULT_REPORT_PROFILE)
 
         assert result.status is google_workspace_client.classify_google_error(_http_error(status))[0]
 
@@ -230,7 +237,7 @@ def _write(docs_service, drafts, *, fields=()):
     """Run write_draft_document against a copied template and return requests."""
     docs_service.documents.return_value.get.return_value.execute.return_value = _template_document()
     docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-    written = write_draft_document("D1", drafts, fields)
+    written = _write_draft("D1", drafts, fields)
     # The first batch is the content fill; a second, cosmetic batch shrinks the
     # metadata labels afterwards.
     return written, _batch_requests(docs_service)
@@ -263,14 +270,14 @@ class TestWriteDraftDocument:
         docs_service.documents.return_value.get.return_value.execute.side_effect = _http_error(status)
         google_client.classify_google_error.side_effect = google_workspace_client.classify_google_error
         drafts = [SectionDraft(heading="Summary", content="x", is_drafted=True)]
-        assert write_draft_document("D1", drafts) is None
+        assert _write_draft("D1", drafts) is None
 
     @pytest.mark.parametrize("status", [404, 403, 503])
     def test_populate_http_error_returns_none(self, docs_service, google_client, status):
         docs_service.documents.return_value.batchUpdate.return_value.execute.side_effect = _http_error(status)
         google_client.classify_google_error.side_effect = google_workspace_client.classify_google_error
         drafts = [SectionDraft(heading="Summary", content="x", is_drafted=True)]
-        assert write_draft_document("D1", drafts) is None
+        assert _write_draft("D1", drafts) is None
 
     def test_copies_the_source_report_rather_than_building_a_blank_doc(self, drive_service, docs_service):
         drafts = [SectionDraft(heading="Summary", content="Checkout was down.", is_drafted=True)]
@@ -319,7 +326,7 @@ class TestWriteDraftDocument:
                 get_response={"name": "testing draft functionality", "parents": ["FOLDER1"]},
             )
             mock_client.classify_google_error.return_value = (OperationStatus.TRANSIENT_ERROR, "503", None)
-            written = write_draft_document("D1", drafts)
+            written = _write_draft("D1", drafts)
 
         assert written is None
         docs_service.documents.return_value.batchUpdate.assert_not_called()
@@ -333,7 +340,7 @@ class TestWriteDraftDocument:
             google_client.get_drive_service.return_value = service
             google_client.classify_google_error.return_value = (OperationStatus.NOT_FOUND, "404", None)
             mock_resources.return_value.folder_id = "FALLBACK_FOLDER"
-            written = write_draft_document("D1", drafts)
+            written = _write_draft("D1", drafts)
 
         assert written is not None
         assert _copy_request(service)["body"]["parents"] == ["FALLBACK_FOLDER"]
@@ -506,7 +513,7 @@ class TestMetadataFields:
 
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        written = write_draft_document("D1", [], fields)
+        written = _write_draft("D1", [], fields)
 
         assert written is None
 
@@ -565,7 +572,7 @@ class TestRegularTextLabels:
         """The pass is cosmetic; a draft that exists beats one that errored."""
         docs_service.documents.return_value.get.return_value.execute.return_value = _template_document()
         docs_service.documents.return_value.batchUpdate.return_value.execute.side_effect = [{}, None]
-        written = write_draft_document("D1", [SectionDraft(heading="Summary", content="x", is_drafted=True)])
+        written = _write_draft("D1", [SectionDraft(heading="Summary", content="x", is_drafted=True)])
 
         assert written is not None
         assert written.document_id == "NEW1"
@@ -592,7 +599,7 @@ class TestBannerAccumulation:
         drafts = [SectionDraft(heading="Summary", content="Checkout was down.", is_drafted=True)]
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts)
+        _write_draft("D1", drafts)
         return _batch_requests(docs_service)
 
     def test_every_stale_banner_is_deleted(self, docs_service):
@@ -654,7 +661,7 @@ class TestInlineLabelValues:
         document = self._impact_template()
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts)
+        _write_draft("D1", drafts)
         return document, _batch_requests(docs_service)
 
     _CONTENT = (
@@ -732,7 +739,7 @@ class TestEmptyImpactLabels:
         document = document or self._impact_document()
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts)
+        _write_draft("D1", drafts)
         return document, _batch_requests(docs_service)
 
     @staticmethod
@@ -792,7 +799,7 @@ class TestPullRequestHyperlinks:
         drafts = [SectionDraft(heading="Summary", content=content, is_drafted=True)]
         docs_service.documents.return_value.get.return_value.execute.return_value = _template_document()
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts, (), links)
+        _write_draft("D1", drafts, (), links)
         return _batch_requests(docs_service)
 
     @staticmethod
@@ -898,7 +905,7 @@ class TestEnsuredGuidance:
     def _run(self, docs_service, document, drafts):
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts)
+        _write_draft("D1", drafts)
         return _batch_requests(docs_service)
 
     def test_missing_guidance_is_restored_under_both_headings(self, docs_service):
@@ -984,7 +991,7 @@ class TestPreFilledMetadataIsNotDuplicated:
         drafts = [SectionDraft(heading="Impact", content=content, is_drafted=True)]
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts)
+        _write_draft("D1", drafts)
         return document, _batch_requests(docs_service)
 
     def test_a_label_that_already_has_a_value_is_not_written_beside(self, docs_service):
@@ -1028,7 +1035,7 @@ class TestPreFilledMetadataIsNotDuplicated:
 
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts)
+        _write_draft("D1", drafts)
 
         requests = _batch_requests(docs_service)
         deletes = [r["deleteContentRange"]["range"] for r in requests if "deleteContentRange" in r]
@@ -1076,7 +1083,7 @@ class TestStaleSectionContentSweep:
         drafts = [SectionDraft(heading="Summary", content="A newer, tighter summary.", is_drafted=True)]
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts)
+        _write_draft("D1", drafts)
         return _batch_requests(docs_service)
 
     @staticmethod
@@ -1142,7 +1149,7 @@ class TestLabelHeadingsAreNotSections:
 
     def test_labelled_headings_are_not_offered_as_sections(self, docs_service):
         docs_service.documents.return_value.get.return_value.execute.return_value = self._document()
-        sections = read_document_sections("D1").data or []
+        sections = read_document_sections("D1", DEFAULT_REPORT_PROFILE).data or []
 
         headings = [s.heading for s in sections]
         assert headings == ["Impact", "Summary"]
@@ -1166,7 +1173,7 @@ class TestLabelHeadingsAreNotSections:
 
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts)
+        _write_draft("D1", drafts)
 
         requests = _batch_requests(docs_service)
         placed = {r["insertText"]["text"].strip(): r["insertText"]["location"]["index"] for r in requests if "insertText" in r}
@@ -1182,7 +1189,7 @@ class TestLabelHeadingsAreNotSections:
         """Otherwise "Other:" looms over "End-users:" beside it."""
         docs_service.documents.return_value.get.return_value.execute.return_value = self._document()
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", [SectionDraft(heading="Summary", content="x", is_drafted=True)])
+        _write_draft("D1", [SectionDraft(heading="Summary", content="x", is_drafted=True)])
 
         styling = _batch_requests(docs_service)
         styles = [r["updateParagraphStyle"]["paragraphStyle"]["namedStyleType"] for r in styling if "updateParagraphStyle" in r]
@@ -1216,13 +1223,13 @@ class TestMetadataBlockBelowLabelHeadings:
 
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", [], (), {})
+        _write_draft("D1", [], (), {})
         requests = _batch_requests(docs_service)
         assert requests == []  # nothing to write without fields
 
         docs_service.documents.return_value.batchUpdate.reset_mock()
         docs_service.documents.return_value.get.return_value.execute.return_value = self._document()
-        write_draft_document("D1", [], fields, {})
+        _write_draft("D1", [], fields, {})
 
         requests = _batch_requests(docs_service)
         inserted = _inserted_text(requests)
@@ -1241,7 +1248,7 @@ class TestMetadataBlockBelowLabelHeadings:
 
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        written = write_draft_document("D1", [], [DocumentField(label="Note", value="should not be written")], {})
+        written = _write_draft("D1", [], [DocumentField(label="Note", value="should not be written")], {})
 
         assert written is None
 
@@ -1264,7 +1271,7 @@ class TestDoubledValueRepair:
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
         # A real run always carries at least one drafted section.
         drafts = [SectionDraft(heading="Summary", content="Checkout was down.", is_drafted=True)]
-        write_draft_document("D1", drafts, (), {})
+        _write_draft("D1", drafts, (), {})
         return _batch_requests(docs_service)
 
     def test_a_doubled_value_is_collapsed(self, docs_service):
@@ -1357,7 +1364,7 @@ class TestEditsNeverOverlap:
         ]
         docs_service.documents.return_value.get.return_value.execute.return_value = self._accumulated_draft()
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts, (), {})
+        _write_draft("D1", drafts, (), {})
         return _batch_requests(docs_service)
 
     def test_no_two_deletions_overlap(self, docs_service):
@@ -1432,7 +1439,7 @@ class TestTemplateNoiseRemoved:
         document = self._document()
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts)
+        _write_draft("D1", drafts)
         return document, _batch_requests(docs_service)
 
     @staticmethod
@@ -1541,7 +1548,7 @@ class TestActionItemsTable:
         drafts = [SectionDraft(heading="Action Items:", content=content, is_drafted=True, as_list=True)]
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts)
+        _write_draft("D1", drafts)
         return document, _batch_requests(docs_service)
 
     @staticmethod
@@ -1598,7 +1605,7 @@ class TestActionItemsTable:
 
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts)
+        _write_draft("D1", drafts)
 
         requests = _batch_requests(docs_service)
         table = document["body"]["content"][-1]["table"]
@@ -1622,7 +1629,7 @@ class TestActionItemsTable:
 
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts)
+        _write_draft("D1", drafts)
 
         requests = _batch_requests(docs_service)
         assert "A point" in _inserted_text(requests)
@@ -1701,7 +1708,7 @@ class TestReportIsReadOnly:
 
         docs_service.documents.return_value.get.return_value.execute.return_value = document
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts)
+        _write_draft("D1", drafts)
 
         call = docs_service.documents.return_value.batchUpdate.call_args_list[0]
         document_id = call.kwargs["documentId"]
@@ -1722,7 +1729,7 @@ class TestEveryPullRequestFormIsLinked:
         drafts = [SectionDraft(heading="Summary", content=content, is_drafted=True)]
         docs_service.documents.return_value.get.return_value.execute.return_value = _template_document()
         docs_service.documents.return_value.batchUpdate.return_value.execute.return_value = {}
-        write_draft_document("D1", drafts, (), self._LINKS)
+        _write_draft("D1", drafts, (), self._LINKS)
         requests = _batch_requests(docs_service)
         return [
             r["updateTextStyle"]["textStyle"]["link"]["url"]
