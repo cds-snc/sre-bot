@@ -266,6 +266,21 @@ class TestThePress:
 
         assert len(surface.reader.reads) == 2
 
+    def test_a_press_that_raises_releases_its_claim(self, surface: _Surface, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An unhandled error frees the message, so a later press of it drafts."""
+
+        def broken() -> _Reader:
+            raise RuntimeError("reader unavailable")
+
+        monkeypatch.setattr(providers, "incident_transcript_reader", broken)
+        with pytest.raises(RuntimeError):
+            surface.press()
+
+        monkeypatch.setattr(providers, "incident_transcript_reader", lambda: surface.reader)
+        surface.press()
+
+        assert len(surface.reader.reads) == 1
+
     def test_a_press_without_its_message_is_refused(self, surface: _Surface) -> None:
         """Without the message the press cannot be claimed once, so it is not drafted."""
         (outcome,) = surface.press(message_ts=None)

@@ -240,7 +240,9 @@ security guard (`check_security_confirmation`) refuses before any message is rea
 private refusal carries a "Summarize anyway" button. A press confirms that one request and is
 never remembered; the guard logs it (`incident_security_confirmed`: the incident, the user and
 `summarize`). The press replaces the refusal with "Summarizing…", so there is nothing left to press,
-then with the result. The button's value holds only the window, the limit and the locale, read
+then with the result. Each message's button summarizes once: the press claims the message (channel and
+`message_ts`, `incident:summarize_confirm:...`), so a repeat press from a double click or another client
+is acked and sends nothing; a returned outcome completes the claim and an unhandled error releases it. The button's value holds only the window, the limit and the locale, read
 again as untrusted (anything unreadable is the default); the channel and the user are Slack's,
 and the command check runs again. A legacy incident stored without the flag is not a security incident.
 

@@ -25,7 +25,9 @@ confirmed. Each message's button drafts once: the press claims the message
 (its channel and ``message_ts``) in the conditional-write store, and a press
 that finds the claim taken (a double click, a retry from another client, a claim
 that cannot be read) is acked and does nothing, leaving the first press's
-messages; a press naming no message is refused. The button's value carries the
+messages; a press naming no message is refused. The claim is completed with the
+outcome shown, and released when the handler raises (decisions/reliability.md,
+Idempotency). The button's value carries the
 limit and the locale, read again as untrusted; the channel, the message and the
 user are Slack's own.
 """
@@ -204,15 +206,19 @@ def handle_draft_confirm(
     key = draft_confirm_claim_key(channel_id, message_ts)
     with scopes.create_scope() as services:
         claimed = providers.press_claims(services.get(ConditionalWriteStore)).claim(key)
-    if claimed.result is not ClaimResult.NEW or claimed.claim_token is None:
+    token = claimed.claim_token
+    if claimed.result is not ClaimResult.NEW or token is None:
         log.info("incident_draft_confirm_already_pressed", result=claimed.result.value)
         return
     try:
         replace(draft_working_response(request.locale))
         replace(_draft(scopes, channel_id, user_id, request, security_confirmed=True))
-    finally:
+    except Exception:
         with scopes.create_scope() as services:
-            providers.press_claims(services.get(ConditionalWriteStore)).complete(key, {"pressed": True}, claimed.claim_token)
+            providers.press_claims(services.get(ConditionalWriteStore)).release(key, token)
+        raise
+    with scopes.create_scope() as services:
+        providers.press_claims(services.get(ConditionalWriteStore)).complete(key, {"pressed": True}, token)
 
 
 def draft_confirm_claim_key(channel_id: str, message_ts: str) -> str:
