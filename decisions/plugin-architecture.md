@@ -171,3 +171,4 @@ Tolerated until then:
 - 2026-11-26: TASK-113 (human, plan review): a capability's declared order is its extension point's `depends_on`; an import-linter layers contract comes with the first capability-to-capability import.
 - 2026-11-30: `summarize` moved to response as a designed optional use of AI writing (TASK-145.9.3).
 - 2026-12-14: the README check accepts another capability as a consumer; cloud accounts is consumed by webhooks alone (TASK-210.2.2).
+- 2026-12-15: the report draft moved to `postmortem` as a designed optional use of AI writing (TASK-145.11.1); no incident plugin requires the capability's model.

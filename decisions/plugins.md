@@ -132,3 +132,4 @@ Tolerated until closed:
 - 2026-12-08: `register_permissions` is a host hookspec, fired per plugin after the requirements resolve; an id outside the plugin's entry-point root, or declared differently by two plugins, aborts boot with `plugin_boot_failed` (TASK-131.1).
 - 2026-12-08: `[plugins.shared]` built with the audit capability's key (TASK-122).
 - 2026-12-11: the production and local configuration check leaves the pytest job for a deploy configuration check, its own CI step, which also runs the whole configuration phase; no test reads the deployment's file ([testing.md](testing.md), human).
+- 2026-12-15: incident.scribe is gone (TASK-145.11.1); its draft is part of incident.postmortem, which declares no AI requirement: AI writing is the draft's designed optional use (ruled 2026-11-09, TASK-145.11), as it is for comms and summarize. No incident plugin requires `[openai.tenant]` or `[ai_writing] model`.

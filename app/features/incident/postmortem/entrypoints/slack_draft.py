@@ -1,8 +1,8 @@
-"""Slack entry point for the incident scribe subdomain: the draft command.
+"""Slack entry point for the report draft: the draft command.
 
 Registers ``/sre incident draft`` as a child of ``sre.incident``. The
 handler translates its arguments, makes one call to the platform-agnostic
-``features.incident.scribe.service`` and renders the outcome ephemerally.
+``features.incident.postmortem.service.report`` and renders the outcome ephemerally.
 Wording and views come from ``entrypoints/slack_views.py``, the only module
 that translates.
 
@@ -30,14 +30,14 @@ from contracts.slack.reply import SlackReplySender
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
 from features.incident.core.api import ConversationReference, build_incident_store
-from features.incident.scribe.entrypoints.slack_views import (
+from features.incident.postmortem.entrypoints.slack_draft_views import (
     DRAFT_DOMAIN,
     draft_error_response,
     draft_success_response,
     notify_working,
     render_error,
 )
-from features.incident.scribe.service import draft_incident_document_from_conversation
+from features.incident.postmortem.service.report import draft_incident_document_from_conversation
 
 logger = structlog.get_logger()
 
@@ -65,7 +65,6 @@ def register(registrar: SlackCommandRegistrar) -> None:
         command="draft",
         handler=_dispatch_draft,
         parent="sre.incident",
-        description=("Draft a filled-in copy of the incident document from this channel's history"),
         description_key=f"{DRAFT_DOMAIN}.description",
         usage_hint="[--limit 500]",
         examples=["", "--limit 200"],
@@ -75,7 +74,7 @@ def register(registrar: SlackCommandRegistrar) -> None:
                 name="--limit",
                 type=ArgumentType.INTEGER,
                 required=False,
-                description="Maximum number of channel messages to draft from",
+                description_key=f"{DRAFT_DOMAIN}.argument.limit",
             ),
         ],
         fallback_handler=_dispatch_draft_default,

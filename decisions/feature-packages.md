@@ -145,3 +145,4 @@ Tolerated until then:
 - 2026-11-19: `plugin.py` is required in a capability: the manifest declares `plugin_module = "plugin.py"`, the generator writes it from the hookimpl template beside a docstring-only `__init__.py` and names `<package>.plugin` as the entry point and protected module; features and subdomains are unchanged; the shape check adds `capability-entry-point` and `hookimpl-outside-plugin` (TASK-114.6, human).
 - 2026-11-19: TASK-25.10.2: the `incident/scribe` service no longer imports `integrations.openai`; it and `comms` import `capabilities.ai_writing.api`.
 - 2026-12-14: the incident umbrella's next subdomain is `coordination/`, created with its first behaviour, never ahead of it ([incident-coordination.md](incident-coordination.md), TASK-165.2 plan v2, human).
+- 2026-12-15: `incident/scribe` is dissolved: the draft is `postmortem/service/report.py` and `service/prompt.py` (TASK-145.11.1), the summary moved to `response/` earlier (TASK-145.9.3).

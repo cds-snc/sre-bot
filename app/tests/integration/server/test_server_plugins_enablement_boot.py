@@ -66,7 +66,6 @@ def test_base_keeps_the_access_plugins_off_and_every_other_plugin_on() -> None:
     assert get_plugins_settings().disabled() == ACCESS_PLUGINS | {
         "incident.postmortem",
         "incident.response",
-        "incident.scribe",
         "oncall_sync",
         "rant",
     }

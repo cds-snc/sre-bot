@@ -37,10 +37,7 @@ tests/unit/features/incident/comms/test_incident_comms_status_update_slack.py::f
 tests/unit/features/incident/core/test_incident_core_google_docs_drive.py::features.incident.core.adapters.google_docs._drive_service
 tests/unit/features/incident/core/test_incident_core_google_docs_drive.py::features.incident.core.adapters.google_docs.get_metadata
 tests/unit/features/incident/core/test_incident_core_google_docs_drive.py::features.incident.core.adapters.google_docs.logger.warning
-tests/unit/features/incident/scribe/test_incident_scribe_conversation_draft.py::features.incident.scribe.service._now
-tests/unit/features/incident/scribe/test_incident_scribe_conversation_draft.py::features.incident.scribe.service.draft_incident_document
-tests/unit/features/incident/scribe/test_incident_scribe_conversation_draft.py::features.incident.scribe.service.get_incident_report
-tests/unit/features/incident/scribe/test_incident_scribe_conversation_draft.py::features.incident.scribe.service.get_incident_transcript_reader
-tests/unit/features/incident/scribe/test_incident_scribe_draft_report_default.py::features.incident.scribe.service.get_incident_report
-tests/unit/features/incident/scribe/test_incident_scribe_draft_slack.py::features.incident.scribe.entrypoints.slack.draft_incident_document_from_conversation
-tests/unit/features/incident/scribe/test_incident_scribe_draft_slack.py::features.incident.scribe.entrypoints.slack.handle_draft_command
+tests/unit/features/incident/postmortem/test_incident_postmortem_report_conversation.py::features.incident.postmortem.service.report._now
+tests/unit/features/incident/postmortem/test_incident_postmortem_report_conversation.py::features.incident.postmortem.service.report.draft_incident_document
+tests/unit/features/incident/postmortem/test_incident_postmortem_report_entrypoint.py::features.incident.postmortem.entrypoints.slack_draft.draft_incident_document_from_conversation
+tests/unit/features/incident/postmortem/test_incident_postmortem_report_entrypoint.py::features.incident.postmortem.entrypoints.slack_draft.handle_draft_command

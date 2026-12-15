@@ -169,14 +169,14 @@ def test_verify_rejects_a_result_that_differs_from_the_intended_edits() -> None:
 
 def test_renaming_an_entry_point_and_its_contract_strings_keeps_comments_and_other_contracts() -> None:
     def rename(text: str) -> str:
-        return text.replace("features.incident.scribe", "features.incident.notes")
+        return text.replace("features.incident.comms", "features.incident.notes")
 
     # The live file holds no package-scoped ignore string any more, so the test adds one to rename.
     adapters_rule = '    "**.adapters.** -> integrations.**",\n'
     assert PYPROJECT.count(adapters_rule) == 1
-    text = PYPROJECT.replace(adapters_rule, adapters_rule + '    "features.incident.scribe.service -> integrations.openai",\n')
+    text = PYPROJECT.replace(adapters_rule, adapters_rule + '    "features.incident.comms.service -> integrations.openai",\n')
     data = tomllib.loads(text)
-    edits = package_toml.rename_entry_point(data, "incident.scribe", "incident.notes", "features.incident.notes")
+    edits = package_toml.rename_entry_point(data, "incident.comms", "incident.notes", "features.incident.notes")
     edits += package_toml.rename_in_contracts(data, rename, keep=frozenset({"feature-independence"}))
 
     new_text = package_toml.render(text, edits)
@@ -184,7 +184,7 @@ def test_renaming_an_entry_point_and_its_contract_strings_keeps_comments_and_oth
     result = tomllib.loads(new_text)
 
     group = result["project"]["entry-points"]["sre_bot"]
-    assert "incident.scribe" not in group
+    assert "incident.comms" not in group
     assert group["incident.notes"] == "features.incident.notes"
     assert "features.incident.notes" in _contract(result, "protected-plugins")["protected_modules"]
     assert (

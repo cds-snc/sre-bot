@@ -59,6 +59,10 @@ _POLICY = {
     "holiday_lookup_failure": "proceed",
     "meeting_change_roles": ["incident_commander", "operations_lead", "postmortem_owner"],
     "max_meetings": 10,
+    "draft_default_history_limit": 500,
+    "draft_max_history_limit": 1000,
+    "draft_default_since_hours": 24,
+    "draft_max_output_tokens": 4000,
 }
 
 
@@ -91,6 +95,10 @@ def test_the_slice_defaults_mirror_base() -> None:
             IncidentRole.POSTMORTEM_OWNER,
         ),
         "max_meetings": 10,
+        "draft_default_history_limit": 500,
+        "draft_max_history_limit": 1000,
+        "draft_default_since_hours": 24,
+        "draft_max_output_tokens": 4000,
     }
 
 
@@ -151,6 +159,11 @@ def test_no_environment_file_holds_an_id(environment: str) -> None:
         ("meeting_change_roles", '["scribe"]'),
         ("max_meetings", "0"),
         ("max_meetings", "51"),
+        ("draft_default_history_limit", "0"),
+        ("draft_default_history_limit", "1001"),
+        ("draft_max_history_limit", "0"),
+        ("draft_default_since_hours", "0"),
+        ("draft_max_output_tokens", "0"),
     ],
 )
 def test_an_out_of_range_policy_value_fails_naming_its_field(tmp_path: Path, key: str, value: str) -> None:

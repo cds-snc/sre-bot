@@ -45,7 +45,6 @@ packages/oncall_sync/service.py:TASK-146.2
 server/configuration/host_configuration.py:TASK-145.13
 server/slack/__init__.py:TASK-26.2
 tests/conftest.py:TASK-149
-tests/integration/legacy_surface/conftest.py:TASK-145.11
 tests/integration/legacy_surface/conftest.py:TASK-145.13
 tests/integration/legacy_surface/conftest.py:TASK-37.4
 tests/integration/legacy_surface/test_incident_channel_archive_surface.py:TASK-145.8.3

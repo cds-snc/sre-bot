@@ -176,6 +176,7 @@ def test_no_repr_and_no_json_dump_shows_a_canary(tmp_path: Path, monkeypatch: py
 # is the slice event's value, so it is never masked.
 EXPECTED_MASKED_NAMES = {
     "aws.unauthorized_codes",
+    "incident_postmortem.draft_max_output_tokens",
     "incident_response.summary_max_output_tokens",
     # A JWT typ header value, public; masking it costs only readability of the boot summary.
     "security.issuers.token_type",

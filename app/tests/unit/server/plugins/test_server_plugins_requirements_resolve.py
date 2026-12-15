@@ -32,7 +32,7 @@ from contracts.plugins.hookspecs import FeatureLifecycleSpecs
 from contracts.plugins.namespace import PLUGIN_NAMESPACE, hookimpl
 from contracts.plugins.requirements import Requirement
 from contracts.workplace import WorkplaceSystem
-from features.incident import scribe
+from features.incident.postmortem import plugin as postmortem
 from packages import oncall_sync, rant
 from server.plugins import requirements as host
 from server.plugins.requirements import (
@@ -114,16 +114,16 @@ def _manager(**plugins: ModuleType) -> pluggy.PluginManager:
 
 PLUGIN_DECLARATIONS = [
     pytest.param(
-        scribe,
+        postmortem,
         (
-            "openai.tenant",
-            "ai_writing.model",
             "slack.tenant",
             "google_workspace.tenant",
+            "incident_postmortem.calendar_id",
+            "canada_holidays.tenant",
             "incident_core.folder_id",
             "incident_core.report_template_id",
         ),
-        id="incident.scribe",
+        id="incident.postmortem",
     ),
     pytest.param(oncall_sync, ("slack.tenant", "slack.user_token", "opsgenie.tenant"), id="oncall_sync"),
     pytest.param(rant, ("slack.tenant",), id="rant"),
@@ -141,6 +141,8 @@ def test_plugin_requirements_are_met_when_everything_is_configured(
 ) -> None:
     built.append(_built_on("incident_core", folder_id="F0", report_template_id="T0"))
     built.append(_built_on("ai_writing", model="gpt-test"))
+    built.append(_built_on("incident_postmortem", calendar_id="retro@group.calendar.google.com"))
+    built.append(_built_on("canada_holidays", tenant=SimpleNamespace(base_url="https://canada-holidays.ca/api/v1")))
 
     assert unmet_requirements({"plugin": module.register_requirements()}, _Systems(ALL_SYSTEMS)) == []
 

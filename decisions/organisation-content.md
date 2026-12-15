@@ -75,7 +75,7 @@ Tickets: TASK-165, TASK-166, TASK-168, the TASK-146 re-cut, the incident surface
 - per-sender Python in `modules/webhooks/patterns/` and its import-time walk (TASK-168 slices);
 - `ACCESS_CONFIG_SOURCE` and its four loaders (TASK-166);
 - the schedule mappings in `oncall_sync/rotations.json` and the rosters in `capabilities/oncall/adapters/rotation_files/` inside the code, beside the adapter that owns their format (TASK-146 re-cut);
-- organisation wording in `locales/` and scribe, and the ATIP letter (the incident surface rebuilds, TASK-39);
+- organisation wording in `locales/` and the report draft's prompt (`incident/postmortem/service/prompt.py`, until TASK-145.11.3), and the ATIP letter (the incident surface rebuilds, TASK-39);
 - the `sre-ifs@cds-snc.ca` default in `aws_ops.py` (TASK-111.14 moves it to `production.toml` as `[cloud_operations] aws_admin_groups`; TASK-88 deletes it with `modules/permissions`).
 
 **Changes:**

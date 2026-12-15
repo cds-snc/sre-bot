@@ -36,7 +36,6 @@ DISABLED_PLUGINS = {
     "access.request",
     "access.sync",
     "incident.response",
-    "incident.scribe",
     "oncall_sync",
     "rant",
 }
