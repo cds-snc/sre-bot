@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: 2026-10-07 15:17
-updated_date: '2026-12-16T00:06:00Z'
+updated_date: '2026-12-16T16:21:00Z'
 labels:
   - incident
   - features
@@ -177,6 +177,8 @@ Screenshots below. If anything looks off, let us know!
 Screenshots (dev workspace, a TEST incident): 1. the new channel with the pinned card (SEV2, with a source alert); 2. after a status change, the updated card and its thread notice; 3. Details / Détails clicked by a French-language user, the modal in French; 4. Roles: an Operations Lead assigned, the card and its thread reply.
 
 2026-12-16 (TASK-208.1 implementation): plan D1/D5 corrected: no rendered_version or layout version on the card (record_version is a shape marker, not a revision); the lookup is the generic find_own_message with a MessageTag. Details on TASK-208.1's comment.
+
+2026-12-16 (human): the holiday pause covers webhooks only (no comprehensive survey yet of what enforcing the new endpoint or floor would break); incident work lands as soon as possible to support large incidents before the holidays. TASK-208.5's 'not before 2027-01-12' (plan v3 D11, slice 208.5) is lifted: the flip follows TASK-208.4's merge, after pins:write on both apps and the dev workspace check.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

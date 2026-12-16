@@ -4,7 +4,7 @@ title: 'Incident card: turn card_enabled on in production'
 status: To Do
 assignee: []
 created_date: '2026-12-15T23:44:00Z'
-updated_date: '2026-12-16T00:22:00Z'
+updated_date: '2026-12-16T16:21:00Z'
 labels:
   - incident
   - features
@@ -19,7 +19,7 @@ ordinal: 620000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Slice 5 of TASK-208 (plan v3). Not before 2027-01-12 (holiday pause). Before the merge: pins:write on the dev and production Slack apps with a reinstall (human), and a dev workspace check of a TEST incident. One configuration PR: production.toml [incident_response] card_enabled = true. Blast radius: every incident declared after the deploy gets the card instead of the six posts; incidents already open keep their posts. Rollback: one revert plus the deploy; existing cards keep refreshing. Ships the user announcement and screenshot list. TASK-208.6 is prepared in the same session.
+Slice 5 of TASK-208 (plan v3). As soon as TASK-208.4 merges (human 2026-12-16: the holiday pause covers webhooks only; incident work lands as early as possible so large incidents are supported before the holidays). Before the merge: pins:write on the dev and production Slack apps with a reinstall (human), and a dev workspace check of a TEST incident. One configuration PR: production.toml [incident_response] card_enabled = true. Blast radius: every incident declared after the deploy gets the card instead of the six posts; incidents already open keep their posts. Rollback: one revert plus the deploy; existing cards keep refreshing. Ships the user announcement and screenshot list. TASK-208.6 is prepared in the same session.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

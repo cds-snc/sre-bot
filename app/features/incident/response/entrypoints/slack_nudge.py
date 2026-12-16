@@ -31,6 +31,7 @@ from features.incident.core.api import translate as t
 from features.incident.response import providers
 from features.incident.response.entrypoints.scope import language_policy, shared_languages
 from features.incident.response.entrypoints.slack_archive import ARCHIVE_ACTION_ID
+from features.incident.response.entrypoints.slack_labels import SLACK_BUTTON_CAP, capped_label
 from features.incident.response.service.nudge import NudgeNotice, nudge_stale_incidents
 
 logger = structlog.get_logger()
@@ -123,9 +124,8 @@ def _section(text: MultilingualText) -> dict[str, object]:
 
 
 def _button(languages: Sequence[str], key: str, action_id: str, value: str, *, style: str | None = None) -> dict[str, object]:
-    label = " | ".join(_t(f"button.{key}", language) for language in languages)
-    # Slack refuses a button text over 75 characters.
-    text = {"type": "plain_text", "text": label[:75]}
+    label = capped_label([_t(f"button.{key}", language) for language in languages], cap=SLACK_BUTTON_CAP)
+    text = {"type": "plain_text", "text": label}
     button: dict[str, object] = {"type": "button", "action_id": action_id, "value": value, "text": text}
     return button if style is None else {**button, "style": style}
 

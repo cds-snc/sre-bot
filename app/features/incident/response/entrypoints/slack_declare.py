@@ -61,6 +61,7 @@ from features.incident.core.api import ConversationReference, Incident, MessageR
 from features.incident.core.api import translate as t
 from features.incident.response import providers
 from features.incident.response.entrypoints.scope import language_policy, shared_languages
+from features.incident.response.entrypoints.slack_card import SlackCardRenderer
 from features.incident.response.entrypoints.slack_declare_texts import SlackDeclareTexts
 from features.incident.response.entrypoints.slack_declare_views import (
     DECLARE_CALLBACK_ID,
@@ -247,7 +248,11 @@ def handle_declare_submission(
             source_alert=_source_alert(view, tenants.get(WorkplaceSystem.SLACK), reply),
         )
         ports = providers.declare_ports(
-            services.get(RecordStore), services.get(ConditionalWriteStore), systems, services.get(LanguagePolicy)
+            services.get(RecordStore),
+            services.get(ConditionalWriteStore),
+            systems,
+            services.get(LanguagePolicy),
+            card_renderer=SlackCardRenderer(),
         )
         declare_policy = providers.declare_policy()
         texts = SlackDeclareTexts(placement, primary=policy.reply_languages(None)[0])

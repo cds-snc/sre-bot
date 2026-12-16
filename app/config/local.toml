@@ -46,3 +46,7 @@ base_url = "https://canada-holidays.ca/api/v1"
 
 [content]
 root = "content/examples"
+
+[incident_response]
+# The incident card is on for the dev workspace check before it is turned on in production.
+card_enabled = true

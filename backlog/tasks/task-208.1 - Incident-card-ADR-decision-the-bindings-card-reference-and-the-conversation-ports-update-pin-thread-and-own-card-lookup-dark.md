@@ -3,10 +3,10 @@ id: TASK-208.1
 title: >-
   Incident card: ADR decision, the binding's card reference and the conversation
   port's update, pin, thread and own-card lookup (dark)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-15T23:44:00Z'
-updated_date: '2026-12-16T00:22:00Z'
+updated_date: '2026-12-16T00:50:00Z'
 labels:
   - incident
   - features
@@ -68,3 +68,9 @@ created: 2026-12-16T00:06:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Dark slice 1 of TASK-208, PR #2021. decisions/incident-management.md records the incident card decision (one card per active bound conversation, reference on the binding, rebuilt from the record, notices in its thread, pinned, recovery by the bot's own card before reposting, no reconcile by decision); languages.md carries the capped-label rule. IncidentBinding.card is read tolerantly; IncidentStore gains list_bindings and set_binding_card (compare-and-set on the stored message id, refused on an archived binding); IncidentConversation gains post with thread and MessageTag, update, pin and find_own_message (INVALID_RESPONSE when auth.test names no bot), on the Slack adapter and the fake; is_inactive is not writable. No caller yet. Gates: ruff clean, 20 import contracts kept, make checks OK, mypy baseline 28 in 8 files (modules/), pytest 11042 passed.
+<!-- SECTION:FINAL_SUMMARY:END -->

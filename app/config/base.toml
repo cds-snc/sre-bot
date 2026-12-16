@@ -376,6 +376,11 @@ list_rebuild_lease_ttl_seconds = 600
 # GET /api/v1/incidents: incidents on a page when none is asked for, and at most.
 api_page_size_default = 50
 api_page_size_max = 200
+# The incident card (decisions/incident-management.md): on, a declare posts and pins one card in
+# place of its separate posts; an environment turns it on in its own file. After a post whose
+# answer was lost, the bot reads this many newest messages for its own card before posting again.
+card_enabled = false
+card_lookup_messages = 50
 
 [incident_postmortem]
 # Non-public: set from the environment as INCIDENT_POSTMORTEM__CALENDAR_ID.
