@@ -107,7 +107,7 @@ def test_a_rotation_start_with_a_utc_offset_is_refused(tmp_path: Path) -> None:
         load_rotation_schedules(tmp_path)
 
 
-@pytest.mark.parametrize("zone", ["Mars/Olympus_Mons", "../etc/passwd", ""])
+@pytest.mark.parametrize("zone", ["Mars/Olympus_Mons", "../etc/passwd", "", "Etc/GMT+5", "Etc/UTC", "EST", "EST5EDT"])
 def test_a_time_zone_that_is_not_an_iana_name_is_refused(tmp_path: Path, zone: str) -> None:
     _write(tmp_path, "a.json", time_zone=zone)
 
@@ -281,8 +281,9 @@ def test_an_invalid_coverage_is_refused_naming_the_file(tmp_path: Path, coverage
     assert raised.value.title == "rotation_files/a.json"
 
 
-def test_a_member_zone_that_is_not_an_iana_name_is_refused(tmp_path: Path) -> None:
-    _write(tmp_path, "a.json", members=[{"id": "U1", "time_zone": "Mountain"}])
+@pytest.mark.parametrize("zone", ["Mountain", "Etc/GMT+6", "MST"])
+def test_a_member_zone_that_is_not_an_iana_place_is_refused(tmp_path: Path, zone: str) -> None:
+    _write(tmp_path, "a.json", members=[{"id": "U1", "time_zone": zone}])
 
     with pytest.raises(ValidationError, match="time_zone must be an IANA time zone name"):
         load_rotation_schedules(tmp_path)

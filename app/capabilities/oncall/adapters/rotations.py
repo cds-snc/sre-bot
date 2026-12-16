@@ -52,10 +52,14 @@ type WeekdayName = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
 def _iana_zone(value: str, field: str) -> str:
+    """Accept an IANA Area/Location name or ``UTC``; refuse fixed offsets (``Etc/GMT+5``) and legacy names (``EST``)."""
+    message = f"{field} must be an IANA time zone name of a place, such as America/Toronto, or UTC, got {value!r}"
+    if value != "UTC" and ("/" not in value or value.startswith("Etc/")):
+        raise ValueError(message)
     try:
         ZoneInfo(value)
     except ZoneInfoNotFoundError, ValueError:
-        raise ValueError(f"{field} must be an IANA time zone name, got {value!r}") from None
+        raise ValueError(message) from None
     return value
 
 
