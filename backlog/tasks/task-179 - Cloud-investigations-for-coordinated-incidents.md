@@ -4,7 +4,7 @@ title: Cloud investigations for coordinated incidents
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:59:00Z'
-updated_date: '2026-12-01T16:46:00Z'
+updated_date: '2026-12-16T21:46:00Z'
 labels:
   - incident
   - investigations
@@ -34,3 +34,9 @@ Cloud investigations are a downstream, nice-to-have sibling to TASK-165. Start w
 - [ ] #5 An incident can optionally reference an investigation and relay permitted milestones across its bound surfaces without weakening embargo or membership checks.
 - [ ] #6 decisions/investigations.md states how an incident's security flag and [incident_core] security_incident_ai apply to a cloud investigation started from an incident (the incident core guard covers content sent to a model; large-scale-incident-analysis.md rules unclassified information only)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Roadmap ruling (human, 2026-12-16): widen the investigation into a context bundle for the affected product: similar past incidents, recent changes (TASK-228) and open security findings (TASK-230.3), gathered into one view. The bot gathers; people decide. Any AI summary follows the [incident_core] security_incident_ai policy.
+<!-- SECTION:NOTES:END -->

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-10-23T18:47:00Z'
-updated_date: '2026-10-29T15:45:00Z'
+updated_date: '2026-12-16T21:46:00Z'
 labels:
   - access
 milestone: m-7
@@ -48,4 +48,6 @@ This coordinator is broken out into subtasks as the ADRs are amended (people and
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-10-29 (TASK-156 planning, human): the access settings move onto the configuration files as ConfigurationSlice subclasses so they appear in plugin_configuration_summary, and any credential among them is SecretStr and env_only (configuration.md, Startup reports configuration). Today they are plain BaseSettings outside the summary.
+
+Roadmap ruling (human, 2026-12-16): access lifecycle subtasks TASK-166.1 (eligibility policies), 166.2 (time-limited grants removed automatically), 166.3 (break-glass), 166.4 (GitHub), 166.5 (Google Workspace), 166.6 (SCIM), and 166.7 (planning: the platform access delivery map). Baseline for access and cloud: the GC Cloud Guardrails, Manage Access (dedicated admin accounts, just-in-time activation with approval, regular review). Owners approve their own entitlements through the catalogue (TASK-165.1). Order: incident work, then the paging decision (TASK-146), then access, then cloud operations (TASK-230).
 <!-- SECTION:NOTES:END -->

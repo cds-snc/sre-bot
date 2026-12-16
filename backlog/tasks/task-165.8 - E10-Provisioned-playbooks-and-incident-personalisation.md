@@ -4,7 +4,7 @@ title: E10 Provisioned playbooks and incident personalisation
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:59:00Z'
-updated_date: '2026-11-30T17:16:00Z'
+updated_date: '2026-12-16T21:46:00Z'
 labels:
   - incident
   - content
@@ -36,3 +36,9 @@ Deliver an organisation/team playbook pilot from provisioned content only, along
 - [ ] #5 Tests and documentation cover provisioned-content validation, playbook preview/apply, template selection, and status-update compatibility; managed writes are out of scope for this epic.
 - [ ] #6 If A5 adopts provisioned incident classifications, adding a classification needs no code change. Older read clients show an unfamiliar classification explicitly without treating it as a known one; unsupported write values are rejected, and classifications never override authorization or lifecycle rules. Tests cover existing content, older clients and template defaults.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Roadmap ruling (human, 2026-12-16): incident types also carry (1) announcement routing: the channels each type announces to, per severity, with no separate routing mechanism; (2) typed custom fields per type, validated like managed content (TASK-178).
+<!-- SECTION:NOTES:END -->

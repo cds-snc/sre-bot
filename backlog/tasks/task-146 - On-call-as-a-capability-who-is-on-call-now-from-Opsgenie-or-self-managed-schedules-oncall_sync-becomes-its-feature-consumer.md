@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-10-09 16:44
-updated_date: '2026-12-16T15:15:00Z'
+updated_date: '2026-12-16T21:46:00Z'
 labels:
   - oncall
   - capabilities
@@ -53,6 +53,8 @@ LAYERS, each a single PR under the size gate: TASK-146.1 (the capability, with b
 2026-11-04 (human approved, coordinated-incidents reconciliation): the declare flow's on-call invite, today read from an Opsgenie schedule in the product Drive folder's metadata, stays on the legacy path until this capability provides it; TASK-145.6 no longer builds a ProductCatalog over Drive folders (incident-management.md 2026-11-04).
 
 2026-12-16 (TASK-221.3 plan v2, human H137): the managed roster model carries purpose (required, closed set), coverage hours and member zones, validated by the same model as the rotation files (managed-content.md); changing a roster's purpose is a permission-checked, audited write. Member zones move to the person record once TASK-83.18 lands.
+
+Roadmap ruling (human, 2026-12-16): the build-or-self-hosted-GoAlert paging decision comes right after the incident work in hand, before platform access, because Opsgenie's service ends 2027-04-05. Escalation (several levels, retries, phone and SMS) is in that decision's scope.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
