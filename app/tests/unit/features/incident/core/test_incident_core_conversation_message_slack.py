@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from contracts.operations.codes import ErrorCode
 from contracts.operations.status import OperationStatus
 from contracts.workplace import WorkplaceSystem
 from features.incident.core.adapters.slack import SlackIncidentConversation
@@ -117,3 +118,18 @@ async def test_an_edit_slack_refuses_is_reported_with_its_code(stub: Any, adapte
 def test_a_frozen_or_archived_conversation_is_classified_not_writable() -> None:
     """chat.update answers is_inactive where chat.postMessage answers is_archived."""
     assert "is_inactive" in get_slack_settings().not_writable_errors
+
+
+async def test_an_identity_without_a_bot_id_is_an_invalid_response_not_a_miss(
+    stub: Any, adapter: SlackIncidentConversation
+) -> None:
+    """A miss would let the caller post a second card; an unknown identity must fail instead."""
+    await adapter.post(OPEN, "card", tag=TAG)
+    stub.reads.auth_test.side_effect = None
+    stub.reads.auth_test.return_value = {"ok": True, "user_id": "U0BOTUSER"}
+
+    found = await adapter.find_own_message(OPEN, TAG, max_messages=10)
+
+    assert found.status is OperationStatus.PERMANENT_ERROR
+    assert found.error_code == ErrorCode.INVALID_RESPONSE
+    stub.reads.conversations_history.assert_not_called()

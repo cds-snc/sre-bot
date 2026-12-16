@@ -585,7 +585,8 @@ class SlackIncidentConversation:
     ) -> OperationResult[MessageReference | None]:
         """Read the channel's history newest first, with metadata, for the bot's own message carrying ``tag``.
 
-        The bot is known by ``auth.test``'s ``bot_id``: any app can post the same event type.
+        The bot is known by ``auth.test``'s ``bot_id``: any app can post the same event type. An
+        answer without one is ``INVALID_RESPONSE``, never a miss.
         """
         if max_messages < 1:
             raise ValueError("max_messages must be at least 1")
@@ -595,6 +596,12 @@ class SlackIncidentConversation:
             bot_id = str((await self._reads.auth_test()).get("bot_id") or "")
         except SlackApiError as exc:
             return _conversation_failure("find_own_message", conversation, exc)
+        if not bot_id:
+            # Without the bot's id no message can be told apart as its own: a miss would let the caller post twice.
+            logger.warning(
+                "incident_conversation_find_own_message_failed", conversation_id=conversation.vendor_id, reason="no_bot_id"
+            )
+            return OperationResult.permanent_error("Slack auth.test returned no bot_id", ErrorCode.INVALID_RESPONSE)
         arguments: dict[str, Any] = {
             "channel": conversation.vendor_id,
             "include_all_metadata": True,
@@ -610,7 +617,7 @@ class SlackIncidentConversation:
                 read += 1
                 if read > max_messages:
                     break
-                if bot_id and raw.get("bot_id") == bot_id and _carries(raw, tag):
+                if raw.get("bot_id") == bot_id and _carries(raw, tag):
                     return OperationResult.success(
                         MessageReference(
                             system=WorkplaceSystem.SLACK,

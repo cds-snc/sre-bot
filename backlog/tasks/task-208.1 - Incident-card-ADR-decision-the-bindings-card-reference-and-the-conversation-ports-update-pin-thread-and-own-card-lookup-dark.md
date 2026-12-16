@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-15T23:44:00Z'
-updated_date: '2026-12-16T00:13:00Z'
+updated_date: '2026-12-16T00:22:00Z'
 labels:
   - incident
   - features
@@ -20,7 +20,7 @@ ordinal: 616000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Slice 1 of TASK-208 (plan v3 on TASK-208, D1-D4, D7). Dark: no caller. decisions/incident-management.md turns 'The incident's primary message and central modal (direction)' into a decision (D2, with D7's decided gap: no reconcile yet); languages.md capped-label fix (D3). IncidentBinding.card (MessageReference plus rendered_version and layout version), stored as a 'card' map on the binding item and read tolerantly; IncidentStore.list_bindings(incident_id) and set_binding_card (compare-and-set on the stored message id, refused on an archived binding); fake parity. IncidentConversation: post with thread and metadata, update, pin, find_own_card, on the Slack adapter and the fake; is_inactive classified as not writable. Stages TASK-208, this task and TASK-209's task file (plan v2 and deferral note). One PR from origin/main.
+Slice 1 of TASK-208 (plan v3 on TASK-208, D1-D4, D7). Dark: no caller. decisions/incident-management.md turns 'The incident's primary message and central modal (direction)' into a decision (D2, with D7's decided gap: no reconcile yet); languages.md capped-label fix (D3). IncidentBinding.card (a MessageReference in the bound conversation; no rendered or layout version, since record_version is a shape marker and every refresh rebuilds the whole card), stored as a 'card' map on the binding item and read tolerantly; IncidentStore.list_bindings(incident_id) and set_binding_card (compare-and-set on the stored message id, refused on an archived binding; a lost guard where the binding already holds the same card is success); fake parity. IncidentConversation: post with thread and a MessageTag (Slack message metadata), update, pin and the generic find_own_message(conversation, tag, max_messages), which finds the bot's own message carrying the tag and fails INVALID_RESPONSE when auth.test names no bot; on the Slack adapter and the fake; is_inactive classified as not writable. Stages TASK-208, this task and TASK-209's task file (plan v2 and deferral note). One PR from origin/main.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

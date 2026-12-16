@@ -4,6 +4,7 @@ title: 'Incident card: turn card_enabled on in production'
 status: To Do
 assignee: []
 created_date: '2026-12-15T23:44:00Z'
+updated_date: '2026-12-16T00:22:00Z'
 labels:
   - incident
   - features
@@ -28,3 +29,15 @@ Slice 5 of TASK-208 (plan v3). Not before 2027-01-12 (holiday pause). Before the
 - [ ] #3 After the deploy, a production declare shows the pinned card (human-confirmed or from the declare's events)
 - [ ] #4 The user announcement and screenshot list are in the PR body and posted
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-16T00:22:00Z
+
+---
+
+Dev workspace check before the merge includes Slack message metadata with the bot token: a tagged post (post with tag) is accepted, and find_own_message reads it back by event_type and incident_id. Raised on #2021 (Copilot asked whether chat.postMessage rejects metadata from a bot token; Slack's guide posts metadata with an xoxb- token, so 208.1 keeps it).
+
+---
+<!-- COMMENTS:END -->
