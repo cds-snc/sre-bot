@@ -65,7 +65,7 @@ incident_response:
   archive.archive_failed: "L'incident est fermé, mais son canal n'a pas pu être archivé."
   show.description: "Afficher les informations de cet incident et mettre à jour ses champs."
   show.examples.default: "`/sre incident show` - Ouvrir les informations de cet incident."
-  show.title: "Information sur l'incident"
+  show.title: "Détails de l'incident"
   show.close: "OK"
   show.id: "ID"
   show.report: ":memo: Rapport d'incident"

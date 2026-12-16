@@ -281,7 +281,7 @@ def test_show_renders_in_the_invokers_locale(surface: _Surface) -> None:
     surface.show(locale="fr-FR")
 
     view = surface.info()
-    assert view["title"]["text"] == "Information sur l'incident"
+    assert view["title"]["text"] == "Détails de l'incident"
     assert "*Sévérité*:\nsev-2" in _text(view)
     assert json.loads(view["private_metadata"])["locale"] == "fr-FR"
 
