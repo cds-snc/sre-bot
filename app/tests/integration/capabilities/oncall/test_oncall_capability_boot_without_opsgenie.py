@@ -55,7 +55,15 @@ def _stub_startup(stack: ExitStack) -> None:
 
 async def test_the_capability_registers_and_the_rotations_source_answers_without_opsgenie(tmp_path: Path) -> None:
     (tmp_path / "a.json").write_text(
-        json.dumps({"slack-usergroup-handle": "oncall-a", "slack-usergroup-name": "On-call A", "members": ["U1"]})
+        json.dumps(
+            {
+                "slack-usergroup-handle": "oncall-a",
+                "slack-usergroup-name": "On-call A",
+                "members": ["U1"],
+                "time_zone": "UTC",
+                "rotation_start": "2026-01-05T09:00:00",
+            }
+        )
     )
     assert OpsGenieSettings().tenant is None
 
@@ -85,4 +93,4 @@ async def test_the_provider_and_the_config_time_accessor_agree_on_the_packaged_r
 
     assert result.is_success
     assert result.data == configured_rotations()
-    assert ScheduleReference(ROTATIONS, "canadalogin-website-atc") in configured_rotations()
+    assert ScheduleReference(ROTATIONS, "cl-atc-website") in configured_rotations()

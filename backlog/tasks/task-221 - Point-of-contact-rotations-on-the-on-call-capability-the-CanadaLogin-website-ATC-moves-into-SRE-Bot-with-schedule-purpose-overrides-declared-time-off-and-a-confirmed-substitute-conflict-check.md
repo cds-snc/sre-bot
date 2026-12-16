@@ -7,7 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T21:48:00Z'
-updated_date: '2026-12-15T21:54:00Z'
+updated_date: '2026-12-16T00:14:00Z'
 labels:
   - oncall
   - capabilities
@@ -47,7 +47,13 @@ ORDER. .1 (ADR) and .2 (DST fix and roster alignment) in parallel; then .3 (sche
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Every child task is Done
-- [ ] #2 SRE Bot is the only writer of @canadalogin-website-atc and the website's ATC workflow no longer runs on a schedule
+- [ ] #2 SRE Bot is the only writer of @cl-atc-website and the website's ATC workflow no longer runs on a schedule
 - [ ] #3 Incident declare never invites a point-of-contact schedule's members as on-call
-- [ ] #4 The CanadaLogin website ATC is a point_of_contact schedule: website questions reach @canadalogin-website-atc, and a CanadaLogin product incident still invites the product's Opsgenie on-call and nobody from the ATC rotation
+- [ ] #4 The CanadaLogin website ATC is a point_of_contact schedule: website questions reach @cl-atc-website, and a CanadaLogin product incident still invites the product's Opsgenie on-call and nobody from the ATC rotation
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-16 (human): the ATC group handle is cl-atc-website (was canadalogin-website-atc), following the cl-oncall-<role> handles of the Opsgenie mappings; renamed in TASK-221.2's PR (rotation file cl-atc-website.json). Read the old handle in this task's description as the new one.
+<!-- SECTION:NOTES:END -->

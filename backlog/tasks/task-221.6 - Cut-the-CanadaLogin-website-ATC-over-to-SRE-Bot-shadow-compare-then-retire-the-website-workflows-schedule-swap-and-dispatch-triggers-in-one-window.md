@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T21:50:00Z'
+updated_date: '2026-12-16T00:14:00Z'
 labels:
   - oncall
 dependencies:
@@ -33,3 +34,9 @@ STEPS. Shadow: compare SRE Bot's schedule with `rotation.py schedule --weeks 12`
 - [ ] #3 After the cutover window the website workflow has no schedule or dispatch trigger, SRE Bot alone posts the announcement and sets the usergroup, and ATC-ROTATION.md says so
 - [ ] #4 The rollback steps are written in the task notes and were checked against the workflow before the window
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-16 (human): the ATC group handle is cl-atc-website (was canadalogin-website-atc), following the cl-oncall-<role> handles of the Opsgenie mappings; renamed in TASK-221.2's PR (rotation file cl-atc-website.json). Read the old handle in this task's description as the new one.
+<!-- SECTION:NOTES:END -->

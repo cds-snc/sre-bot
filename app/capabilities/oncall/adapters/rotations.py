@@ -3,6 +3,8 @@
 ``RotationFile`` is the untrusted-file boundary (the keys of the existing rotation files,
 ``slack-usergroup-*`` aliases included, are kept so the files move unchanged); it maps to the
 neutral ``Schedule``. Each member is a platform account, ``Account("slack", None, <member id>)``.
+A file names its IANA ``time_zone`` and its ``rotation_start`` as local time in that zone (as
+RFC 5545 pairs a local DTSTART with a TZID), so shifts start at that local time year-round.
 ``load_rotation_schedules`` fails at load on an invalid file, naming it, so a bad file stops boot
 instead of surfacing at the first lookup.
 """
@@ -14,9 +16,10 @@ from datetime import UTC, datetime
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 from typing import Literal
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic_core import InitErrorDetails
 
 from capabilities.oncall.domain import (
     ROTATIONS,
@@ -35,7 +38,6 @@ from contracts.operations.status import OperationStatus
 
 ROTATIONS_DIRECTORY = "rotation_files"
 SLACK_PLATFORM = "slack"
-DEFAULT_ROTATION_START = datetime(1970, 1, 5, 9, tzinfo=ZoneInfo("America/Toronto"))
 _HANDLE_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]*")
 
 
@@ -49,7 +51,8 @@ class RotationFile(BaseModel):
     members: list[str] = Field(min_length=1, description="Slack user ids, in shift order.")
     rotation_type: Literal["weekly"] = "weekly"
     weeks_per_shift: int = Field(default=1, ge=1, description="Weeks each member stays on call.")
-    rotation_start: datetime = Field(default=DEFAULT_ROTATION_START, description="Start of the first shift, with a UTC offset.")
+    time_zone: str = Field(description="IANA time zone the rotation's shifts start in, such as America/Toronto.")
+    rotation_start: datetime = Field(description="Start of the first shift, local time in time_zone, without a UTC offset.")
 
     @field_validator("handle")
     @classmethod
@@ -65,11 +68,20 @@ class RotationFile(BaseModel):
             raise ValueError("members must not contain blank Slack user IDs")
         return value
 
+    @field_validator("time_zone")
+    @classmethod
+    def _zone_known(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError, ValueError:
+            raise ValueError(f"time_zone must be an IANA time zone name, got {value!r}") from None
+        return value
+
     @field_validator("rotation_start")
     @classmethod
-    def _start_has_offset(cls, value: datetime) -> datetime:
-        if value.tzinfo is None or value.utcoffset() is None:
-            raise ValueError("rotation_start must include a UTC offset")
+    def _start_is_local(cls, value: datetime) -> datetime:
+        if value.tzinfo is not None:
+            raise ValueError("rotation_start is local time in time_zone; remove the UTC offset")
         return value
 
     def to_schedule(self) -> Schedule:
@@ -78,7 +90,7 @@ class RotationFile(BaseModel):
             name=self.name,
             members=tuple(OnCallPerson(email=None, account=Account(SLACK_PLATFORM, None, member)) for member in self.members),
             weeks_per_shift=self.weeks_per_shift,
-            start=self.rotation_start,
+            start=self.rotation_start.replace(tzinfo=ZoneInfo(self.time_zone)),
         )
         return Schedule(ScheduleReference(ROTATIONS, self.handle), self.name, (rotation,), ())
 
@@ -90,7 +102,8 @@ def load_rotation_schedules(directory: Traversable | None = None) -> tuple[Sched
 
     Raises:
         ValueError: A file is not valid JSON, or two files share a handle.
-        pydantic.ValidationError: A file does not match ``RotationFile``.
+        pydantic.ValidationError: A file does not match ``RotationFile``; the error's title is the
+            file (``rotation_files/<name>``), so boot's ``plugin_boot_failed`` names it with the field.
     """
     directory = directory or files("capabilities.oncall.adapters").joinpath(ROTATIONS_DIRECTORY)
     if not directory.is_dir():
@@ -103,12 +116,26 @@ def load_rotation_schedules(directory: Traversable | None = None) -> tuple[Sched
             payload = json.loads(resource.read_text())
         except json.JSONDecodeError as exc:
             raise ValueError(f"Invalid JSON in {ROTATIONS_DIRECTORY}/{resource.name}: {exc}") from exc
-        parsed.append(RotationFile.model_validate(payload))
+        try:
+            parsed.append(RotationFile.model_validate(payload))
+        except ValidationError as exc:
+            raise ValidationError.from_exception_data(f"{ROTATIONS_DIRECTORY}/{resource.name}", _line_errors(exc)) from exc
     handles = [file.handle for file in parsed]
     duplicates = sorted({handle for handle in handles if handles.count(handle) > 1})
     if duplicates:
         raise ValueError(f"duplicate slack-usergroup-handle values: {duplicates}")
     return tuple(file.to_schedule() for file in parsed)
+
+
+def _line_errors(error: ValidationError) -> list[InitErrorDetails]:
+    """The errors of ``error`` in the shape ``from_exception_data`` takes, to re-raise them under the file's name."""
+    details: list[InitErrorDetails] = []
+    for detail in error.errors(include_url=False):
+        line: InitErrorDetails = {"type": detail["type"], "loc": detail["loc"], "input": detail["input"]}
+        if "ctx" in detail:
+            line["ctx"] = detail["ctx"]
+        details.append(line)
+    return details
 
 
 def _now() -> datetime:

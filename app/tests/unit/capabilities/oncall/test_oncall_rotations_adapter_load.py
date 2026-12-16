@@ -9,6 +9,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import ValidationError
@@ -28,6 +29,8 @@ def _write(directory: Path, name: str, **overrides: Any) -> None:
         "slack-usergroup-handle": "oncall-a",
         "slack-usergroup-name": "On-call A",
         "members": ["U1", "U2"],
+        "time_zone": "UTC",
+        "rotation_start": "2026-01-05T09:00:00",
     }
     payload.update(overrides)
     (directory / name).write_text(json.dumps(payload))
@@ -50,7 +53,7 @@ def test_a_minimal_file_maps_to_a_schedule_of_one_weekly_rotation(tmp_path: Path
 
 
 def test_a_custom_file_keeps_its_shift_length_and_start(tmp_path: Path) -> None:
-    _write(tmp_path, "a.json", weeks_per_shift=2, rotation_start="2026-02-02T09:00:00+00:00")
+    _write(tmp_path, "a.json", weeks_per_shift=2, rotation_start="2026-02-02T09:00:00")
 
     (schedule,) = load_rotation_schedules(tmp_path)
 
@@ -87,11 +90,72 @@ def test_invalid_json_fails_the_load_naming_the_file(tmp_path: Path) -> None:
         load_rotation_schedules(tmp_path)
 
 
-def test_a_naive_rotation_start_is_refused(tmp_path: Path) -> None:
-    _write(tmp_path, "a.json", rotation_start="2026-02-02T09:00:00")
+def test_a_rotation_start_with_a_utc_offset_is_refused(tmp_path: Path) -> None:
+    _write(tmp_path, "a.json", rotation_start="2026-02-02T09:00:00-05:00")
 
-    with pytest.raises(ValidationError, match="rotation_start must include a UTC offset"):
+    with pytest.raises(ValidationError, match="rotation_start is local time in time_zone; remove the UTC offset"):
         load_rotation_schedules(tmp_path)
+
+
+@pytest.mark.parametrize("zone", ["Mars/Olympus_Mons", "../etc/passwd", ""])
+def test_a_time_zone_that_is_not_an_iana_name_is_refused(tmp_path: Path, zone: str) -> None:
+    _write(tmp_path, "a.json", time_zone=zone)
+
+    with pytest.raises(ValidationError, match="time_zone must be an IANA time zone name"):
+        load_rotation_schedules(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "location"),
+    [
+        ({"time_zone": "Mars/Olympus_Mons"}, "time_zone"),
+        ({"rotation_start": "2026-02-02T09:00:00-05:00"}, "rotation_start"),
+        ({"surprise": 1}, "surprise"),
+    ],
+)
+def test_a_file_that_fails_validation_is_named_in_the_error(tmp_path: Path, overrides: dict[str, Any], location: str) -> None:
+    _write(tmp_path, "a.json")
+    _write(tmp_path, "b.json", **{"slack-usergroup-handle": "oncall-b", **overrides})
+
+    with pytest.raises(ValidationError) as raised:
+        load_rotation_schedules(tmp_path)
+
+    assert raised.value.title == "rotation_files/b.json"
+    assert "rotation_files/b.json" in str(raised.value)
+    assert [error["loc"] for error in raised.value.errors()] == [(location,)]
+
+
+@pytest.mark.parametrize("field", ["time_zone", "rotation_start"])
+def test_a_file_without_its_time_zone_or_start_is_refused(tmp_path: Path, field: str) -> None:
+    payload = {"slack-usergroup-handle": "oncall-a", "slack-usergroup-name": "On-call A", "members": ["U1", "U2"]}
+    payload |= {"time_zone": "UTC", "rotation_start": "2026-01-05T09:00:00"}
+    del payload[field]
+    (tmp_path / "a.json").write_text(json.dumps(payload))
+
+    with pytest.raises(ValidationError, match=rf"{field}\n\s+Field required"):
+        load_rotation_schedules(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("local_monday", "expected"),
+    [((2027, 1, 11), "U1"), ((2027, 6, 7), "U2"), ((2027, 6, 14), "U1")],
+)
+async def test_a_rotation_hands_over_at_its_start_time_in_its_own_zone(
+    tmp_path: Path, local_monday: tuple[int, int, int], expected: str
+) -> None:
+    vancouver = ZoneInfo("America/Vancouver")
+    _write(tmp_path, "a.json", time_zone="America/Vancouver", rotation_start="2026-09-07T09:00:00")
+    schedules = load_rotation_schedules(tmp_path)
+    handover = datetime(*local_monday, 9, tzinfo=vancouver).astimezone(UTC)
+    before = RotationsSource(schedules, clock=lambda: handover - timedelta(minutes=1))
+    after = RotationsSource(schedules, clock=lambda: handover)
+
+    previous = (await before.on_call_now(ScheduleReference(ROTATIONS, "oncall-a"))).data
+    current = (await after.on_call_now(ScheduleReference(ROTATIONS, "oncall-a"))).data
+
+    assert schedules[0].rotations[0].start == datetime(2026, 9, 7, 9, tzinfo=vancouver)
+    assert current == (_slack(expected),)
+    assert previous != current
 
 
 def test_an_unknown_key_is_refused(tmp_path: Path) -> None:
@@ -109,7 +173,7 @@ def test_a_handle_that_is_not_slack_safe_is_refused(tmp_path: Path) -> None:
 
 
 async def test_the_source_answers_who_is_on_call_from_the_loaded_files(tmp_path: Path) -> None:
-    _write(tmp_path, "a.json", rotation_start=START.isoformat())
+    _write(tmp_path, "a.json")
     source = RotationsSource(load_rotation_schedules(tmp_path), clock=lambda: START + timedelta(weeks=1, hours=1))
 
     result = await source.on_call_now(ScheduleReference(ROTATIONS, "oncall-a"))
@@ -119,7 +183,7 @@ async def test_the_source_answers_who_is_on_call_from_the_loaded_files(tmp_path:
 
 
 async def test_the_source_returns_the_schedule_with_its_shifts(tmp_path: Path) -> None:
-    _write(tmp_path, "a.json", rotation_start=START.isoformat())
+    _write(tmp_path, "a.json")
     source = RotationsSource(load_rotation_schedules(tmp_path), clock=lambda: START)
 
     result = await source.get_schedule(ScheduleReference(ROTATIONS, "oncall-a"), horizon_weeks=2)
@@ -150,4 +214,4 @@ def test_the_packaged_default_directory_loads_the_rotation_files_shipped_with_th
     schedules = load_rotation_schedules()
 
     references = [schedule.reference for schedule in schedules]
-    assert ScheduleReference(ROTATIONS, "canadalogin-website-atc") in references
+    assert ScheduleReference(ROTATIONS, "cl-atc-website") in references
