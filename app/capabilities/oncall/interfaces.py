@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from capabilities.oncall.domain import OnCallPerson, Schedule, ScheduleReference
+from capabilities.oncall.domain import OnCallPerson, Schedule, SchedulePurpose, ScheduleReference
 from contracts.operations.result import OperationResult
 
 
@@ -17,6 +17,10 @@ class ScheduleSource(Protocol):
 
     async def get_schedule(self, reference: ScheduleReference, *, horizon_weeks: int = 12) -> OperationResult[Schedule]:
         """Return the schedule with its shifts through the horizon."""
+        ...
+
+    async def schedule_purpose(self, reference: ScheduleReference) -> OperationResult[SchedulePurpose]:
+        """Return what the schedule is for, as its source holds it."""
         ...
 
     async def list_schedules(self) -> OperationResult[tuple[ScheduleReference, ...]]:

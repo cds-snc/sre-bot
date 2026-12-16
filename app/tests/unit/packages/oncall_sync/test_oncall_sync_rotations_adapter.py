@@ -17,6 +17,7 @@ from capabilities.oncall.api import (
     OnCallPerson,
     Rotation,
     Schedule,
+    SchedulePurpose,
     ScheduleReference,
 )
 from contracts.operations.codes import ErrorCode
@@ -33,9 +34,9 @@ def _slack(member_id: str) -> OnCallPerson:
     return OnCallPerson(email=None, account=Account("slack", None, member_id))
 
 
-def _schedule(handle: str, name: str, *members: OnCallPerson) -> Schedule:
+def _schedule(handle: str, name: str, *members: OnCallPerson, purpose: SchedulePurpose = SchedulePurpose.ON_CALL) -> Schedule:
     reference = ScheduleReference(ROTATIONS, handle)
-    return Schedule(reference, name, (Rotation(name, members, 1, START),), ())
+    return Schedule(reference, name, (Rotation(name, members, 1, START),), (), purpose=purpose)
 
 
 def _lookup(people: dict[str, tuple[OnCallPerson, ...]], *schedules: Schedule) -> InMemoryOnCallLookup:
@@ -57,6 +58,21 @@ async def test_each_rotation_maps_to_its_usergroup_and_current_slack_user() -> N
     assert current == [
         CurrentUserRotation(slack_usergroup_handle="triage", slack_usergroup_name="Triage", slack_user_id="U0TRIAGE"),
         CurrentUserRotation(slack_usergroup_handle="review", slack_usergroup_name="Review", slack_user_id="U0REVIEW"),
+    ]
+
+
+async def test_an_on_call_and_a_point_of_contact_rotation_both_map_to_their_current_slack_user() -> None:
+    lookup = _lookup(
+        {"triage": (_slack("U0TRIAGE"),), "contact": (_slack("U0CONTACT"),)},
+        _schedule("triage", "Triage", _slack("U0TRIAGE")),
+        _schedule("contact", "Contact", _slack("U0CONTACT"), purpose=SchedulePurpose.POINT_OF_CONTACT),
+    )
+
+    current = await CapabilityUserRotations(lookup).get_current_rotations()
+
+    assert [(rotation.slack_usergroup_handle, rotation.slack_user_id) for rotation in current] == [
+        ("triage", "U0TRIAGE"),
+        ("contact", "U0CONTACT"),
     ]
 
 

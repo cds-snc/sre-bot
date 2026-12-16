@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 import structlog
 
-from capabilities.oncall.domain import OnCallPerson, Schedule, ScheduleReference
+from capabilities.oncall.domain import OnCallPerson, Schedule, SchedulePurpose, ScheduleReference
 from capabilities.oncall.interfaces import ScheduleSource
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
@@ -91,6 +91,10 @@ class OpsgenieSource(ScheduleSource):
     async def get_schedule(self, reference: ScheduleReference, *, horizon_weeks: int = 12) -> OperationResult[Schedule]:
         """Opsgenie schedules are read for who is on call only; the full schedule is unsupported."""
         return OperationResult.permanent_error("Opsgenie does not support reading a schedule", ErrorCode.UNSUPPORTED_OPERATION)
+
+    async def schedule_purpose(self, reference: ScheduleReference) -> OperationResult[SchedulePurpose]:
+        """Answer ``on_call`` without a call: Opsgenie hosts the on-call schedules only (decisions/oncall.md)."""
+        return OperationResult.success(SchedulePurpose.ON_CALL)
 
     async def list_schedules(self) -> OperationResult[tuple[ScheduleReference, ...]]:
         """Return no schedules: Opsgenie references come from the consumers' configuration."""

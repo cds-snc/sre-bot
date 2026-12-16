@@ -16,6 +16,7 @@ from capabilities.oncall.domain import (
     OnCallPerson,
     Rotation,
     Schedule,
+    SchedulePurpose,
     ScheduleReference,
     Shift,
 )
@@ -29,6 +30,7 @@ __all__ = [
     "OnCallPerson",
     "Rotation",
     "Schedule",
+    "SchedulePurpose",
     "ScheduleReference",
     "Shift",
     "configured_rotations",
@@ -50,6 +52,14 @@ class OnCallLookup(Protocol):
 
     async def get_schedule(self, reference: ScheduleReference, *, horizon_weeks: int = 12) -> OperationResult[Schedule]:
         """Return the schedule with the active shift and those starting within ``horizon_weeks``."""
+        ...
+
+    async def schedule_purpose(self, reference: ScheduleReference) -> OperationResult[SchedulePurpose]:
+        """Return what the schedule is for, as its source holds it; Opsgenie schedules are ``on_call``.
+
+        A consumer that invites people acts only on a successful ``ON_CALL``: any other answer,
+        or a failure, means nobody from this schedule (decisions/oncall.md).
+        """
         ...
 
     async def list_schedules(self, system: str) -> OperationResult[tuple[ScheduleReference, ...]]:

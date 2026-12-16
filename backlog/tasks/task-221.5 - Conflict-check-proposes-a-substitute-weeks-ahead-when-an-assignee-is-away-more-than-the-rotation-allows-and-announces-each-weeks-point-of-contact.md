@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T21:50:00Z'
+updated_date: '2026-12-16T15:15:00Z'
 labels:
   - oncall
   - capabilities
@@ -41,3 +42,9 @@ OPEN for the plan: L and the freeze point; what happens if nobody confirms by th
 - [ ] #5 The Monday announcement names the same person the usergroup holds, shows a holiday notice on a Monday holiday, and is reposted when the current week is swapped
 - [ ] #6 Notifications, logs and the schedule view never show the reason for absence, only that a member is unavailable
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-16 (TASK-221.3 plan v2, human H137): (1) the Monday announcement shows times per decisions/i18n.md's rule for times shown to a reader (TASK-221.3.2, G2): each member's hours in their own zone as text, the reader's time through Slack date tokens; no team zone. (2) Answered: a Slack usergroup cannot be emptied (usergroups.users.update refuses an empty list, no_users_provided; usergroups.disable is the only way), so the sync keeps a group through a coverage gap. (3) The federal-holiday port extends on_call_now and coverage_resumes, so a holiday counts as outside coverage before TASK-165.1 reads them.
+<!-- SECTION:NOTES:END -->

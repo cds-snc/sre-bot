@@ -1,9 +1,9 @@
 # On-call
 
 Who is on call for a schedule right now, and the schedule's shifts, in feature-free vocabulary.
-`api.py` exposes `OnCallLookup` (`on_call_now`, `get_schedule`, `list_schedules`, each returning an
-`OperationResult`), the domain types (`ScheduleReference`, `Schedule`, `Rotation`, `Shift`,
-`OnCallPerson`, `Account`), the provider `get_oncall_lookup()` and the synchronous config-time
+`api.py` exposes `OnCallLookup` (`on_call_now`, `get_schedule`, `schedule_purpose`, `list_schedules`,
+each returning an `OperationResult`), the domain types (`ScheduleReference`, `Schedule`,
+`SchedulePurpose`, `Rotation`, `Shift`, `OnCallPerson`, `Account`), the provider `get_oncall_lookup()` and the synchronous config-time
 accessor `configured_rotations()`.
 
 The source is chosen by `ScheduleReference.system`, never by a setting: `rotations` (self-managed
@@ -26,6 +26,7 @@ decisions/organisation-content.md):
   "slack-usergroup-handle": "cl-atc-website",
   "slack-usergroup-name": "CanadaLogin Website ATC",
   "members": ["U01234567", "U07654321"],
+  "purpose": "point_of_contact",
   "rotation_type": "weekly",
   "weeks_per_shift": 1,
   "time_zone": "America/Toronto",
@@ -33,7 +34,11 @@ decisions/organisation-content.md):
 }
 ```
 
-`members` is a list of Slack user IDs. `time_zone` (an IANA name) and `rotation_start` (local time in
+`members` is a list of Slack user IDs. `purpose` is required: `on_call` for a rotation that responds
+to a product's incidents, or `point_of_contact` for specialists who answer questions in their area
+(decisions/oncall.md). Incident declare invites people only from a schedule whose source answers
+`on_call`; a `point_of_contact` rotation is never invited as on-call. Opsgenie schedules are
+`on_call`. `time_zone` (an IANA name) and `rotation_start` (local time in
 that zone, without a UTC offset) are required and checked at boot. The first member starts at
 `rotation_start`, and each member receives `weeks_per_shift` weeks before the next member is
 selected; every handover happens at `rotation_start`'s local time, in summer and in winter. `rotation_type` supports only

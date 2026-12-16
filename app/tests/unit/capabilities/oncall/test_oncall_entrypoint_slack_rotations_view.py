@@ -11,7 +11,16 @@ from datetime import UTC, datetime
 import pytest
 
 from capabilities.oncall.adapters.in_memory import InMemoryOnCallLookup
-from capabilities.oncall.api import ROTATIONS, Account, OnCallPerson, Rotation, Schedule, ScheduleReference, Shift
+from capabilities.oncall.api import (
+    ROTATIONS,
+    Account,
+    OnCallPerson,
+    Rotation,
+    Schedule,
+    SchedulePurpose,
+    ScheduleReference,
+    Shift,
+)
 from capabilities.oncall.entrypoints.slack import handle_rotations_help, handle_view_command, register_commands
 from contracts.operations import OperationResult, OperationStatus
 from contracts.slack.models import CommandPayload
@@ -29,7 +38,8 @@ def _person(member_id: str) -> OnCallPerson:
 def _lookup(*shifts: Shift) -> InMemoryOnCallLookup:
     reference = ScheduleReference(ROTATIONS, HANDLE)
     rotation = Rotation("Fielding questions", tuple(shift.person for shift in shifts), 1, shifts[0].start)
-    return InMemoryOnCallLookup(schedules={reference: Schedule(reference, "Fielding questions", (rotation,), shifts)})
+    schedule = Schedule(reference, "Fielding questions", (rotation,), shifts, purpose=SchedulePurpose.POINT_OF_CONTACT)
+    return InMemoryOnCallLookup(schedules={reference: schedule})
 
 
 def _two_shifts() -> tuple[Shift, Shift]:

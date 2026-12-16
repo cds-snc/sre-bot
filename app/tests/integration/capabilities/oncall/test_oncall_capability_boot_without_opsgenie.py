@@ -60,6 +60,7 @@ async def test_the_capability_registers_and_the_rotations_source_answers_without
                 "slack-usergroup-handle": "oncall-a",
                 "slack-usergroup-name": "On-call A",
                 "members": ["U1"],
+                "purpose": "on_call",
                 "time_zone": "UTC",
                 "rotation_start": "2026-01-05T09:00:00",
             }

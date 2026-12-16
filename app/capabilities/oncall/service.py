@@ -5,7 +5,7 @@ from collections.abc import Mapping
 import structlog
 
 from capabilities.oncall.api import OnCallLookup
-from capabilities.oncall.domain import OnCallPerson, Schedule, ScheduleReference
+from capabilities.oncall.domain import OnCallPerson, Schedule, SchedulePurpose, ScheduleReference
 from capabilities.oncall.interfaces import ScheduleSource
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
@@ -34,6 +34,13 @@ class OnCallService(OnCallLookup):
         if source is None:
             return _unknown_system(reference.system)
         return await source.get_schedule(reference, horizon_weeks=horizon_weeks)
+
+    async def schedule_purpose(self, reference: ScheduleReference) -> OperationResult[SchedulePurpose]:
+        """Return the schedule's purpose, or the source's error result."""
+        source = self._source(reference.system)
+        if source is None:
+            return _unknown_system(reference.system)
+        return await source.schedule_purpose(reference)
 
     async def list_schedules(self, system: str) -> OperationResult[tuple[ScheduleReference, ...]]:
         """Return the schedules the system's source knows, or the source's error result."""

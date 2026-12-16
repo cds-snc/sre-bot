@@ -10,9 +10,21 @@ zone is compared by its absolute time.
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 
 OPSGENIE = "opsgenie"
 ROTATIONS = "rotations"
+
+
+class SchedulePurpose(StrEnum):
+    """What a schedule is for (decisions/oncall.md): consumers invite people as on-call from ``on_call`` only.
+
+    The schedule's source answers it; a reference never carries it, so whoever holds a reference
+    cannot make a point-of-contact schedule look like on-call.
+    """
+
+    ON_CALL = "on_call"
+    POINT_OF_CONTACT = "point_of_contact"
 
 
 @dataclass(frozen=True)
@@ -70,12 +82,13 @@ class Rotation:
 
 @dataclass(frozen=True)
 class Schedule:
-    """A schedule with its rotations and the shifts from the active one through the horizon."""
+    """A schedule with its purpose, its rotations and the shifts from the active one through the horizon."""
 
     reference: ScheduleReference
     name: str
     rotations: tuple[Rotation, ...]
     shifts: tuple[Shift, ...]
+    purpose: SchedulePurpose
 
 
 def whos_on(rotation: Rotation, at: datetime) -> OnCallPerson:

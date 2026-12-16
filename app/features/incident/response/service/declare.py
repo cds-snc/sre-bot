@@ -54,7 +54,7 @@ from uuid import UUID, uuid5
 
 import structlog
 
-from capabilities.oncall.api import OnCallLookup, OnCallPerson
+from capabilities.oncall.api import OnCallLookup, OnCallPerson, SchedulePurpose
 from contracts.coordination import ClaimResult
 from contracts.languages import LanguagePolicy
 from contracts.operations import OperationResult
@@ -458,7 +458,11 @@ class _Steps:
         return self._keep(await self._ports.incidents.attach_conversation(self.incident.id, binding))
 
     async def on_call(self) -> tuple[tuple[OnCallPerson, ...], StageResult]:
-        """Ask the on-call capability who is on call for the placement's schedule; nobody when it cannot say."""
+        """Ask the on-call capability who is on call for the placement's schedule; nobody when it cannot say.
+
+        People are asked for only once the schedule's source has answered ``on_call`` for it: a
+        point-of-contact schedule, or a purpose that cannot be read, invites nobody (decisions/oncall.md).
+        """
         placement = self._request.placement
         if placement is None:
             return (), StageResult(StageOutcome.SKIPPED, reason="no_placement")
@@ -467,7 +471,28 @@ class _Steps:
             return (), stage_result(schedule)
         if schedule.data is None:
             return (), StageResult(StageOutcome.SKIPPED, reason="no_schedule")
-        people = await self._ports.oncall.on_call_now(schedule.data)
+        reference = schedule.data
+        purpose = await self._ports.oncall.schedule_purpose(reference)
+        if not purpose.is_success or purpose.data is None:
+            logger.warning(
+                "incident_declare_on_call_failed",
+                incident_id=self.incident.id,
+                schedule_system=reference.system,
+                schedule_id=reference.id,
+                error_code=purpose.error_code,
+            )
+            return (), stage_result(purpose)
+        if purpose.data is not SchedulePurpose.ON_CALL:
+            logger.info(
+                "incident_declare_on_call_skipped",
+                incident_id=self.incident.id,
+                schedule_system=reference.system,
+                schedule_id=reference.id,
+                purpose=purpose.data.value,
+                reason="not_on_call_purpose",
+            )
+            return (), StageResult(StageOutcome.SKIPPED, reason="not_on_call_purpose")
+        people = await self._ports.oncall.on_call_now(reference)
         if not people.is_success or people.data is None:
             logger.warning("incident_declare_on_call_failed", incident_id=self.incident.id, error_code=people.error_code)
             return (), stage_result(people)
