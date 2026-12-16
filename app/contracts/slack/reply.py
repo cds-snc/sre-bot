@@ -66,3 +66,17 @@ class SlackReplySender(Protocol):
     def permalink(self, *, channel_id: str, message_ts: str) -> OperationResult[str]:
         """Return the permanent link of a message."""
         ...
+
+    def user_locale(self, *, user_id: str) -> OperationResult[str]:
+        """Return the locale Slack names for a user (``users.info`` with ``include_locale``).
+
+        An interaction payload names no language, so a view opened from a button asks
+        here (decisions/i18n.md: a per-user lookup only through a contract). The locale is
+        returned as Slack names it; matching it to a supported language is the language
+        policy's job.
+
+        Returns:
+            Success carrying an IETF language tag such as ``fr-CA``; an error when the
+            lookup failed or named no locale.
+        """
+        ...

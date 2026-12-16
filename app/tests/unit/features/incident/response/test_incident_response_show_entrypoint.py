@@ -134,8 +134,14 @@ class _Surface:
         view: dict[str, Any] = self.reply.calls_to("push_view")[-1]["view"]
         return view
 
-    def submit(self, view: dict[str, Any], *, option: str | None = None, instant: int | None = None) -> list[str]:
-        """Submit the pushed field view with a selected option or a picked instant; return the ack calls."""
+    def submit(
+        self, view: dict[str, Any], *, option: str | None = None, instant: int | None = None, root_view_id: str = ROOT_VIEW_ID
+    ) -> list[str]:
+        """Submit the field view with a selected option or a picked instant; return the ack calls.
+
+        ``root_view_id`` is the information modal's id when the field view was pushed over it;
+        a field view opened on its own (from the incident card) is its own root, ``V0FIELD``.
+        """
         values: dict[str, Any] = {}
         if option is not None:
             values[SELECT_BLOCK_ID] = {VALUE_ACTION_ID: {"type": "static_select", "selected_option": {"value": option}}}
@@ -146,7 +152,7 @@ class _Surface:
             "user": {"id": USER_ID},
             "view": {
                 "id": "V0FIELD",
-                "root_view_id": ROOT_VIEW_ID,
+                "root_view_id": root_view_id,
                 "callback_id": view["callback_id"],
                 "private_metadata": view["private_metadata"],
                 "state": {"values": values},
@@ -394,6 +400,17 @@ def test_submitting_a_severity_writes_the_record_tells_the_channel_in_both_langu
     [refreshed] = surface.reply.calls_to("update_view")
     assert refreshed["view_id"] == ROOT_VIEW_ID
     assert "*Severity*:\nsev-1" in _text(refreshed["view"])
+
+
+def test_a_field_modal_opened_on_its_own_writes_the_field_and_refreshes_no_information_modal(surface: _Surface) -> None:
+    """The card's Severity button opens the field modal with no information modal beneath it."""
+    surface.show()
+    surface.press("severity")
+
+    assert surface.submit(surface.pushed(), option="sev-1", root_view_id="V0FIELD") == ["ack"]
+
+    assert surface.stored().severity is Severity.SEV1
+    assert surface.reply.calls_to("update_view") == []
 
 
 def test_the_field_notice_follows_the_instance_languages_and_order(monkeypatch: pytest.MonkeyPatch) -> None:

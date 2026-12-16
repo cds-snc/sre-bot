@@ -52,6 +52,7 @@ from features.incident.response.entrypoints.scope import (
 from features.incident.response.entrypoints.slack_archive import register_archive
 from features.incident.response.entrypoints.slack_capture import register_capture
 from features.incident.response.entrypoints.slack_card import SlackCardRenderer, register_card
+from features.incident.response.entrypoints.slack_card_actions import register_card_actions
 from features.incident.response.entrypoints.slack_declare import register_declare
 from features.incident.response.entrypoints.slack_nudge import register_stale_notice
 from features.incident.response.entrypoints.slack_roles import register_roles
@@ -122,6 +123,7 @@ def register(registrar: SlackCommandRegistrar) -> None:
     register_capture(registrar, scopes)
     register_stale_notice(registrar, scopes)
     register_card(registrar)
+    register_card_actions(registrar, scopes)
     register_summary(registrar, scopes)
 
 

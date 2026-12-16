@@ -183,4 +183,7 @@ incident_response:
   card.view_alert: "Voir l'alerte"
   card.video_call: "Appel vidéo"
   card.report: "Rapport d'incident"
+  card.roles: "Rôles"
+  card.severity_label: "Gravité"
+  card.details: "Détails"
   card.help: "Tapez `/sre incident help` pour toutes les commandes d'incident."

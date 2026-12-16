@@ -13,9 +13,11 @@ class FakeSlackReply:
     """Records every reply call and answers each with the same configured result.
 
     For open_view success, returns a canned view id. For errors, returns the configured error.
+    ``user_locale`` answers from ``user_locales`` and fails for a user it does not list.
     """
 
-    def __init__(self, result: OperationResult[Any] | None = None) -> None:
+    def __init__(self, result: OperationResult[Any] | None = None, *, user_locales: Mapping[str, str] | None = None) -> None:
+        self.user_locales = dict(user_locales or {})
         if result is None:
             # Default success case: open_view gets a view id, others get None
             self.result = result
@@ -98,6 +100,12 @@ class FakeSlackReply:
         if self.result.is_success:
             return OperationResult.success(data=self.result.data or "https://slack.test/archives/message")  # type: ignore[arg-type]
         return self.result  # type: ignore[return-value]
+
+    def user_locale(self, *, user_id: str) -> OperationResult[str]:
+        self.calls.append(("user_locale", {"user_id": user_id}))
+        if user_id in self.user_locales:
+            return OperationResult.success(data=self.user_locales[user_id])
+        return OperationResult.permanent_error("users.info named no locale", error_code="user_not_found")
 
     def calls_to(self, name: str) -> list[dict[str, Any]]:
         return [kwargs for called, kwargs in self.calls if called == name]

@@ -4,7 +4,7 @@ title: 'Incident card: turn card_enabled on in production'
 status: To Do
 assignee: []
 created_date: '2026-12-15T23:44:00Z'
-updated_date: '2026-12-16T17:39:00Z'
+updated_date: '2026-12-16T19:36:00Z'
 labels:
   - incident
   - features
@@ -29,6 +29,7 @@ Slice 5 of TASK-208 (plan v3). As soon as TASK-208.4 merges (human 2026-12-16: t
 - [ ] #3 After the deploy, a production declare shows the pinned card (human-confirmed or from the declare's events)
 - [ ] #4 The user announcement and screenshot list are in the PR body and posted
 - [ ] #5 The dev workspace check also deletes a card and confirms chat.update's error code and the repost (pinned, reference replaced)
+- [ ] #6 The dev workspace check clicks Roles, Status, Severity and Details / Détails as a French-language user (each modal opens in French) and confirms a closed card shows only its link and Details buttons
 <!-- AC:END -->
 
 ## Comments

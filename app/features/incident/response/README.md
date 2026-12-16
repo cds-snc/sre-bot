@@ -145,6 +145,13 @@ no platform: the caller passes a `DeclareRequest`, the ports (`DeclarePorts`, bu
   under `incident:card:<incident id>:<binding key>:<deleted message id>` and replaces the stored
   one; an archived or frozen conversation is left as it is (`incident_card_not_writable`). The
   close renders the card closed before archiving; the private-channel reminder stays top-level.
+- The card's buttons (`entrypoints/slack_card_actions.py`): Roles (`incident.response.card.roles`),
+  Status (`.status`), Severity (`.severity`) and Details / Détails (`.details`) carry the incident's
+  id and open the roles modal, that field's update modal on its own, or the information modal, in
+  the clicker's language (`SlackReplySender.user_locale`, `users.info` with `include_locale`, else
+  the instance's first language). The incident is found from the channel as the commands find it
+  (`scope.find_card_incident`); a channel now bound to another incident is refused with the
+  command's `not_an_incident` line. A closed card shows only its link buttons and Details.
 
 Slack (`entrypoints/slack_declare.py`, views in `slack_declare_views.py`):
 

@@ -12,6 +12,8 @@ The submission acks first (the view closes), then ``assign_roles`` writes the
 five roles to the record, announces each role whose holder changed and rewrites
 the purpose's ``IC: ... / OL: ...`` line. A refused or failed record write and a
 follower that failed or was skipped are told to the submitter privately.
+The incident card's Roles button opens the same modal (``open_roles_from_card``), named
+for the card's channel and in the clicker's language; a refusal is told privately.
 Handlers open one service scope and run the service in one event loop
 (``asyncio.run``, the sync Bolt edge). Every string goes through the
 ``incident_response`` catalogue: the announcements in the conversation's shared
@@ -44,6 +46,7 @@ from features.incident.core.api import (
 from features.incident.core.api import translate as t
 from features.incident.response import providers
 from features.incident.response.entrypoints.scope import (
+    find_card_incident,
     incident_card_scope,
     incident_scope,
     language_policy,
@@ -224,10 +227,59 @@ def build_roles_view(shown: Mapping[IncidentRole, str | None], locale: str, chan
 
 
 # Resolve the conversation's incident and return the roles the modal shows for it.
+def open_roles_from_card(
+    reply: SlackReplySender,
+    scopes: ServiceScopeOpener,
+    *,
+    trigger_id: str,
+    channel_id: str,
+    channel_name: str,
+    user_id: str,
+    languages: Sequence[str],
+    incident_id: str,
+) -> None:
+    """Open the roles modal from the incident card, in the clicker's language.
+
+    Args:
+        reply: Interface used to open the modal and tell the clicker privately.
+        scopes: Opens the service scope the incident store is built in.
+        trigger_id: The click's trigger id.
+        channel_id: The card's channel.
+        channel_name: The channel's name as the click names it; the channel id when it names none.
+        user_id: The clicker.
+        languages: The clicker's reply languages; the modal uses the first.
+        incident_id: The incident the card shows; another incident on the channel is refused.
+    """
+    log = logger.bind(operation="incident_card_roles", user_id=user_id, channel_id=channel_id)
+    with incident_scope(scopes, channel_id) as (incidents, conversation):
+        shown = asyncio.run(_shown_roles(incidents, providers.legacy_roles_reader(), conversation, incident_id))
+    if not shown.is_success or shown.data is None:
+        log.warning("incident_card_roles_refused", operation_status=shown.status.value, error_code=shown.error_code)
+        _tell_clicker(reply, channel_id, user_id, _refusal(shown, languages), log)
+        return
+    view = build_roles_view(shown.data, languages[0], channel_id, channel_name or channel_id)
+    opened = reply.open_view(trigger_id=trigger_id, view=view)
+    if not opened.is_success:
+        log.warning("incident_card_roles_open_failed", error=opened.message, error_code=opened.error_code)
+        _tell_clicker(reply, channel_id, user_id, _render(languages, "open_failed"), log)
+
+
+def _tell_clicker(reply: SlackReplySender, channel_id: str, user_id: str, text: str, log: structlog.stdlib.BoundLogger) -> None:
+    told = reply.post_ephemeral(channel_id=channel_id, user_id=user_id, text=text)
+    if not told.is_success:
+        log.warning("incident_card_roles_private_line_failed", error_code=told.error_code)
+
+
 async def _shown_roles(
-    incidents: IncidentStore, legacy: LegacyRolesReader, conversation: ConversationReference
+    incidents: IncidentStore,
+    legacy: LegacyRolesReader,
+    conversation: ConversationReference,
+    incident_id: str | None = None,
 ) -> OperationResult[Mapping[IncidentRole, str | None]]:
-    found = await find_incident_for_conversation(incidents, conversation)
+    if incident_id is None:
+        found = await find_incident_for_conversation(incidents, conversation)
+    else:
+        found = await find_card_incident(incidents, conversation, incident_id)
     if not found.is_success or found.data is None:
         return OperationResult.error(
             status=found.status, message=found.message or "", error_code=found.error_code, retry_after=found.retry_after

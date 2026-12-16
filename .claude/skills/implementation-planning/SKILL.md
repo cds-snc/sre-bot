@@ -15,8 +15,35 @@ For new or changed domain models, apply the [domain-model-evolution](../domain-m
 2. Read every file listed under the task's `references:` frontmatter (decision records, linked issues) before writing a line of plan.
 3. If the description says "find every place that does X", the plan must contain the found list, not repeat the instruction.
 
+## Program-scope Assessment (before any decision)
+
+A plan is drafted against the whole scope of work from its first version, never planned on
+the task alone and challenged afterwards. Survey first, then write options and
+recommendations from what the survey found:
+
+1. **Sources, all of them.** Every current ADR in `decisions/`; every open
+   `backlog/docs/` document (delivery maps, stack handoffs) and `backlog/drafts/`, except
+   doc-1 and doc-2, which are out of date; prior tasks (any status) and upcoming tasks
+   in every checkout that holds task files. Run the surveys in parallel subagents
+   (`codebase-researcher`) so file dumps stay out of the main context.
+2. **Per decision**, record four answers: which ADR decides it (`file:line`) or whether
+   it is a **gap** or a **conflict** (two sources disagree, or a source disagrees with
+   the code or a human ruling); which prior task settled something similar; which
+   upcoming task or row addresses it or would revert it; and, for a gap or conflict,
+   current industry and framework practice researched online, with cited sources.
+3. **Then** propose: the option and why, the ADR fix for a gap or conflict, and the
+   scope changes (cascade) to affected tasks. Treat older ADRs and task text as
+   possibly outdated: when one prescribes an antipattern, propose the correction.
+4. **The human decides.** The list handed over carries each decision's assessment
+   and recommendation; nothing is approved until the human says so.
+
+This applies equally to the implementation decisions listed before TDD, not only to plan
+open questions. A list that has options and recommendations without the four answers
+is not finished.
+
 ## Required Plan Contents
 
+0. **Program-scope assessment** — the per-decision record above, with sources.
 1. **Ordered steps** — each step names exact files and what changes in them.
 2. **AC traceability** — every acceptance criterion maps to at least one step and one named test; every step maps back to an AC or is justified as enabling work.
 3. **Test matrix** — happy path, boundary, failure, and (where relevant) authorization/idempotency cases, with intended test file names per `testing-standards`.

@@ -110,10 +110,10 @@ class CardRefresh:
     error_code: str | None = None
 
 
-CARD_REFRESH_UNSETTLED = "CARD_REFRESH_UNSETTLED"
+CARD_REFRESH_UNSETTLED = ErrorCode.CARD_REFRESH_UNSETTLED
 """The error code of a refresh that ran out of attempts while the record kept changing."""
 
-CARD_REPOST_FAILED = "CARD_REPOST_FAILED"
+CARD_REPOST_FAILED = ErrorCode.CARD_REPOST_FAILED
 """The error code of a refresh that found its card deleted and could not post it again."""
 
 
