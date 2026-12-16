@@ -18,8 +18,12 @@ from contracts.workplace import WorkplaceSystem
 from features.incident.common.vocabulary import IncidentStatus, Severity
 from features.incident.core.api import Incident, MessageReference, ReportReference, VideoCallReference
 from features.incident.response.entrypoints.slack_card import (
+    CARD_DETAILS_ACTION_ID,
     CARD_MEET_ACTION_ID,
     CARD_REPORT_ACTION_ID,
+    CARD_ROLES_ACTION_ID,
+    CARD_SEVERITY_ACTION_ID,
+    CARD_STATUS_ACTION_ID,
     SlackCardRenderer,
 )
 from features.incident.response.service.card import IncidentCard
@@ -87,14 +91,18 @@ def test_the_card_opens_with_the_title_as_its_header() -> None:
     assert blocks[0] == {"type": "header", "text": {"type": "plain_text", "text": "Payments down"}}
 
 
-def test_a_rated_severity_shows_as_the_warning_section_in_every_language() -> None:
+def test_a_rated_severity_shows_as_one_warning_line_with_every_language_in_its_label() -> None:
     blocks = _render(_incident(severity=Severity.SEV2))
 
     warning = blocks[1]
     assert warning["type"] == "section"
-    english, french = warning["text"]["text"].split("\n")
-    assert "SEV-2" in english and "Severity" in english
-    assert "SEV-2" in french and "Gravité" in french
+    assert warning["text"]["text"] == ":rotating_light: *Severity / Gravité: SEV-2*"
+
+
+def test_the_severity_line_takes_the_first_languages_punctuation() -> None:
+    blocks = _render(_incident(severity=Severity.SEV2), ("fr-FR", "en-US"))
+
+    assert blocks[1]["text"]["text"] == ":rotating_light: *Gravité / Severity : SEV-2*"
 
 
 def test_an_unrated_incident_has_no_severity_section() -> None:
@@ -126,21 +134,79 @@ def test_one_language_shows_its_labels_alone() -> None:
     assert fields[0]["text"] == "*Status*\nOpen"
 
 
+def _links(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [button for button in _buttons(blocks) if "url" in button]
+
+
 def test_the_report_and_the_call_are_link_buttons_without_their_urls_in_the_text() -> None:
     blocks = _render(_incident(report=REPORT, video_call=CALL))
 
-    buttons = _buttons(blocks)
-    assert [(button["action_id"], button["url"]) for button in buttons] == [
+    links = _links(blocks)
+    assert [(button["action_id"], button["url"]) for button in links] == [
         (CARD_MEET_ACTION_ID, CALL.url),
         (CARD_REPORT_ACTION_ID, REPORT.url),
     ]
-    assert all(" / " in button["text"]["text"] for button in buttons)
+    assert all(" / " in button["text"]["text"] for button in links)
     assert REPORT.url not in _all_text(blocks)
     assert CALL.url not in _all_text(blocks)
 
 
-def test_without_a_report_or_call_there_are_no_buttons() -> None:
-    assert _buttons(_render(_incident())) == []
+def test_without_a_report_or_call_there_are_no_link_buttons() -> None:
+    assert _links(_render(_incident())) == []
+
+
+def test_an_open_card_follows_its_links_with_roles_status_severity_and_details() -> None:
+    blocks = _render(_incident(report=REPORT, video_call=CALL))
+
+    assert [button["action_id"] for button in _buttons(blocks)] == [
+        CARD_MEET_ACTION_ID,
+        CARD_REPORT_ACTION_ID,
+        CARD_ROLES_ACTION_ID,
+        CARD_STATUS_ACTION_ID,
+        CARD_SEVERITY_ACTION_ID,
+        CARD_DETAILS_ACTION_ID,
+    ]
+
+
+def test_the_control_buttons_carry_the_incident_id_and_no_url() -> None:
+    controls = [button for button in _buttons(_render(_incident())) if "url" not in button]
+
+    assert [button["value"] for button in controls] == ["inc-1"] * 4
+
+
+def test_no_card_button_is_styled() -> None:
+    """Slack keeps primary for one confirming action per set; none of these confirms anything."""
+    blocks = _render(_incident(report=REPORT, video_call=CALL))
+
+    assert all("style" not in button for button in _buttons(blocks))
+
+
+def test_the_control_labels_carry_every_language_in_order() -> None:
+    labels = [button["text"]["text"] for button in _buttons(_render(_incident()))]
+
+    assert labels == ["Roles / Rôles", "Status / Statut", "Severity / Gravité", "Details / Détails"]
+
+
+def test_the_control_labels_follow_a_french_first_conversation() -> None:
+    labels = [button["text"]["text"] for button in _buttons(_render(_incident(), ("fr-FR", "en-US")))]
+
+    assert labels == ["Rôles / Roles", "Statut / Status", "Gravité / Severity", "Détails / Details"]
+
+
+def test_an_unrated_incident_still_offers_the_severity_button() -> None:
+    action_ids = [button["action_id"] for button in _buttons(_render(_incident()))]
+
+    assert CARD_SEVERITY_ACTION_ID in action_ids
+
+
+def test_a_closed_card_keeps_its_links_and_details_only() -> None:
+    blocks = _render(_incident(status=IncidentStatus.CLOSED, report=REPORT, video_call=CALL))
+
+    assert [button["action_id"] for button in _buttons(blocks)] == [
+        CARD_MEET_ACTION_ID,
+        CARD_REPORT_ACTION_ID,
+        CARD_DETAILS_ACTION_ID,
+    ]
 
 
 def test_a_linked_source_alert_shows_its_link_once() -> None:

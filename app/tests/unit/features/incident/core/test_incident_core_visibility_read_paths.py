@@ -66,6 +66,7 @@ _ALLOWED = {
     "features/incident/response/service/nudge.py::nudge_stale_incidents::list_open": _NOT_SHOWN,
     "features/incident/response/service/card.py::ensure::list_bindings": _NOT_SHOWN,
     "features/incident/response/service/card.py::refresh::list_bindings": _FOUND_FIRST,
+    "features/incident/response/service/card.py::_ended::list_bindings": _FOUND_FIRST,
     "features/incident/response/service/card.py::refresh::get": _FOUND_FIRST,
     "features/incident/response/service/list_rebuild.py::_run::read_all": "the list sheet, limited by who can open it",
     "features/incident/postmortem/service/schedule.py::_write_reference::get": _FOUND_FIRST,

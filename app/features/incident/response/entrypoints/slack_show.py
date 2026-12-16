@@ -18,6 +18,10 @@ or was skipped are told to the submitter privately in the modal's locale.
 Finally the information modal is refreshed from the incident as written; a refresh
 that fails because the user closed it is expected and only logged.
 
+The incident card's Details / Détails, Status and Severity buttons open the same modals
+on their own (``open_from_card``): the information modal, or that field's update modal
+with no information modal beneath it, whose submission then refreshes nothing.
+
 Handlers open one service scope and run the services in one event loop
 (``asyncio.run``, the sync Bolt edge). Views and private lines go through the reply
 sender, never the raw Slack client.
@@ -51,6 +55,7 @@ from features.incident.core.api import (
 from features.incident.core.api import translate as t
 from features.incident.response import providers
 from features.incident.response.entrypoints.scope import (
+    find_card_incident,
     incident_card_scope,
     incident_scope,
     language_policy,
@@ -244,11 +249,62 @@ def handle_update_submission(
         _tell(reply, channel_id, user_id, "\n".join(result.data.lines), log)
 
     root_view_id = str(view.get("root_view_id", ""))
+    if root_view_id == str(view.get("id", "")):
+        # Opened on its own from the incident card: no information modal to refresh.
+        return
     refreshed = reply.update_view(view_id=root_view_id, view=_show_view(result.data.shown, locales[0], channel_id))
     if not refreshed.is_success:
         # The user closed the information modal: Slack answers not_found, an expected outcome.
         level = log.info if refreshed.error_code == "not_found" else log.warning
         level("incident_update_refresh_failed", view_id=root_view_id, error_code=refreshed.error_code)
+
+
+def open_from_card(
+    reply: SlackReplySender,
+    scopes: ServiceScopeOpener,
+    *,
+    trigger_id: str,
+    channel_id: str,
+    user_id: str,
+    locales: Sequence[str],
+    incident_id: str,
+    field: Field | None,
+) -> None:
+    """Open, from the incident card, the information modal (``field`` is ``None``) or that field's update modal.
+
+    Args:
+        reply: Interface used to open the modal and tell the clicker privately.
+        scopes: Opens the service scope the incident store is built in.
+        trigger_id: The click's trigger id.
+        channel_id: The card's channel.
+        user_id: The clicker.
+        locales: The clicker's reply languages; the modal uses the first.
+        incident_id: The incident the card shows; another incident on the channel is refused.
+        field: The field whose update modal opens; ``None`` for the information modal.
+    """
+    log = logger.bind(
+        operation="incident_card_open", user_id=user_id, channel_id=channel_id, field=field.value if field else "details"
+    )
+    with incident_scope(scopes, channel_id) as (incidents, conversation):
+        found = asyncio.run(find_card_incident(incidents, conversation, incident_id))
+    if not found.is_success or found.data is None:
+        log.warning("incident_card_open_refused", operation_status=found.status.value, error_code=found.error_code)
+        _tell(reply, channel_id, user_id, _refusal(found, locales), log)
+        return
+    if field is None:
+        view = _show_view(asyncio.run(_shown(found.data)), locales[0], channel_id)
+    else:
+        view = build_field_view(
+            found.data,
+            field,
+            locale=locales[0],
+            channel_id=channel_id,
+            offered_severities=providers.offered_severities(),
+        )
+    opened = reply.open_view(trigger_id=trigger_id, view=view)
+    if not opened.is_success:
+        log.warning("incident_card_open_failed", error=opened.message, error_code=opened.error_code)
+        _tell(reply, channel_id, user_id, _render(locales, "open_failed"), log)
 
 
 # Write the field, then read what the refreshed information modal shows.
