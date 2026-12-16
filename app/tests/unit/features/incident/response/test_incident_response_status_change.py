@@ -377,3 +377,18 @@ async def test_a_failed_refresh_is_reported_and_the_notice_posts_on_its_own() ->
     assert change.card.outcome is StageOutcome.FAILED
     assert ports.posts()[-1] == NOTICE
     assert change.channel.outcome is StageOutcome.DONE
+
+
+async def test_a_refused_card_edit_fails_the_card_stage_and_the_notice_still_replies_under_the_card() -> None:
+    ports = await _Ports.seeded()
+    card = await bind_with_card(ports.incidents, ports.conversations, CHANNEL_ID, INCIDENT_ID)
+
+    class RefusesEdits(InMemoryIncidentConversation):
+        async def update(self, message, text, **kwargs):  # type: ignore[no-untyped-def,override]
+            return OperationResult.transient_error("rate limited", "ratelimited")
+
+    refusing = RefusesEdits(open_ids=[CHANNEL_ID])
+    change = _changed(await ports.change(IncidentStatus.IN_PROGRESS, cards=card_projector(ports.incidents, refusing)))
+
+    assert (change.card.outcome, change.card.error_code, change.card_message) == (StageOutcome.FAILED, "ratelimited", card)
+    assert ports.conversations.replies_to(card) == (NOTICE,)

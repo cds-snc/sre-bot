@@ -169,15 +169,23 @@ async def _report_stage(reports: IncidentReport, incident: Incident, status: Inc
 
 
 async def card_stage(cards: CardProjector | None, incident: Incident) -> tuple[StageResult, MessageReference | None]:
-    """Rebuild the incident's cards from ``incident``; return the outcome and the card a notice replies under."""
+    """Rebuild the incident's cards from ``incident``; return the outcome and the card a notice replies under.
+
+    A refresh that could not confirm every card shows the record (an edit refused, the
+    re-read failed, out of attempts) is a failed stage, and the notice still replies
+    under the card it has; the committed change stands either way.
+    """
     if cards is None:
         return NO_CARD, None
     refreshed = await cards.refresh(incident)
-    if not refreshed.is_success:
+    if not refreshed.is_success or refreshed.data is None:
         return stage_result(refreshed), None
-    if refreshed.data is None:
+    outcome = refreshed.data
+    if outcome.card is None and outcome.settled:
         return NO_CARD, None
-    return _DONE, refreshed.data
+    if not outcome.settled:
+        return StageResult(StageOutcome.FAILED, error_code=outcome.error_code), outcome.card
+    return _DONE, outcome.card
 
 
 async def channel_stage(

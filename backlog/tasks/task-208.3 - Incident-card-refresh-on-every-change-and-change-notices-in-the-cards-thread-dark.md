@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-15T23:44:00Z'
-updated_date: '2026-12-16T18:10:00Z'
+updated_date: '2026-12-16T19:06:00Z'
 labels:
   - incident
   - features
@@ -52,6 +52,8 @@ Cascade applied: TASK-208.4 AC #5 (closed card: no Roles or Update buttons), TAS
 Blast radius on merge (dark): production has no cards (card_enabled false), so every status, field and role change makes one more bindings read and posts exactly as before. No change notice and no user announcement (nothing users or developers see changes; the card's announcement ships with TASK-208.5).
 
 AC #6 reworded (same finding as Copilot's on #2026): it names the verification done; the 28 mypy errors are the baseline on main (venv matches the lock, CI runs no mypy).
+
+Copilot review on #2027 (2026-12-16): refresh returns CardRefresh(card, settled, error_code). A refused edit (not retried: the client already retried it), a failed re-read, running out of attempts and a deleted card not posted again (CARD_REPOST_FAILED) are unsettled, a failed card stage in the services, with the notice still under the card; the notice's card is the primary binding's as stored when the refresh ends (one more listing); a replacement claim another run holds or completed makes the next attempt re-list and render that card; a card the own-card lookup recovers is edited to the current record before it is kept. Not changed (pushed back, open for the human): serialising refreshes with the close and archive, since chat.update has no conditional form and reliability.md says a lease is not fencing for Slack. Targeted checks (human: only the checks for the changes): ruff and format on response/service and its tests pass; mypy on card.py and status.py: no issues; 7 test files (card refresh, ensure, declare card, status, fields, roles, archive): 110 passed.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

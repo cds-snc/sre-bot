@@ -26,6 +26,7 @@ left as it is. Refresh never fails the change that called it.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any, Protocol
 
 import structlog
@@ -95,6 +96,37 @@ class IncidentCard:
 
 
 @dataclass(frozen=True)
+class CardRefresh:
+    """What a refresh left.
+
+    Attributes:
+        card: The primary binding's card, which a change's notice replies under; ``None`` without one.
+        settled: Whether every card was seen to show the record: no edit refused, the re-read done, in attempts.
+        error_code: Why it did not settle; ``None`` when it did.
+    """
+
+    card: MessageReference | None
+    settled: bool
+    error_code: str | None = None
+
+
+CARD_REFRESH_UNSETTLED = "CARD_REFRESH_UNSETTLED"
+"""The error code of a refresh that ran out of attempts while the record kept changing."""
+
+CARD_REPOST_FAILED = "CARD_REPOST_FAILED"
+"""The error code of a refresh that found its card deleted and could not post it again."""
+
+
+class _Edit(Enum):
+    """How one card edit went, besides an edit the platform refused (its error code)."""
+
+    DONE = "done"
+    NOT_WRITABLE = "not_writable"
+    GONE = "gone"
+    REPLACED_ELSEWHERE = "replaced_elsewhere"
+
+
+@dataclass(frozen=True)
 class RenderedCard:
     """A card laid out for one platform: its notification text and its blocks."""
 
@@ -152,83 +184,118 @@ class CardProjector:
             return OperationResult.success(None)
         if binding.card is not None:
             return OperationResult.success(binding.card)
-        return await self._claimed_post(incident, binding, replacing=None)
+        posted = await self._claimed_post(incident, binding, replacing=None)
+        return posted if posted is not None else OperationResult.transient_error("This incident's card is being posted")
 
-    async def refresh(self, incident: Incident) -> OperationResult[MessageReference | None]:
+    async def refresh(self, incident: Incident) -> OperationResult[CardRefresh]:
         """Rebuild every active card of ``incident`` from the record until it shows the newest one.
 
         Each attempt lists the bindings again (an archived one is left as last
         rendered), edits each card whose content would change, then reads the record
-        again; it stops once the record read shows what was rendered, or after
-        ``refresh_attempts`` attempts, which is logged and left to the next change.
+        again; it stops once the record read shows what was rendered and no card was
+        replaced by another run meanwhile, or after ``refresh_attempts`` attempts. A
+        failed edit is not retried here (the platform client already retried it); it is
+        reported, as are a failed re-read and a refresh out of attempts.
 
         Returns:
-            The primary binding's card after the refresh, to thread the change's notice
-            under; ``None`` when there is no card or it could not be posted again. A
-            failed binding listing is returned as it is.
+            The primary binding's card as stored once the refresh ends, to thread the
+            change's notice under (``None`` without a card, or when it was deleted and
+            could not be posted again), and whether every card was seen to show the
+            record. A failed first binding listing is returned as it is.
         """
         log = logger.bind(incident_id=incident.id)
         current = incident
         shown: dict[str, IncidentCard] = {}
-        held: dict[str, MessageReference | None] = {}
-        primary: MessageReference | None = None
+        gone: set[str] = set()
+        failure: str | None = None
         for _ in range(self.refresh_attempts):
             listed = await self.incidents.list_bindings(current.id)
             if not listed.is_success or listed.data is None:
                 log.warning("incident_card_refresh_bindings_failed", error_code=listed.error_code)
                 return _failed(listed)
-            carded = [(binding, binding.card) for binding in listed.data if _active_chat(binding) and binding.card is not None]
+            carded = _carded(listed.data)
             if not carded:
-                return OperationResult.success(None)
+                return OperationResult.success(CardRefresh(card=None, settled=True))
             view = IncidentCard.of(current)
+            replaced_elsewhere = False
             for binding, card in carded:
                 place = _place(binding)
-                if shown.get(place) != view:
-                    held[place] = await self._render_into(current, binding, card, view)
-                    shown[place] = view
-                if binding.primary:
-                    primary = held.get(place, card)
+                if shown.get(place) == view:
+                    continue
+                edit = await self._render_into(current, binding, card, view)
+                if edit is _Edit.REPLACED_ELSEWHERE:
+                    replaced_elsewhere = True
+                    continue
+                shown[place] = view
+                if edit is _Edit.GONE:
+                    gone.add(card.message_id)
+                    failure = CARD_REPOST_FAILED
+                elif isinstance(edit, str):
+                    failure = edit
             reread = await self.incidents.get(current.id)
             if not reread.is_success or reread.data is None:
                 log.warning("incident_card_refresh_reread_failed", error_code=reread.error_code)
-                return OperationResult.success(primary)
-            if IncidentCard.of(reread.data) == view:
-                return OperationResult.success(primary)
+                return await self._ended(current.id, carded, gone, settled=False, error_code=reread.error_code)
+            if not replaced_elsewhere and IncidentCard.of(reread.data) == view:
+                return await self._ended(current.id, carded, gone, settled=failure is None, error_code=failure)
             current = reread.data
         log.warning("incident_card_refresh_unsettled", attempts=self.refresh_attempts)
-        return OperationResult.success(primary)
+        return await self._ended(current.id, carded, gone, settled=False, error_code=CARD_REFRESH_UNSETTLED)
+
+    async def _ended(
+        self,
+        incident_id: str,
+        carded: Sequence[tuple[IncidentBinding, MessageReference]],
+        gone: set[str],
+        *,
+        settled: bool,
+        error_code: str | None,
+    ) -> OperationResult[CardRefresh]:
+        """The refresh's outcome, its card the primary binding's as stored now: another run may have replaced it."""
+        listed = await self.incidents.list_bindings(incident_id)
+        latest = _carded(listed.data) if listed.is_success and listed.data is not None else carded
+        card = next((card for binding, card in latest if binding.primary), None)
+        if card is not None and card.message_id in gone:
+            card = None
+        return OperationResult.success(CardRefresh(card=card, settled=settled, error_code=None if settled else error_code))
 
     async def _render_into(
         self, incident: Incident, binding: IncidentBinding, card: MessageReference, view: IncidentCard
-    ) -> MessageReference | None:
+    ) -> _Edit | str:
         """Edit ``binding``'s ``card`` to show ``view``; a deleted card is posted again, an unwritable one left as is.
 
-        Returns the card the binding holds afterwards, ``None`` when a deleted card could not be posted again.
+        Returns how it went, or the error code of an edit the platform refused for another reason.
         """
         log = logger.bind(incident_id=incident.id, message_id=card.message_id)
         conversation = _conversation_of(binding)
         rendered = self.renderer.render(view, self._shared_languages(conversation))
         updated = await self.conversations.update(card, rendered.text, blocks=rendered.blocks)
         if updated.is_success:
-            return card
+            return _Edit.DONE
         if updated.status is OperationStatus.NOT_FOUND:
             log.info("incident_card_gone", error_code=updated.error_code)
             reposted = await self._claimed_post(incident, binding, replacing=card)
-            return reposted.data if reposted.is_success else None
+            if reposted is None:
+                # Another run is posting or has posted the replacement: the next attempt renders it.
+                return _Edit.REPLACED_ELSEWHERE
+            return _Edit.DONE if reposted.is_success else _Edit.GONE
         if updated.error_code == ErrorCode.CONVERSATION_NOT_WRITABLE:
             log.info("incident_card_not_writable")
-        else:
-            log.warning("incident_card_update_failed", error_code=updated.error_code)
-        return card
+            return _Edit.NOT_WRITABLE
+        log.warning("incident_card_update_failed", error_code=updated.error_code)
+        return updated.error_code or updated.status.value
 
     async def _claimed_post(
         self, incident: Incident, binding: IncidentBinding, *, replacing: MessageReference | None
-    ) -> OperationResult[MessageReference | None]:
-        """Post ``binding``'s card under its claim, the first one or the one replacing a deleted card."""
+    ) -> OperationResult[MessageReference | None] | None:
+        """Post ``binding``'s card under its claim, the first one or the one replacing a deleted card.
+
+        ``None`` when another run holds or has completed that claim.
+        """
         key = card_claim_key(binding, replacing=replacing)
         claimed = await self.claims.claim(key)
         if claimed.result is not ClaimResult.NEW or claimed.claim_token is None:
-            return OperationResult.transient_error("This incident's card is being posted")
+            return None
         try:
             posted = await self._post(incident, binding, replacing=replacing)
         except BaseException:
@@ -259,8 +326,14 @@ class CardProjector:
         if card is not None and replacing is not None and card.message_id == replacing.message_id:
             card = None
         recovered = card is not None
-        if card is None:
-            rendered = self.renderer.render(IncidentCard.of(incident), self._shared_languages(conversation))
+        rendered = self.renderer.render(IncidentCard.of(incident), self._shared_languages(conversation))
+        if card is not None:
+            # A card an earlier run posted may show an older record: it is edited to this one before it is kept.
+            edited = await self.conversations.update(card, rendered.text, blocks=rendered.blocks)
+            if not edited.is_success:
+                logger.warning("incident_card_recovered_edit_failed", incident_id=incident.id, error_code=edited.error_code)
+                return _failed(edited)
+        else:
             sent = await self.conversations.post(conversation, rendered.text, blocks=rendered.blocks, tag=tag)
             if not sent.is_success or sent.data is None:
                 logger.warning("incident_card_post_failed", incident_id=incident.id, error_code=sent.error_code)
@@ -294,6 +367,11 @@ def _place(binding: IncidentBinding) -> str:
     return f"{binding.kind.value}#{binding.system.value}#{binding.tenant}#{binding.vendor_id}"
 
 
+def _carded(bindings: Sequence[IncidentBinding]) -> list[tuple[IncidentBinding, MessageReference]]:
+    """The active chat bindings that hold a card, each with its card."""
+    return [(binding, binding.card) for binding in bindings if _active_chat(binding) and binding.card is not None]
+
+
 def _active_chat(binding: IncidentBinding) -> bool:
     return binding.kind is BindingKind.CHAT_CONVERSATION and binding.archived_at is None
 
@@ -316,7 +394,7 @@ def _active_binding(bindings: Sequence[IncidentBinding], conversation: Conversat
     )
 
 
-def _failed(result: OperationResult[Any]) -> OperationResult[MessageReference | None]:
+def _failed[T](result: OperationResult[Any]) -> OperationResult[T]:
     return OperationResult.error(
         status=result.status,
         message=result.message or "The incident card could not be posted",

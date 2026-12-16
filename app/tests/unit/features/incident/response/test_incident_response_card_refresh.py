@@ -35,9 +35,18 @@ from features.incident.core.api import (
     Incident,
     IncidentBinding,
     MessageReference,
+    MessageTag,
 )
 from features.incident.response.adapters.claims import ThreadedClaims
-from features.incident.response.service.card import CardProjector, IncidentCard, RenderedCard
+from features.incident.response.service.card import (
+    CARD_REFRESH_UNSETTLED,
+    CARD_REPOST_FAILED,
+    CARD_TAG_KIND,
+    CardProjector,
+    CardRefresh,
+    IncidentCard,
+    RenderedCard,
+)
 from infrastructure.coordination.in_memory import InMemoryConditionalWriteStore
 from tests.factories.incident import SLACK_TENANT
 
@@ -183,7 +192,7 @@ async def test_refresh_edits_the_card_in_place_from_the_record_and_returns_it() 
     result = await world.cards().refresh(changed)
 
     assert result.is_success
-    assert result.data == card
+    assert result.data == CardRefresh(card=card, settled=True)
     assert world.conversations.message(card).text == "Payments down | In Progress"
     assert await _stored_card(world) == card
 
@@ -232,7 +241,7 @@ async def test_a_refresh_out_of_attempts_is_logged_and_still_succeeds() -> None:
         result = await world.cards(attempts=1).refresh(changed)
 
     assert result.is_success
-    assert result.data == card
+    assert result.data == CardRefresh(card=card, settled=False, error_code=CARD_REFRESH_UNSETTLED)
     assert world.conversations.message(card).text == "Payments down | In Progress"
     assert [log["attempts"] for log in logs if log["event"] == "incident_card_refresh_unsettled"] == [1]
 
@@ -245,7 +254,7 @@ async def test_a_deleted_card_is_posted_again_pinned_and_its_reference_replaced(
 
     result = await world.cards().refresh(changed)
 
-    reposted = result.data
+    reposted = result.data.card if result.data is not None else None
     assert reposted is not None
     assert reposted != card
     assert world.conversations.message(reposted).text == "Payments down | In Progress"
@@ -262,9 +271,9 @@ async def test_the_lookup_finding_the_deleted_card_itself_still_posts_a_new_one(
 
     result = await world.cards().refresh(await _set_status(world, IncidentStatus.IN_PROGRESS))
 
-    assert result.data is not None
-    assert result.data.message_id != card.message_id
-    assert await _stored_card(world) == result.data
+    assert result.data is not None and result.data.card is not None
+    assert result.data.card.message_id != card.message_id
+    assert await _stored_card(world) == result.data.card
 
 
 async def test_a_deleted_card_that_cannot_be_posted_again_leaves_no_card_to_thread_under() -> None:
@@ -277,7 +286,7 @@ async def test_a_deleted_card_that_cannot_be_posted_again_leaves_no_card_to_thre
     result = await world.cards().refresh(await _set_status(world, IncidentStatus.IN_PROGRESS))
 
     assert result.is_success
-    assert result.data is None
+    assert result.data == CardRefresh(card=None, settled=False, error_code=CARD_REPOST_FAILED)
     assert await _stored_card(world) == card
 
 
@@ -290,7 +299,7 @@ async def test_an_archived_conversation_is_left_as_it_is_and_logged() -> None:
         result = await world.cards().refresh(await _set_status(world, IncidentStatus.CLOSED))
 
     assert result.is_success
-    assert result.data == card
+    assert result.data == CardRefresh(card=card, settled=True)
     assert world.conversations.message(card).text == "Payments down | Open"
     assert "incident_card_not_writable" in [log["event"] for log in logs]
 
@@ -310,7 +319,7 @@ async def test_a_binding_archived_between_attempts_is_not_edited_again() -> None
     result = await world.cards().refresh(changed)
 
     assert result.is_success
-    assert result.data is None
+    assert result.data == CardRefresh(card=None, settled=True)
     assert world.conversations.message(card).text == "Payments down | In Progress"
 
 
@@ -331,5 +340,94 @@ async def test_without_a_card_refresh_posts_nothing() -> None:
     result = await world.cards().refresh(created.data)
 
     assert result.is_success
-    assert result.data is None
+    assert result.data == CardRefresh(card=None, settled=True)
     assert world.conversations.blocks_in(CHANNEL) == ()
+
+
+class FailingReread(InMemoryIncidentStore):
+    """Fails every record read once ``failing`` is set, as a throttled read."""
+
+    failing = False
+
+    async def get(self, incident_id: str) -> OperationResult[Incident]:
+        if self.failing:
+            return OperationResult.transient_error("throttled", "ProvisionedThroughputExceededException")
+        return await super().get(incident_id)
+
+
+class RefusesEdits(InMemoryIncidentConversation):
+    """Refuses every edit as a rate limit the client already retried; counts the edits asked for."""
+
+    edits = 0
+
+    async def update(self, message, text, **kwargs):  # type: ignore[no-untyped-def,override]
+        self.edits += 1
+        return OperationResult.transient_error("rate limited", "ratelimited")
+
+
+class StaleFirstListing(InMemoryIncidentStore):
+    """Answers the next listing with ``stale``, as a run that listed before another run replaced the card."""
+
+    stale: Sequence[IncidentBinding] | None = None
+
+    async def list_bindings(self, incident_id: str) -> OperationResult[Sequence[IncidentBinding]]:
+        if self.stale is not None:
+            stale, self.stale = self.stale, None
+            return OperationResult.success(tuple(stale))
+        return await super().list_bindings(incident_id)
+
+
+async def test_a_failed_reread_is_reported_unsettled_and_keeps_the_card_to_thread_under() -> None:
+    store = FailingReread()
+    world = _world(incidents=store)
+    _, card = await _incident_with_card(world)
+    changed = await _set_status(world, IncidentStatus.IN_PROGRESS)
+    store.failing = True
+
+    result = await world.cards().refresh(changed)
+
+    assert result.data == CardRefresh(card=card, settled=False, error_code="ProvisionedThroughputExceededException")
+    assert world.conversations.message(card).text == "Payments down | In Progress"
+
+
+async def test_a_refused_edit_is_reported_unsettled_not_retried_and_keeps_the_card() -> None:
+    world = _world()
+    _, card = await _incident_with_card(world)
+    refusing = RefusesEdits(tenant=SLACK_TENANT, open_ids=[CHANNEL.vendor_id])
+    world.conversations = refusing
+
+    result = await world.cards().refresh(await _set_status(world, IncidentStatus.IN_PROGRESS))
+
+    assert result.data == CardRefresh(card=card, settled=False, error_code="ratelimited")
+    assert refusing.edits == 1
+
+
+async def test_a_replacement_another_run_posted_is_rendered_and_threaded_under() -> None:
+    store = StaleFirstListing()
+    world = _world(incidents=store)
+    _, card = await _incident_with_card(world)
+    before = (await store.list_bindings("inc-1")).data
+    assert before is not None
+    world.conversations.delete_message(card)
+    first = await world.cards().refresh(await _set_status(world, IncidentStatus.IN_PROGRESS))
+    assert first.data is not None and first.data.card is not None
+    replacement = first.data.card
+    store.stale = before
+
+    second = await world.cards().refresh(await _set_status(world, IncidentStatus.CLOSED))
+
+    assert second.data == CardRefresh(card=replacement, settled=True)
+    assert world.conversations.message(replacement).text == "Payments down | Closed"
+
+
+async def test_a_recovered_card_is_edited_to_the_record_before_it_is_kept() -> None:
+    world = _world()
+    _, card = await _incident_with_card(world)
+    world.conversations.delete_message(card)
+    earlier = await world.conversations.post(CHANNEL, "Payments down | Open", tag=MessageTag(CARD_TAG_KIND, "inc-1"))
+    assert earlier.data is not None
+
+    result = await world.cards().refresh(await _set_status(world, IncidentStatus.IN_PROGRESS))
+
+    assert result.data == CardRefresh(card=earlier.data, settled=True)
+    assert world.conversations.message(earlier.data).text == "Payments down | In Progress"
