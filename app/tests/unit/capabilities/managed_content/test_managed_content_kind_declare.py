@@ -1,7 +1,8 @@
 """Behavior tests for declaring a managed kind, its item keys and the table its retention picks.
 
-A kind's names become key, file and audit-action segments, so malformed names fail at declaration.
-A scope or item id is a key segment and a file name, so it holds no separator and no path part.
+A kind's names become key, file and audit-action segments, so names the content root or the audit
+action would refuse fail at declaration. A scope or item id is a key segment and, on export, a folder
+or file name, so it follows the provisioned-content id pattern.
 """
 
 import pytest
@@ -24,6 +25,7 @@ def test_the_kind_id_joins_owner_and_plural_name() -> None:
     ("field", "value"),
     [
         ("owner", "Example"),
+        ("owner", "schemas"),
         ("name", "notes_list"),
         ("entity", "note-item"),
         ("permission", "Not A Permission"),
@@ -63,13 +65,28 @@ def test_a_model_using_the_file_header_names_is_refused() -> None:
         )
 
 
-@pytest.mark.parametrize("segment", ["", "a#b", "a/b", "Upper", "-lead", "x" * 129])
-def test_an_item_key_segment_must_be_a_plain_file_name(segment: str) -> None:
-    """Lowercase letters, digits, dot, underscore and hyphen only, up to 128 characters."""
+@pytest.mark.parametrize("segment", ["", "a#b", "a/b", "a.b", "Upper", "-lead", "x" * 65])
+def test_an_item_key_segment_must_be_a_content_id(segment: str) -> None:
+    """Lowercase letters, digits, underscore and hyphen only, up to 64 characters, as a provisioned file's id."""
     with pytest.raises(ValueError):
         ItemKey(scope=segment, item_id="a")
     with pytest.raises(ValueError):
         ItemKey(scope="a", item_id=segment)
+
+
+def test_non_public_must_name_model_fields() -> None:
+    """A non-public field the model does not have is a declaration error, not a silent no-op."""
+    with pytest.raises(ValueError, match="non_public"):
+        ManagedKind(
+            owner="example",
+            name="notes",
+            entity="note",
+            model=Note,
+            schema_version=1,
+            permission="example.notes.manage",
+            retention=KeepVersions(1),
+            non_public=frozenset({"token"}),
+        )
 
 
 def test_a_version_count_is_at_least_one() -> None:

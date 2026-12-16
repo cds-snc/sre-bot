@@ -122,6 +122,20 @@ async def test_a_hidden_object_answers_not_found() -> None:
     assert audit.events[0].error_code is ErrorCode.NOT_FOUND
 
 
+async def test_a_hidden_object_answers_not_found_whatever_the_payload() -> None:
+    """The object check runs before validation, so a malformed body for a hidden item is still not found."""
+    result = await writer(NOTES).write(AS_STRANGER, ItemKey(scope="private", item_id="a"), {"title": ""})
+
+    assert result.status is OperationStatus.NOT_FOUND and result.error_code == ErrorCode.NOT_FOUND
+
+
+async def test_deleting_an_absent_item_without_the_permission_is_denied() -> None:
+    """A caller without the permission cannot tell an absent item from one it may not delete."""
+    result = await writer(NOTES).delete(AS_STRANGER, KEY)
+
+    assert result.error_code == ErrorCode.PERMISSION_DENIED
+
+
 async def test_an_invalid_item_without_the_permission_is_refused_without_validation_detail() -> None:
     """A caller without the permission learns nothing of the model from a malformed body."""
     result = await writer(NOTES).write(AS_STRANGER, KEY, {"title": ""})

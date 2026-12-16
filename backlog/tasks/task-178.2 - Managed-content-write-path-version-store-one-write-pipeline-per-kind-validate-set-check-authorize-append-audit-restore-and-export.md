@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-16T16:25:00Z'
-updated_date: '2026-12-16T19:39:00Z'
+updated_date: '2026-12-16T19:50:00Z'
 labels:
   - content
 milestone: m-7
@@ -43,6 +43,8 @@ WHY. managed-content.md: every managed kind is written through one service that 
 2026-12-16 implementation decisions F1-F14 (tmp/task-178.2/decisions.md v2 in Lane A, program-scope assessment) approved by the human (H150), F2b pruning now. Key layout per scope (F3, no index on the tables; TASK-178.1's description said kind#scope#item); conflict per errors-and-http.md:36 and outbound-clients.md:37 (F5); permission before validation (F6, AIP-211); export as provisioned-content.md YAML files (F8); registration through register_content_kinds moves to TASK-178.3 (F2). The TASK-221.4 plan v1 slice A text (one table, JSON export, validate before authorize) is superseded by these (F13).
 
 Gates 2026-12-16: ruff clean; targeted tests/unit/capabilities/managed_content 75 passed; make checks OK (import contracts 20 kept, settings ownership, package shape, test seams, fake coverage, task references, deploy configuration); full mypy 28 errors in 8 files (main's baseline, none in touched files); full pytest run 1: 1 failed (the lifespan test pins the enabled plugin set; managed_content added, file passes), run 2: 11295 passed, 8 skipped, 1 failed: tests/unit/capabilities/webhooks/test_webhooks_sender_kind_engine_additions.py timing assertion (1.0 s against 0.5 s under load; unrelated, passed in run 1 and alone). Size: about 610 production code lines in 8 files, over the ~400 gate; shipped as one PR under the dark-slice exception (one capability, no caller); moving export to TASK-178.3 (F14) would save about 15 lines, so it stays.
+
+2026-12-16 #2029 Copilot review, four findings fixed: (1) an exported file carries the ContentDocument header with id equal to the file name, and kind names and item ids follow contracts/content's patterns (ids: no dot, up to 64); (2) a kind declares non_public fields, which export leaves out (organisation-content.md:45); (3) restore reads its source version only after authorization, so a caller the permission refuses cannot probe versions; (4) for a caller without the permission the object check answers before the proposal's validity, an unreadable proposal is never allowed, and a missing restore source or an absent deleted item answers PERMISSION_DENIED unless hidden (NOT_FOUND). Targeted 83 passed; ruff, mypy on touched files, import contracts, package shape, test seams OK.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

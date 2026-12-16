@@ -116,3 +116,29 @@ async def test_a_tombstone_of_an_expiring_kind_keeps_the_items_expiry() -> None:
 
     assert written.data is not None and deleted.data is not None
     assert deleted.data.expires_at == written.data.expires_at
+
+
+async def test_restore_reads_nothing_for_a_caller_the_permission_refuses() -> None:
+    """Without the permission and with no object check, an existing and a missing version answer alike, unaudited."""
+    audit = InMemoryAuditTrail()
+    managed = writer(LEAVE, audit=audit)
+    leave_key = ItemKey(scope="team-a", item_id="u1-1")
+    await managed.write(AS_ADMIN, leave_key, {"member": "U1", "last_day": "2026-12-28"})
+    as_stranger = AuditCaller(actor=STRANGER, surface=AuditSurface.CHAT)
+
+    existing = await managed.restore(as_stranger, leave_key, 1)
+    missing = await managed.restore(as_stranger, leave_key, 9)
+
+    assert (existing.status, existing.error_code) == (missing.status, missing.error_code)
+    assert existing.error_code == ErrorCode.PERMISSION_DENIED
+    assert len(audit.events) == 1
+
+
+async def test_restoring_a_missing_version_without_the_permission_is_denied_not_absent() -> None:
+    """Through the object check, a missing source answers like a refusal, so versions cannot be probed."""
+    managed = writer(NOTES)
+    await managed.write(AS_ADMIN, KEY, {"title": "one", "author": "UAUTHOR"})
+
+    result = await managed.restore(AuditCaller(actor=AUTHOR, surface=AuditSurface.CHAT), KEY, 9)
+
+    assert result.error_code == ErrorCode.PERMISSION_DENIED

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T16:25:00Z'
-updated_date: '2026-12-16T19:19:00Z'
+updated_date: '2026-12-16T19:50:00Z'
 labels:
   - content
 milestone: m-7
@@ -42,4 +42,6 @@ WHY. TASK-178's provisioned half: one loader for provisioned content from the ag
 2026-12-16: the runtime kill switch moved here from TASK-178's scope (human, TASK-221.4 plan v1 D2). If a later managed kind (TASK-37.8, TASK-165.9) lands first, that kind's task takes this AC instead.
 
 2026-12-16 (TASK-178.2 decisions F2, F8, F14, human): managed kinds register through the existing register_content_kinds registrar (one registry with provisioned kinds; widen decisions/plugins.md:18's sentence), which the per-kind kill switch and a whole-kind export enumerate. TASK-178.2's export returns provisioned-content YAML files <owner>/<kind>/<scope>/<id>.yaml with kind and version, latest live items only, no server fields, for named scopes; AC #2's round-trip reads that shape. Whole-kind export across unknown scopes is this task's (capped read). OpenFeature: TASK-37.4.2.2 (doc-11 row 22.7, Lane B) also plans the first OpenFeature; whichever is planned first builds it (F12).
+
+2026-12-16 (#2029 review): a provisioned-content loader and ContentDocument (kind, version, id) already exist on main (contracts/content/kinds.py, infrastructure/content/loader.py, register_content_kinds in server/lifespan.py); reassess AC #1 at this task's planning. TASK-178.2's export now emits that header and follows its id pattern.
 <!-- SECTION:NOTES:END -->

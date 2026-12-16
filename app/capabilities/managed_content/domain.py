@@ -3,10 +3,10 @@
 A kind is named ``<owner>/<kind>`` as provisioned-content files name theirs: the owner is the
 plugin that registers it and the kind its plural kebab name (decisions/provisioned-content.md).
 An item lives in a scope (a team, a rotation, or one fixed scope for a kind with none) under an id
-unique within the kind. Both are key segments and file names, so they hold no separator.
+unique within the kind. Both are key segments and, on export, a folder and a file name, so they follow
+the provisioned-content id pattern (contracts/content) and hold no separator.
 """
 
-import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -15,31 +15,28 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from contracts.content import CONTENT_ID_PATTERN, CONTENT_NAME_PATTERN, CONTENT_OWNER_PATTERN, RESERVED_OWNERS
 from contracts.security import ActorReference, is_permission_id
 
 # The version key holds six digits, so version order is key order; changing the width breaks it.
 VERSION_DIGITS = 6
 MAX_VERSION = 10**VERSION_DIGITS - 1
 
-# Top-level names of an exported file's header (decisions/provisioned-content.md).
-FILE_HEADER_FIELDS = frozenset({"kind", "version"})
-
-_SEGMENT = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
-_SNAKE = re.compile(r"[a-z][a-z0-9_]{0,62}")
-_KEBAB = re.compile(r"[a-z][a-z0-9-]{0,62}")
+# Top-level names of an exported file's header (decisions/provisioned-content.md, ContentDocument).
+FILE_HEADER_FIELDS = frozenset({"kind", "version", "id"})
 
 
 @dataclass(frozen=True, slots=True)
 class ItemKey:
-    """An item's scope and id; each is lowercase letters, digits, ``.``, ``_`` or ``-``, up to 128 characters."""
+    """An item's scope and id; each a provisioned-content id: lowercase letters, digits, ``_`` or ``-``, up to 64."""
 
     scope: str
     item_id: str
 
     def __post_init__(self) -> None:
         for name, value in (("scope", self.scope), ("item_id", self.item_id)):
-            if not _SEGMENT.fullmatch(value):
-                raise ValueError(f"{name} {value!r} is not a lowercase file name of letters, digits, '.', '_' or '-'")
+            if not CONTENT_ID_PATTERN.fullmatch(value):
+                raise ValueError(f"{name} {value!r} is not a provisioned-content id: lowercase letters, digits, '_' or '-'")
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,9 +76,11 @@ type ObjectCheck[T: BaseModel] = Callable[[ActorReference, ItemKey, T | None, T 
 class ManagedKind[T: BaseModel]:
     """One managed kind: its names, model, permission, retention and the kind's own checks.
 
-    ``entity`` names the audit actions (``<owner>.<entity>.<verb>``, decisions/observability.md).
-    ``object_check`` decides for a caller without ``permission`` (self-service); without one, such a
-    caller is refused by the authorizer alone. ``set_check`` sees the scope with the change applied.
+    ``owner`` and ``name`` follow the provisioned-content patterns, so an export loads as the kind's
+    files. ``entity`` names the audit actions (``<owner>.<entity>.<verb>``, decisions/observability.md).
+    ``non_public`` names model fields never exported (organisation-content.md). ``object_check``
+    decides for a caller without ``permission`` (self-service); without one, such a caller is
+    refused by the authorizer alone. ``set_check`` sees the scope with the change applied.
     """
 
     owner: str
@@ -91,15 +90,16 @@ class ManagedKind[T: BaseModel]:
     schema_version: int
     permission: str
     retention: KeepVersions | ExpiresAt[T]
+    non_public: frozenset[str] = frozenset()
     set_check: SetCheck[T] | None = field(default=None, compare=False)
     object_check: ObjectCheck[T] | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
-        if not _SNAKE.fullmatch(self.owner):
-            raise ValueError(f"owner {self.owner!r} is not a snake_case plugin name")
-        if not _KEBAB.fullmatch(self.name):
+        if not CONTENT_OWNER_PATTERN.fullmatch(self.owner) or self.owner in RESERVED_OWNERS:
+            raise ValueError(f"owner {self.owner!r} is not a plugin name the content root accepts")
+        if not CONTENT_NAME_PATTERN.fullmatch(self.name):
             raise ValueError(f"name {self.name!r} is not a plural kebab-case kind name")
-        if not _SNAKE.fullmatch(self.entity) or not is_permission_id(f"{self.owner}.{self.entity}.restore"):
+        if not is_permission_id(f"{self.owner}.{self.entity}.restore"):
             raise ValueError(f"entity {self.entity!r} does not make a dotted audit action")
         if not is_permission_id(self.permission):
             raise ValueError(f"permission {self.permission!r} is not a dotted permission id")
@@ -108,6 +108,9 @@ class ManagedKind[T: BaseModel]:
         clashes = FILE_HEADER_FIELDS & set(self.model.model_fields)
         if clashes:
             raise ValueError(f"model fields {sorted(clashes)} collide with an exported file's header")
+        unknown = self.non_public - set(self.model.model_fields)
+        if unknown:
+            raise ValueError(f"non_public names fields the model does not have: {sorted(unknown)}")
 
     @property
     def kind_id(self) -> str:

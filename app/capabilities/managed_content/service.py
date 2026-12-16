@@ -2,9 +2,10 @@
 
 Every change goes through ``ManagedWriter``, in this order:
 
-1. authorize: the kind's permission through the Authorizer; without it, the kind's object check
-   over the key, the item as it stands and as proposed (self-service), when the kind has one
-   (AIP-211: authorization before validation; a refusal discloses no model detail);
+1. authorize: the kind's permission through the Authorizer, before anything is read; without it,
+   the kind's object check over the key, the item as it stands and as proposed (self-service), when
+   the kind has one, before the proposal's validity is reported (AIP-211: authorization before
+   validation); a hidden item answers NOT_FOUND and a refusal discloses no model, version or set;
 2. validate the item against the kind's model, and compute its expiry;
 3. check the scope's effective set with the change applied;
 4. append version n+1 by a conditional create;
@@ -21,7 +22,9 @@ skipped, the latter with a WARNING, and a tombstone reads as absent.
 """
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any, cast
 
 import structlog
@@ -59,8 +62,22 @@ _CONFLICT = "the item kept changing while it was written; read it and try again"
 _LAST_VERSION = "the item has reached its last version and takes no more changes"
 _EXPIRED = "the item's expiry has already passed"
 
-# The payload of the next version, from the newest stored version; None proposes a deletion.
-type _Propose = Callable[[StoredVersion | None], Mapping[str, Any] | None]
+
+class _Change(StrEnum):
+    """What a request asks of an item."""
+
+    WRITE = "write"
+    DELETE = "delete"
+    RESTORE = "restore"
+
+
+@dataclass(frozen=True, slots=True)
+class _Request:
+    """One change: a write's payload or a restore's source version."""
+
+    change: _Change
+    payload: Mapping[str, Any] | None = None
+    source: int | None = None
 
 
 class _Refusal(Exception):
@@ -139,7 +156,11 @@ class ManagedWriter[T: BaseModel]:
         return OperationResult.success(data=tuple(version for version in live if version is not None))
 
     async def export(self, scopes: Sequence[str]) -> OperationResult[tuple[ExportedFile, ...]]:
-        """The live items of the named scopes as provisioned-content YAML files, without server fields."""
+        """The live items of the named scopes as provisioned-content YAML files.
+
+        Each file carries the ContentDocument header (``kind``, ``version``, ``id`` equal to the file
+        name) and the item's fields, without server fields and without the kind's non-public fields.
+        """
         files: list[ExportedFile] = []
         for scope in scopes:
             listed = await self.list_scope(scope)
@@ -147,7 +168,8 @@ class ManagedWriter[T: BaseModel]:
                 return _relay(listed)
             for version in listed.data or ():
                 item = cast(T, version.item)
-                document = {"kind": self._kind.kind_id, "version": self._kind.schema_version} | item.model_dump(mode="json")
+                header = {"kind": self._kind.kind_id, "version": self._kind.schema_version, "id": version.key.item_id}
+                document = header | item.model_dump(mode="json", exclude=set(self._kind.non_public))
                 path = f"{self._kind.kind_id}/{scope}/{version.key.item_id}.yaml"
                 files.append(ExportedFile(path=path, text=yaml.safe_dump(document, sort_keys=False, allow_unicode=True)))
         return OperationResult.success(data=tuple(files))
@@ -165,42 +187,34 @@ class ManagedWriter[T: BaseModel]:
 
         ``based_on`` is the live version the caller was shown, 0 for an absent item.
         """
-        return await self._apply(caller, key, None, lambda _newest: payload, based_on, reason)
+        return await self._apply(caller, key, _Request(_Change.WRITE, payload=payload), based_on, reason)
 
     async def delete(
         self, caller: AuditCaller, key: ItemKey, *, based_on: int | None = None, reason: str | None = None
     ) -> OperationResult[ItemVersion[T]]:
         """Append a tombstone; NOT_FOUND when the item is absent."""
-        return await self._apply(caller, key, "delete", lambda _newest: None, based_on, reason)
+        return await self._apply(caller, key, _Request(_Change.DELETE), based_on, reason)
 
     async def restore(
         self, caller: AuditCaller, key: ItemKey, version: int, *, based_on: int | None = None, reason: str | None = None
     ) -> OperationResult[ItemVersion[T]]:
         """Append a copy of ``version`` through every check; NOT_FOUND when it holds no live item."""
-        source = await self._versions.version(self._kind.kind_id, key, version)
-        if not source.is_success:
-            return _relay(source)
-        old = source.data
-        if old is None or old.body is None or old.expired(self._clock()):
-            return await self._refuse(
-                caller, "restore", key, None, _Refusal(OperationStatus.NOT_FOUND, ErrorCode.NOT_FOUND, _ABSENT)
-            )
-        body = old.body
-        return await self._apply(caller, key, "restore", lambda _newest: body, based_on, reason)
+        return await self._apply(caller, key, _Request(_Change.RESTORE, source=version), based_on, reason)
 
     async def _apply(
         self,
         caller: AuditCaller,
         key: ItemKey,
-        verb: str | None,
-        propose: _Propose,
+        request: _Request,
         based_on: int | None,
         reason: str | None,
     ) -> OperationResult[ItemVersion[T]]:
+        # The permission comes first: nothing is read for a caller the kind's permission and object check refuse.
         granted = await self._authorizer.require(caller.actor, self._kind.permission)
         if not granted.is_success and (granted.error_code != ErrorCode.PERMISSION_DENIED or self._kind.object_check is None):
             return _relay(granted)
         attempts = 1 if based_on is not None else self._settings.write_attempts
+        verb = None if request.change is _Change.WRITE else request.change.value
         action, live_version = verb or "update", None
         for _ in range(attempts):
             newest = await self._versions.newest(self._kind.kind_id, key)
@@ -210,7 +224,7 @@ class ManagedWriter[T: BaseModel]:
             live_version = None if current is None else current.version
             action = verb or ("update" if current is not None else "create")
             try:
-                stored = await self._plan(caller, key, newest.data, current, propose, based_on, granted.is_success)
+                stored = await self._plan(caller, key, newest.data, current, request, based_on, granted.is_success)
             except _Refusal as refusal:
                 return await self._refuse(caller, action, key, live_version, refusal)
             created = await self._versions.create(self._kind.kind_id, stored)
@@ -230,19 +244,27 @@ class ManagedWriter[T: BaseModel]:
         key: ItemKey,
         newest: StoredVersion | None,
         current: ItemVersion[T] | None,
-        propose: _Propose,
+        request: _Request,
         based_on: int | None,
         permitted: bool,
     ) -> StoredVersion:
-        """The next version from what is stored now, or the refusal raised."""
+        """The next version from what is stored now, or the refusal raised.
+
+        For a caller without the permission the kind's object check answers first, so a hidden item
+        is not found and a refused caller learns nothing of the model, the versions or the set.
+        """
+        payload = await self._payload(key, request)
+        proposed, invalid = self._read_proposal(payload)
+        if not permitted:
+            readable = request.change is _Change.DELETE or proposed is not None
+            await self._check_object(caller, key, current, proposed, readable=readable)
+        if (request.change is _Change.DELETE and current is None) or (request.change is _Change.RESTORE and payload is None):
+            raise _Refusal(OperationStatus.NOT_FOUND, ErrorCode.NOT_FOUND, _ABSENT)
+        if invalid is not None:
+            message = "the item is not valid: " + "; ".join(_error_types(invalid))
+            raise _Refusal(OperationStatus.PERMANENT_ERROR, ErrorCode.INVALID_REQUEST, message)
         if based_on is not None and based_on != (0 if current is None else current.version):
             raise _Refusal(OperationStatus.PERMANENT_ERROR, ErrorCode.PRECONDITION_FAILED, _MOVED)
-        payload = propose(newest)
-        if payload is None and current is None:
-            raise _Refusal(OperationStatus.NOT_FOUND, ErrorCode.NOT_FOUND, _ABSENT)
-        proposed = self._validate(payload, permitted)
-        if not permitted:
-            await self._check_object(caller, key, current, proposed)
         n = (0 if newest is None else newest.version) + 1
         if n > MAX_VERSION:
             raise _Refusal(OperationStatus.PERMANENT_ERROR, ErrorCode.INVALID_STATE, _LAST_VERSION)
@@ -260,25 +282,38 @@ class ManagedWriter[T: BaseModel]:
             expires_at=expires_at,
         )
 
-    def _validate(self, payload: Mapping[str, Any] | None, permitted: bool) -> T | None:
-        if payload is None:
-            return None
-        try:
-            return self._kind.model.model_validate(payload)
-        except ValidationError as error:
-            if not permitted:
-                raise _Refusal(OperationStatus.UNAUTHORIZED, ErrorCode.PERMISSION_DENIED, _DENIED) from None
-            message = "the item is not valid: " + "; ".join(_error_types(error))
-            raise _Refusal(OperationStatus.PERMANENT_ERROR, ErrorCode.INVALID_REQUEST, message) from None
+    async def _payload(self, key: ItemKey, request: _Request) -> Mapping[str, Any] | None:
+        """The proposed body: the caller's for a write, none for a deletion, the source version's for a restore.
 
-    async def _check_object(self, caller: AuditCaller, key: ItemKey, current: ItemVersion[T] | None, proposed: T | None) -> None:
+        A restore's source that is absent, a tombstone or expired proposes nothing.
+        """
+        if request.change is not _Change.RESTORE or request.source is None:
+            return request.payload
+        source = await self._versions.version(self._kind.kind_id, key, request.source)
+        if not source.is_success:
+            raise _Refusal(source.status, _audit_code(source.error_code), source.message or "the version could not be read")
+        old = source.data
+        return None if old is None or old.body is None or old.expired(self._clock()) else old.body
+
+    def _read_proposal(self, payload: Mapping[str, Any] | None) -> tuple[T | None, ValidationError | None]:
+        if payload is None:
+            return None, None
+        try:
+            return self._kind.model.model_validate(payload), None
+        except ValidationError as error:
+            return None, error
+
+    async def _check_object(
+        self, caller: AuditCaller, key: ItemKey, current: ItemVersion[T] | None, proposed: T | None, *, readable: bool
+    ) -> None:
+        """The kind's answer for a caller without the permission; an unreadable proposal is never allowed."""
         check = self._kind.object_check
         if check is None:
             raise _Refusal(OperationStatus.UNAUTHORIZED, ErrorCode.PERMISSION_DENIED, _DENIED)
         access = await check(caller.actor, key, None if current is None else current.item, proposed)
         if access is ObjectAccess.HIDDEN:
             raise _Refusal(OperationStatus.NOT_FOUND, ErrorCode.NOT_FOUND, _ABSENT)
-        if access is not ObjectAccess.ALLOWED:
+        if access is not ObjectAccess.ALLOWED or not readable:
             raise _Refusal(OperationStatus.UNAUTHORIZED, ErrorCode.PERMISSION_DENIED, _DENIED)
 
     def _expiry(self, proposed: T | None, current: ItemVersion[T] | None) -> datetime | None:

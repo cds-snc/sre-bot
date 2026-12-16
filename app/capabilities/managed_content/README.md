@@ -6,8 +6,8 @@ managed kind declares a `ManagedKind` (its model, permission, retention and its 
 checks) and builds the kind's `ManagedWriter` with `build_managed_writer`. Nothing else writes the
 kind's records.
 
-- **Write.** Each change is authorized (the kind's permission, or the kind's object check for a
-  caller without it), validated against the model, checked against the scope's items with the
+- **Write.** Each change is authorized before anything is read (the kind's permission, or the
+  kind's object check for a caller without it, which answers before the proposal's validity), validated against the model, checked against the scope's items with the
   change applied, appended as the item's next version by a conditional create, then audited.
   A write that names the version it was based on (`based_on`) gets one attempt and answers
   `PRECONDITION_FAILED` when the item moved; one that names none re-reads and re-checks up to
@@ -23,11 +23,13 @@ kind's records.
 - **Read.** `latest`, `history` and `list_scope` skip expired versions and versions the model cannot
   read (WARNING `managed_content_item_invalid`); a tombstone reads as absent.
 - **Export.** `export(scopes)` returns each live item as a provisioned-content YAML file,
-  `<owner>/<kind>/<scope>/<id>.yaml` with `kind` and `version` (decisions/provisioned-content.md),
-  and writes no file.
+  `<owner>/<kind>/<scope>/<id>.yaml` with the `ContentDocument` header (`kind`, `version`, `id`)
+  (decisions/provisioned-content.md), leaves out the kind's `non_public` fields
+  (decisions/organisation-content.md) and writes no file. Kind names and item ids follow the
+  provisioned-content patterns in `contracts/content`.
 
-A model's fields hold no float (the DynamoDB serializer refuses one) and are never named `kind` or
-`version`. Registration through `register_content_kinds` and the per-kind runtime switch come with
+A model's fields hold no float (the DynamoDB serializer refuses one) and are never named `kind`,
+`version` or `id`. Registration through `register_content_kinds` and the per-kind runtime switch come with
 TASK-178.3.
 
 ## Classification
