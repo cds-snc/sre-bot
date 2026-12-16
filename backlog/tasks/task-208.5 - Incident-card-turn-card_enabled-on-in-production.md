@@ -1,10 +1,10 @@
 ---
 id: TASK-208.5
 title: 'Incident card: turn card_enabled on in production'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15T23:44:00Z'
-updated_date: '2026-12-16T19:36:00Z'
+updated_date: '2026-12-16T20:21:00Z'
 labels:
   - incident
   - features
@@ -19,18 +19,28 @@ ordinal: 620000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Slice 5 of TASK-208 (plan v3). As soon as TASK-208.4 merges (human 2026-12-16: the holiday pause covers webhooks only; incident work lands as early as possible so large incidents are supported before the holidays). Before the merge: pins:write on the dev and production Slack apps with a reinstall (human), and a dev workspace check of a TEST incident. One configuration PR: production.toml [incident_response] card_enabled = true. Blast radius: every incident declared after the deploy gets the card instead of the six posts; incidents already open keep their posts. Rollback: one revert plus the deploy; existing cards keep refreshing. Ships the user announcement and screenshot list. TASK-208.6 is prepared in the same session.
+Slice 5 of TASK-208 (plan v3). As soon as TASK-208.4 merges (human 2026-12-16: the holiday pause covers webhooks only; incident work lands as early as possible so large incidents are supported before the holidays). Before the merge: pins:write on the dev and production Slack apps with a reinstall (human), and a dev workspace check of a TEST incident. One configuration PR: production.toml [incident_response] card_enabled = true. Blast radius: every incident declared after the deploy gets the card instead of the six posts; incidents already open keep their posts. Rollback: one revert plus the deploy; existing cards keep refreshing. Ships the user announcement and screenshot list, covering all of TASK-208's user-visible changes (208.1 to 208.5; nothing visible reached production before the flip). TASK-208.6 is prepared in the next Lane B session, from origin/main once this PR merges, its PR open through the soak (human 2026-12-16: migration.md step 5's same-session stacked deletion layer waived for this configuration-only cutover, which merges within a day).
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 pins:write is on both Slack apps (human, confirmed by a pin in a TEST incident) and a dev workspace check passed before the merge
-- [ ] #2 production.toml sets card_enabled = true; make check-deploy-configuration passes
+- [x] #1 pins:write is on both Slack apps (human, confirmed by a pin in a TEST incident) and a dev workspace check passed before the merge
+- [x] #2 production.toml sets card_enabled = true; make check-deploy-configuration passes
 - [ ] #3 After the deploy, a production declare shows the pinned card (human-confirmed or from the declare's events)
 - [ ] #4 The user announcement and screenshot list are in the PR body and posted
-- [ ] #5 The dev workspace check also deletes a card and confirms chat.update's error code and the repost (pinned, reference replaced)
-- [ ] #6 The dev workspace check clicks Roles, Status, Severity and Details / Détails as a French-language user (each modal opens in French) and confirms a closed card shows only its link and Details buttons
+- [x] #5 The dev workspace check also deletes a card and confirms chat.update's error code and the repost (pinned, reference replaced)
+- [x] #6 The dev workspace check clicks Roles, Status, Severity and Details / Détails as a French-language user (each modal opens in French) and confirms a closed card shows only its link and Details buttons
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-16 (human): pins:write added on the dev and production Slack apps with a reinstall; the dev card is pinned. Dev workspace check passed (human, after #2030's French modal title fix): pinned card; Roles, Status, Severity and Details / Détails clicked as a French-language user, each modal in French; a card deleted, chat.update answered message_not_found, the card was posted again and pinned and its reference replaced; a closed card shows only its link and Details buttons (ACs #1, #5, #6). Not exercised: reading the card's Slack metadata back through find_own_message (the lookup ran only after the card was deleted); a failure there only means a duplicate card after a lost post answer, accepted (human 2026-12-16, D7). A security incident's private channel was not part of the check; its failures are logged and never fail declare (accepted, D8).
+2026-12-16 (AC #2): app/config/production.toml [incident_response] card_enabled = true. Evidence: uv run --no-sync ruff check . -> All checks passed!; targeted tests (incident response settings load and declare providers build, deployment file guard, check_deploy_configuration supply and run) -> 82 passed; under flock /tmp/sre-bot-heavy-gates.lock: bin.check_deploy_configuration --environment production --supplied-by ssm -> deploy configuration check passed for production (ssm); --environment local --supplied-by codespaces -> passed; bin.check_task_references -> OK. No test reads production.toml. Full pytest runs in CI. No change notice (no developer or operator acts; nothing in the bot reads the old declare posts).
+Open after the deploy: AC #3 from the first production declare's events (incident_card_posted for its incident_id and no incident_card_pin_failed, Logs Insights on /ecs/sre-bot-app); AC #4 once the announcement is posted. The task closes when both are checked.
+
+2026-12-16 (human): the user announcement covers all of TASK-208's user-visible changes (208.1 to 208.5), since none reached production users before the flip. Announcement and screenshot list are in the PR body (draft tmp/task-208/pr-208.5.md); they replace the draft in TASK-208's notes, whose buttons predate TASK-208.4.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 
