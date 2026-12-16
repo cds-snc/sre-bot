@@ -40,6 +40,7 @@ from features.incident.response.adapters.claims import ThreadedClaims
 from features.incident.response.adapters.sentinel import SentinelArchiveEventSink, SentinelResponseEventSink
 from features.incident.response.interfaces import AlertAcknowledgements, ArchiveEventSink, Claims, ResponseEventSink
 from features.incident.response.service.capture import CapturePorts
+from features.incident.response.service.card import CardProjector, CardRenderer
 from features.incident.response.service.declare import ChatSurface, DeclarePolicy, DeclarePorts
 from features.incident.response.service.list_rebuild import ListRebuildPorts
 from features.incident.response.service.nudge import NudgePorts
@@ -186,18 +187,41 @@ def response_event_sink() -> ResponseEventSink:
 
 
 def declare_ports(
-    records: RecordStore, claims_store: ConditionalWriteStore, systems: ConfiguredSystems, languages: LanguagePolicy
+    records: RecordStore,
+    claims_store: ConditionalWriteStore,
+    systems: ConfiguredSystems,
+    languages: LanguagePolicy,
+    *,
+    card_renderer: CardRenderer | None = None,
 ) -> DeclarePorts:
-    """Return the ports one declare runs through, built over the scope's stores; no chat surface without a Slack tenant."""
+    """Return the ports one declare runs through, built over the scope's stores.
+
+    No chat surface without a Slack tenant; a card projector only with a chat surface,
+    ``[incident_response] card_enabled`` on and a ``card_renderer`` from the caller.
+    """
     slack_tenant = systems.tenants().get(WorkplaceSystem.SLACK)
     chat = ChatSurface(incident_conversation(), tenant=slack_tenant, languages=languages) if slack_tenant is not None else None
+    incidents = build_incident_store(records, systems, get_incident_core_settings())
+    claims_port = claims(claims_store)
+    settings = get_incident_response_settings()
+    cards = None
+    if chat is not None and card_renderer is not None and settings.card_enabled:
+        cards = CardProjector(
+            incidents=incidents,
+            conversations=chat.conversations,
+            claims=claims_port,
+            renderer=card_renderer,
+            languages=languages,
+            lookup_messages=settings.card_lookup_messages,
+        )
     return DeclarePorts(
-        incidents=build_incident_store(records, systems, get_incident_core_settings()),
+        incidents=incidents,
         reports=incident_report(),
         video_calls=video_call(),
         projection=incident_list_projection(),
-        claims=claims(claims_store),
+        claims=claims_port,
         schedules=placement_schedule_lookup(),
         oncall=oncall_lookup(),
         chat=chat,
+        cards=cards,
     )

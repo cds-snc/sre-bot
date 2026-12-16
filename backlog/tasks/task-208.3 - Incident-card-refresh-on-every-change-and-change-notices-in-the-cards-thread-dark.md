@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T23:44:00Z'
+updated_date: '2026-12-16T15:20:00Z'
 labels:
   - incident
   - features
@@ -32,3 +33,15 @@ Slice 3 of TASK-208 (plan v3, D5, D9). Status, severity and fields, roles and ar
 - [ ] #5 Without a card, notices stay top-level as today
 - [ ] #6 ruff, the make checks, mypy and pytest tests --ignore=tests/smoke pass, output in the notes
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-16T15:20:00Z
+
+---
+
+2026-12-16 (from TASK-208.2's implementation): CardProjector.refresh and [incident_response] card_refresh_attempts (default 3) land here with their first callers, not in 208.2: refresh renders every active chat binding that has a card (list_bindings), chat.update, re-reads the record and repeats while it changed, bounded by card_refresh_attempts; message_not_found reposts through ensure with the old message id as expected_message_id (ensure today stores with expected None). 208.2 delivered IncidentCard, CardRenderer, SlackCardRenderer, capped_label and CardProjector.ensure in service/card.py.
+
+---
+<!-- COMMENTS:END -->

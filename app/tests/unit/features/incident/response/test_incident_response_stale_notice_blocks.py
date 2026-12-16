@@ -39,9 +39,9 @@ def test_without_the_schedule_button_the_notice_keeps_archive_and_ignore() -> No
     ]
 
 
-def test_each_label_is_in_every_language_and_fits_slack_button_limit() -> None:
+def test_each_label_is_in_every_language_joined_by_a_slash_and_fits_slack_button_limit() -> None:
     labels = [button["text"]["text"] for button in _buttons(("en-US", "fr-FR"))]
 
-    assert labels == ["Archive channel | Canal d'archives", "Schedule Retro | Calendrier rétro", "Ignore | Ignorer"]
+    assert labels == ["Archive channel / Canal d'archives", "Schedule Retro / Calendrier rétro", "Ignore / Ignorer"]
     assert [button["text"]["text"] for button in _buttons(("en-US",))] == ["Archive channel", "Schedule Retro", "Ignore"]
     assert all(len(label) <= 75 for label in labels)

@@ -3,7 +3,9 @@
 The core providers the builder reads are replaced by in-memory fakes; the record and
 claims stores are in-memory. Assertions are on what the declare will run through: the
 chat surface exists exactly when Slack is configured, under its tenant and with the
-scope's language policy, and the Sentinel event sink sends the legacy envelope with
+scope's language policy, the card projector exists exactly when ``card_enabled`` is
+on and the caller renders cards (settings built from keyword arguments, so no
+deployment file is read), and the Sentinel event sink sends the legacy envelope with
 the ids-only message.
 """
 
@@ -16,6 +18,8 @@ from features.incident.core.adapters.in_memory import InMemoryIncidentConversati
 from features.incident.response import providers
 from features.incident.response.adapters.alert_acknowledgements import RecordStoreAlertAcknowledgements
 from features.incident.response.adapters.sentinel import SentinelResponseEventSink
+from features.incident.response.service.card import IncidentCard, RenderedCard
+from features.incident.response.settings import IncidentResponseSettings
 from infrastructure.coordination.in_memory import InMemoryConditionalWriteStore
 from infrastructure.records.in_memory import InMemoryRecordStore
 from integrations.sentinel import client as sentinel_client
@@ -45,6 +49,47 @@ def test_without_slack_the_ports_have_no_chat_surface() -> None:
     systems = FakeConfiguredSystems({WorkplaceSystem.GOOGLE: GOOGLE_TENANT})
 
     assert providers.declare_ports(InMemoryRecordStore(), CLAIMS, systems, LANGUAGES).chat is None
+
+
+class Renderer:
+    def render(self, card: IncidentCard, languages: tuple[str, ...]) -> RenderedCard:
+        return RenderedCard(text=card.title, blocks=())
+
+
+def _slack(monkeypatch: pytest.MonkeyPatch, settings: IncidentResponseSettings) -> FakeConfiguredSystems:
+    monkeypatch.setattr(providers, "incident_conversation", lambda: InMemoryIncidentConversation(tenant=SLACK_TENANT))
+    monkeypatch.setattr(providers, "get_incident_response_settings", lambda: settings)
+    return FakeConfiguredSystems({WorkplaceSystem.SLACK: SLACK_TENANT, WorkplaceSystem.GOOGLE: GOOGLE_TENANT})
+
+
+def test_with_the_card_enabled_the_ports_carry_a_card_projector_bounded_by_the_lookup_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    renderer = Renderer()
+    systems = _slack(monkeypatch, IncidentResponseSettings(card_enabled=True, card_lookup_messages=20))
+
+    ports = providers.declare_ports(InMemoryRecordStore(), CLAIMS, systems, LANGUAGES, card_renderer=renderer)
+
+    assert ports.cards is not None
+    assert ports.chat is not None
+    assert (ports.cards.renderer, ports.cards.languages, ports.cards.lookup_messages) == (renderer, LANGUAGES, 20)
+    assert ports.cards.conversations is ports.chat.conversations
+
+
+def test_with_the_card_off_the_ports_carry_no_card_projector(monkeypatch: pytest.MonkeyPatch) -> None:
+    systems = _slack(monkeypatch, IncidentResponseSettings(card_enabled=False))
+
+    assert providers.declare_ports(InMemoryRecordStore(), CLAIMS, systems, LANGUAGES, card_renderer=Renderer()).cards is None
+
+
+def test_without_a_renderer_the_ports_carry_no_card_projector(monkeypatch: pytest.MonkeyPatch) -> None:
+    systems = _slack(monkeypatch, IncidentResponseSettings(card_enabled=True))
+
+    assert providers.declare_ports(InMemoryRecordStore(), CLAIMS, systems, LANGUAGES).cards is None
+
+
+def test_the_card_is_off_by_default() -> None:
+    assert IncidentResponseSettings.model_fields["card_enabled"].default is False
 
 
 def test_the_counter_and_the_sink() -> None:

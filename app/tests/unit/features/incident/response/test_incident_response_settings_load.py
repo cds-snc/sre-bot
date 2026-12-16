@@ -44,6 +44,7 @@ _REBUILD_KEYS = {"list_rebuild_mode": "off", "list_rebuild_schedule": "07:00", "
 _DECLARE_KEYS = {"initial_status": "Open"}
 _SECURITY_KEYS = {"security_flag_change_roles": ["incident_commander"], "security_incident_conversation": "public"}
 _API_KEYS = {"api_page_size_default": 50, "api_page_size_max": 200}
+_CARD_KEYS = {"card_enabled": False, "card_lookup_messages": 50}
 _NUDGE_KEYS = {"stale_nudge_schedule": "16:00", "stale_after_days": 14, "stale_nudge_lease_ttl_seconds": 1800}
 _SUMMARY_KEYS = {
     "summary_history_limit": 750,
@@ -73,6 +74,7 @@ def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             *_NUDGE_KEYS,
             *_SUMMARY_KEYS,
             *_API_KEYS,
+            *_CARD_KEYS,
             *_FIELDS,
         )
     ):
@@ -94,6 +96,7 @@ def test_base_declares_every_id_empty_and_the_upgrade_keys_at_their_defaults() -
         **_UPGRADE_KEYS,
         **_REBUILD_KEYS,
         **_API_KEYS,
+        **_CARD_KEYS,
     }
     assert "incident" not in base
 

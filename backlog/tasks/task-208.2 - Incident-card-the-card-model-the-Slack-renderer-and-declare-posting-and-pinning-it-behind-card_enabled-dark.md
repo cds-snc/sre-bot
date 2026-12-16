@@ -3,10 +3,10 @@ id: TASK-208.2
 title: >-
   Incident card: the card model, the Slack renderer and declare posting and
   pinning it behind card_enabled (dark)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-15T23:44:00Z'
-updated_date: '2026-12-16T00:06:00Z'
+updated_date: '2026-12-16T15:31:00Z'
 labels:
   - incident
   - features
@@ -26,13 +26,37 @@ Slice 2 of TASK-208 (plan v3, D5, D6, D8-D10). IncidentCard and CardRenderer in 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 With card_enabled on, declare posts one card in the new conversation in place of the six posts, pins it, and stores its reference; a re-run with the same idempotency key posts no second card; an uncertain post is recovered by finding the bot's own card
-- [ ] #2 A failed pin (missing pins:write included) is logged and does not fail declare
-- [ ] #3 The card shows the title, severity (as the warning section), status, the set roles, the source alert section, link buttons for the Meet and the report, and a context line pointing to /sre incident help; next steps and Quick actions are absent
-- [ ] #4 Bot-written labels carry every configured language in instance order (capped labels joined by ' / ' when they fit, else the first language), people-written text appears once, and a worst-case test stays within 50 blocks and 3000 characters per text
-- [ ] #5 With card_enabled off, declare's posts are unchanged (existing tests untouched); the stale notice's buttons use the ' / ' helper
-- [ ] #6 ruff, the make checks, mypy and pytest tests --ignore=tests/smoke pass, output in the notes
+- [x] #1 With card_enabled on, declare posts one card in the new conversation in place of the six posts, pins it, and stores its reference; a re-run with the same idempotency key posts no second card; an uncertain post is recovered by finding the bot's own card
+- [x] #2 A failed pin (missing pins:write included) is logged and does not fail declare
+- [x] #3 The card shows the title, severity (as the warning section), status, the set roles, the source alert section, link buttons for the Meet and the report, and a context line pointing to /sre incident help; next steps and Quick actions are absent
+- [x] #4 Bot-written labels carry every configured language in instance order (capped labels joined by ' / ' when they fit, else the first language), people-written text appears once, and a worst-case test stays within 50 blocks and 3000 characters per text
+- [x] #5 With card_enabled off, declare's posts are unchanged (existing tests untouched); the stale notice's buttons use the ' / ' helper
+- [x] #6 ruff, the make checks, mypy and pytest tests --ignore=tests/smoke pass, output in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+What changed (dark: card_enabled is false in base.toml, production.toml untouched; true in local.toml for the dev workspace check):
+- service/card.py: IncidentCard (from the record: title, status, severity, the set roles in IncidentRole order, report and video call links, source alert), RenderedCard, CardRenderer protocol, CardProjector.ensure: returns the binding's stored card; else under the claim incident:card:<incident id>:<kind#system#tenant#vendor_id> finds the bot's own card (find_own_message, MessageTag incident_card, at most card_lookup_messages), posts only when none, pins (a failure logs incident_card_pin_failed and goes on), stores it with set_binding_card (expected None); the claim completes only once stored, so a retry after a lost post answer recovers the card (no second post). A lookup failure logs and posts.
+- entrypoints/slack_labels.py: capped_label (every language joined by ' / ' when the joined form fits the cap, else the first; identical labels once); the stale notice's buttons use it (' | ' to ' / ', languages.md 2026-12-16).
+- entrypoints/slack_card.py: SlackCardRenderer (header title once, cut at 150; severity warning section one line per language; status and set roles as fields with ' / ' labels; source alert link once or its channel; video call and report link buttons; context line to /sre incident help per language; notification text the title); register_card acks the two link buttons (incident.response.card.meet, .report), since Slack sends a payload for URL buttons too and warns when unacknowledged.
+- service/declare.py: DeclarePorts.cards (None while off). With it, bookmarks (report, video call, source alert) and the canvas stay; the card replaces the report, video call, severity, source alert, on-call and next-steps posts; on-call unavailable is the card's first thread reply (top-level when the card failed).
+- providers.declare_ports(..., card_renderer=): builds the projector only with a chat surface, card_enabled and a renderer; slack_declare passes SlackCardRenderer.
+- settings.py and base.toml: card_enabled (false), card_lookup_messages (50); local.toml [incident_response] card_enabled = true. Catalogue keys incident_response.card.* in en-US and fr-FR; role labels reuse roles.label.*.
+- test_incident_core_visibility_read_paths.py: card.py::ensure::list_bindings allowed (_NOT_SHOWN: the card shows the incident only in its own conversation).
+- Tests: card_render (AC #3, #4 incl. worst case within 50 blocks, 3000 per text, 2000 per field, 150 header, 75 per button), slack_label_render, card_ensure (post once, tag, pin, rerun, uncertain post recovered, failed post releases, pin refused logged, no conversation), declare_card (six posts replaced, bookmarks and canvas kept, on-call in thread, rerun, pin refused), card_link_ack, providers build (flag on/off, no renderer, default off); stale notice and base-table pins updated. Existing declare_run tests untouched (AC #5).
+
+Deviation from the description (scope moved, not dropped): CardProjector.refresh and [incident_response] card_refresh_attempts move to TASK-208.3, their first caller, whose ACs #2 and #3 already hold the convergence and gone-card tests (a setting ships with its consumer, as card_lookup_messages does here, TASK-208.1 precedent). Status values show as their stored strings, as in the show view.
+
+Size: about 360 new production lines in 3 new files plus about 110 changed in 11 (docstrings included), above the ~400 guide as a dark slice behind a flag that is off in production (doc-11 dark-slice exception). No change notice, no user announcement (TASK-208.5). Nothing for the human to verify after merge (dark); pins:write is a human step before TASK-208.5's flip.
+
+Gates (from app/, under flock /tmp/sre-bot-heavy-gates.lock, uv run --no-sync, once each in order):
+- ruff check .: All checks passed; ruff format --check: 1655 files already formatted.
+- lint-imports: Contracts 20 kept, 0 broken. check_settings_key_ownership OK. check_package_shape OK (2 baselined). check_test_seams OK (35 strict-zone, 3 legacy baselined). check_fake_coverage OK (3 baselined). check_deploy_configuration: passed for production (ssm). check_task_references first FAILED (settings.py and the declare_card test docstring named TASK-208.5/TASK-208): fixed to TODO(TASK-208.6) on card_enabled and the docstring reference removed; rerun OK (88 baselined).
+- mypy . --exclude .venv: Found 28 errors in 8 files (checked 596 source files): the existing baseline, all in modules/, none in touched files.
+- pytest tests --ignore=tests/smoke: 11131 passed, 8 skipped, 22 subtests passed in 410.47s.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 
@@ -45,3 +69,9 @@ created: 2026-12-16T00:06:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Dark slice 2 of TASK-208. service/card.py: IncidentCard from the record, CardRenderer, CardProjector.ensure (stored card returned; else under a per-binding claim the bot's own tagged card is found before posting, the card pinned with a failed pin only logged, stored by set_binding_card; the claim completes only once stored, so a lost post answer is recovered, not reposted). entrypoints/slack_card.py lays it out (title, severity warning, status and set roles, source alert, video call and report link buttons, help context; no next steps or Quick actions) and acks its link buttons; slack_labels.capped_label joins labels with ' / ' when they fit, and the stale notice's buttons move to it. declare with DeclarePorts.cards posts the card in place of six posts, keeps bookmarks and canvas, threads the on-call notice. [incident_response] card_enabled (false; local true; TODO(TASK-208.6)) and card_lookup_messages (50). refresh and card_refresh_attempts moved to TASK-208.3. Gates: ruff clean, 20 contracts kept, make checks OK, mypy baseline 28 in 8 (modules/), pytest 11131 passed.
+<!-- SECTION:FINAL_SUMMARY:END -->

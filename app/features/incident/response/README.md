@@ -122,6 +122,17 @@ no platform: the caller passes a `DeclareRequest`, the ports (`DeclarePorts`, bu
 - The first status is `[incident_response] initial_status` (Open or In Progress, default Open).
 - Each post to a conversation is rendered in that conversation's languages
   (`ChatSurface.languages`, the instance language policy); the announcement channel has its own.
+- The incident card (`service/card.py`, decisions/incident-management.md), behind
+  `[incident_response] card_enabled` (off by default, on in `local.toml`): `DeclarePorts.cards` is
+  then a `CardProjector` and declare keeps the bookmarks and the canvas but posts one card in place
+  of the report, video call, severity, source alert, on-call and next-steps posts. `ensure` returns
+  the binding's stored card, or, under the claim `incident:card:<incident id>:<binding key>`, finds
+  the bot's own tagged card (`find_own_message`, at most `card_lookup_messages` newest messages)
+  before posting, pins it (a failed pin, a missing `pins:write` included, is logged as
+  `incident_card_pin_failed`) and stores it with `set_binding_card`. The on-call notice becomes the
+  card's first thread reply. `entrypoints/slack_card.py` lays the card out and acknowledges its link
+  buttons (`incident.response.card.report`, `incident.response.card.meet`); labels go through
+  `entrypoints/slack_labels.py`'s `capped_label`, as do the stale notice's buttons.
 
 Slack (`entrypoints/slack_declare.py`, views in `slack_declare_views.py`):
 
