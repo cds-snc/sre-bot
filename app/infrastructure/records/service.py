@@ -406,7 +406,7 @@ class DynamoDBRecordStore(RecordStore):
         table: RecordTable,
         key: dict[str, Any],
     ) -> OperationResult:
-        """Get a single item by primary key.
+        """Get a single item by primary key, strongly consistent (``ConsistentRead``).
 
         Args:
             table: Table declaration.
@@ -418,7 +418,7 @@ class DynamoDBRecordStore(RecordStore):
         """
         serialized_key = _serialize_item(key)
         try:
-            response = self._dynamodb.get_item(TableName=table.name, Key=serialized_key)
+            response = self._dynamodb.get_item(TableName=table.name, Key=serialized_key, ConsistentRead=True)
             result: OperationResult[Any] = OperationResult.success(data=response)
         except (ClientError, BotoCoreError) as exc:
             result = self._map_sdk_exception(exc)
@@ -447,7 +447,9 @@ class DynamoDBRecordStore(RecordStore):
 
         Follows DynamoDB's continuation keys until every match is read or
         ``spec.limit`` items are collected. An index query returns full items,
-        like a table query: the contract's indexes project every attribute.
+        like a table query: the contract's indexes project every attribute. A
+        table query reads strongly consistent; an index query reads eventually
+        consistent, the only read a global secondary index offers.
 
         Args:
             table: Table declaration; ``spec.index`` resolves through its indexes.
@@ -470,6 +472,9 @@ class DynamoDBRecordStore(RecordStore):
         }
         if spec.index is not None:
             query_args["IndexName"] = table.indexes[spec.index].physical_name
+        else:
+            # A global secondary index has no strongly consistent read; the table's own key has one.
+            query_args["ConsistentRead"] = True
         if spec.limit is not None:
             query_args["PaginationConfig"] = {"MaxItems": spec.limit, "PageSize": spec.limit}
         try:
