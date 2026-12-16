@@ -8,9 +8,9 @@ render. A test-local conversation subclass refuses pins as Slack does without
 pins:write. With ``DeclarePorts.cards`` unset, declare's posts are the ones
 test_incident_response_declare_run.py pins, unchanged.
 
-Rules under test (decisions/incident-management.md, the incident card): with the card on, the new conversation gets one card, pinned and stored on
-its binding, instead of the report, video call, severity, source alert, on-call and
-next-steps posts; the bookmarks and the canvas stay; nobody on call invited is said
+Rules under test: with the card on, the new conversation gets one card, pinned and
+stored on its binding, instead of the report, video call, severity, source alert,
+on-call and next-steps posts; the bookmarks and the canvas stay; nobody on call invited is said
 as the card's first thread reply; a rerun with the same key posts no second card; a
 refused pin is logged and the declare still succeeds.
 """

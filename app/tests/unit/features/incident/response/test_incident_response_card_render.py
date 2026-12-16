@@ -2,11 +2,10 @@
 
 ``IncidentCard.of`` builds the card from a record and ``SlackCardRenderer`` lays it
 out from the real ``incident_response`` catalogue, so the assertions read the
-rendered blocks (decisions/incident-management.md, the incident card; languages.md,
-labels). No stub: both are pure. The worst case sets every field a card shows with
-the longest values a record holds, and checks Slack's limits on the result: at most
-50 blocks, 3000 characters in a text, 2000 in a field, 150 in the header and 75 in a
-button label (Slack Block Kit reference).
+rendered blocks. No stub: both are pure. The worst case sets every field a card
+shows with the longest values a record holds, and checks Slack's limits on the
+result: at most 50 blocks, 3000 characters in a text, 2000 in a field, 150 in the
+header and 75 in a button label.
 """
 
 from collections.abc import Iterator, Mapping, Sequence

@@ -7,7 +7,9 @@ the record alone; a ``CardRenderer`` lays it out for a platform (Slack:
 ``entrypoints/slack_card.py``). ``CardProjector.ensure`` gives the incident's
 conversation its card: a stored card is returned as it is; otherwise, under a claim
 held while it works, the bot's own tagged card is looked for first (a post whose
-answer was lost may have landed), posted only when none is found, pinned (a failed
+answer was lost may have landed; when the lookup fails nothing is posted, since a late
+card is better than a duplicate, and the next ensure looks again), posted only when
+none is found, pinned (a failed
 pin is logged, never fails the card) and stored on the binding by compare-and-set.
 The claim completes only once the reference is stored, so a run that failed after
 posting leaves the claim free and its retry recovers the posted card.
@@ -158,8 +160,10 @@ class CardProjector:
         tag = MessageTag(CARD_TAG_KIND, incident.id)
         found = await self.conversations.find_own_message(conversation, tag, max_messages=self.lookup_messages)
         if not found.is_success:
+            # A card an earlier run posted may be there unseen: post nothing, the next ensure looks again.
             logger.warning("incident_card_lookup_failed", incident_id=incident.id, error_code=found.error_code)
-        card = found.data if found.is_success else None
+            return _failed(found)
+        card = found.data
         recovered = card is not None
         if card is None:
             languages = self.languages.shared_languages(

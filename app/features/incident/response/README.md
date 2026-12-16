@@ -128,7 +128,7 @@ no platform: the caller passes a `DeclareRequest`, the ports (`DeclarePorts`, bu
   of the report, video call, severity, source alert, on-call and next-steps posts. `ensure` returns
   the binding's stored card, or, under the claim `incident:card:<incident id>:<binding key>`, finds
   the bot's own tagged card (`find_own_message`, at most `card_lookup_messages` newest messages)
-  before posting, pins it (a failed pin, a missing `pins:write` included, is logged as
+  before posting (a failed lookup posts nothing; the next `ensure` looks again), pins it (a failed pin, a missing `pins:write` included, is logged as
   `incident_card_pin_failed`) and stores it with `set_binding_card`. The on-call notice becomes the
   card's first thread reply. `entrypoints/slack_card.py` lays the card out and acknowledges its link
   buttons (`incident.response.card.report`, `incident.response.card.meet`); labels go through

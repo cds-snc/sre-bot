@@ -1,9 +1,9 @@
 """The incident card's link buttons are acknowledged and do nothing else.
 
 Slack sends an interaction payload for a button that opens a URL too, and shows the
-person a warning when the app does not acknowledge it (Slack Block Kit reference,
-button element). The test registers the card's listeners on the shared fake
-registrar and presses each link button with a recording ``ack``.
+person a warning when the app does not acknowledge it. The test registers the card's
+listeners on the shared fake registrar and presses each link button with a recording
+``ack``.
 """
 
 from typing import Any

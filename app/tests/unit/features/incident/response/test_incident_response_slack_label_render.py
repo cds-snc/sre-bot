@@ -1,9 +1,9 @@
 """``capped_label``: a bot-written label in every language when the joined form fits its cap.
 
-Pure function over strings, no stubs. The rule is decisions/languages.md's: the
-labels of each language, in the order given, joined by ``" / "`` when that whole
-form fits the platform's cap, else the first language's label alone; a language
-whose label reads the same as an earlier one adds nothing.
+Pure function over strings, no stubs. The rule: the labels of each language, in the
+order given, joined by ``" / "`` when that whole form fits the platform's cap, else
+the first language's label alone; a language whose label reads the same as an
+earlier one adds nothing.
 """
 
 import pytest

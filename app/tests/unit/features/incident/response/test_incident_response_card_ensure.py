@@ -7,11 +7,11 @@ test-local renderer that names the record it rendered. A test-local conversation
 subclass fails one call where a test needs it: a post that reaches Slack but answers
 an error (the uncertain post), a pin refused for a missing scope.
 
-Rules under test (decisions/incident-management.md, the incident card): the card is
+Rules under test: the card is
 posted once per active binding and tagged so the bot can find it again; its reference
 is stored on the binding by compare-and-set; a rerun returns the stored card and posts
 nothing; after an uncertain post the bot's own tagged card is found and stored instead
-of a second post; a failed pin is logged and does not fail the card; without a bound
+of a second post; a lookup that fails posts nothing (a late card over a duplicate); a failed pin is logged and does not fail the card; without a bound
 conversation there is no card.
 """
 
@@ -81,6 +81,17 @@ class NoPinScope(InMemoryIncidentConversation):
 
     async def pin(self, message: MessageReference) -> OperationResult[None]:
         return OperationResult.permanent_error("missing_scope", ErrorCode.UNAUTHORIZED)
+
+
+class FailingLookup(InMemoryIncidentConversation):
+    """Fails the own-card lookup, as a history read refused or timed out, while ``failing`` is set."""
+
+    failing = True
+
+    async def find_own_message(self, conversation, tag, *, max_messages):  # type: ignore[no-untyped-def,override]
+        if self.failing:
+            return OperationResult.transient_error("history read timed out")
+        return await super().find_own_message(conversation, tag, max_messages=max_messages)
 
 
 class FailingPost(InMemoryIncidentConversation):
@@ -220,6 +231,24 @@ async def test_a_failed_post_stores_nothing_and_releases_its_claim_so_a_rerun_po
     assert rerun.is_success
     assert rerun.data is not None
     assert await _stored_card(world) == rerun.data
+
+
+async def test_a_failed_lookup_posts_nothing_and_a_rerun_posts_once_the_lookup_answers() -> None:
+    conversations = FailingLookup(tenant=SLACK_TENANT, open_ids=[CHANNEL.vendor_id])
+    world = _world(conversations)
+    incident = await _bound_incident(world)
+
+    with capture_logs() as logs:
+        failed = await world.cards().ensure(incident)
+    posted_after_failure = len(conversations.posts_in(CHANNEL))
+    conversations.failing = False
+    rerun = await world.cards().ensure(incident)
+
+    assert not failed.is_success
+    assert posted_after_failure == 0
+    assert [log["event"] for log in logs if log["event"].startswith("incident_card_")] == ["incident_card_lookup_failed"]
+    assert rerun.is_success
+    assert len(conversations.posts_in(CHANNEL)) == 1
 
 
 async def test_a_refused_pin_is_logged_and_the_card_still_stored() -> None:

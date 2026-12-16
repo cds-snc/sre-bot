@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-15T23:44:00Z'
-updated_date: '2026-12-16T15:31:00Z'
+updated_date: '2026-12-16T16:22:00Z'
 labels:
   - incident
   - features
@@ -56,6 +56,15 @@ Gates (from app/, under flock /tmp/sre-bot-heavy-gates.lock, uv run --no-sync, o
 - lint-imports: Contracts 20 kept, 0 broken. check_settings_key_ownership OK. check_package_shape OK (2 baselined). check_test_seams OK (35 strict-zone, 3 legacy baselined). check_fake_coverage OK (3 baselined). check_deploy_configuration: passed for production (ssm). check_task_references first FAILED (settings.py and the declare_card test docstring named TASK-208.5/TASK-208): fixed to TODO(TASK-208.6) on card_enabled and the docstring reference removed; rerun OK (88 baselined).
 - mypy . --exclude .venv: Found 28 errors in 8 files (checked 596 source files): the existing baseline, all in modules/, none in touched files.
 - pytest tests --ignore=tests/smoke: 11131 passed, 8 skipped, 22 subtests passed in 410.47s.
+
+2026-12-16, program-scope review of the session's implementation decisions (human asked; ADRs, open docs doc-1/2/11/15/17-20, prior and upcoming tasks, cited practice), human-approved changes in this PR:
+- A failed own-card lookup now posts nothing (transient error, the next ensure looks again): reliability.md at-least-once with dedupe on read, incident-management.md 'finds its own card before posting again', AWS Builders' Library on safe retries; test test_a_failed_lookup_posts_nothing_and_a_rerun_posts_once_the_lookup_answers.
+- decisions/languages.md: a label that reads the same in every language appears once (no Government of Canada rule asks identical text repeated; FIP asks equal prominence). decisions/incident-management.md: the card's failure paths (failed lookup posts nothing; a thread notice whose card failed is posted on its own). Dated Changes lines; doc-11 line (h) for Lane A first.
+- Kept as conforming: link buttons acked (Slack button reference; transport-slack.md rule goes with TASK-208.4, comment there), one history read per first post (Tier 3; Slack's 2025 limits spare internal apps), card_lookup_messages a setting (configuration.md:55), Slack caps as constants (vendor facts, configuration.md:55), refresh moved to 208.3, stale notice ' / ' ships now (human: only webhooks are paused).
+- New tasks: TASK-222 (status labels in every language from one catalogue, after TASK-208) and TASK-223 (faster test runs; local touched area, CI full suite, pytest-xdist assessed).
+Verification of these changes (human 2026-12-16: no local full pytest, CI runs it): ruff clean, formatted; targeted tests 36 passed (card_ensure, declare_card, card_render, slack_label_render, locales); check_task_references OK; lint-imports 20 kept; mypy (flock) 28 errors in 8 files, the modules/ baseline.
+
+#2023 Copilot review (6 threads), fixed in the second commit: card.py treated a failed own-card lookup as a miss and posted anyway (same finding as the program-scope review: now returns the failure, posts nothing); five new test module docstrings cited ADRs or Slack docs, now limited to behaviour, stubs and assertion rationale. Targeted tests 36 passed, ruff clean, check_test_seams OK.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -74,4 +83,6 @@ created: 2026-12-16T00:06:00Z
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
 Dark slice 2 of TASK-208. service/card.py: IncidentCard from the record, CardRenderer, CardProjector.ensure (stored card returned; else under a per-binding claim the bot's own tagged card is found before posting, the card pinned with a failed pin only logged, stored by set_binding_card; the claim completes only once stored, so a lost post answer is recovered, not reposted). entrypoints/slack_card.py lays it out (title, severity warning, status and set roles, source alert, video call and report link buttons, help context; no next steps or Quick actions) and acks its link buttons; slack_labels.capped_label joins labels with ' / ' when they fit, and the stale notice's buttons move to it. declare with DeclarePorts.cards posts the card in place of six posts, keeps bookmarks and canvas, threads the on-call notice. [incident_response] card_enabled (false; local true; TODO(TASK-208.6)) and card_lookup_messages (50). refresh and card_refresh_attempts moved to TASK-208.3. Gates: ruff clean, 20 contracts kept, make checks OK, mypy baseline 28 in 8 (modules/), pytest 11131 passed.
+
+Program-scope review: a failed own-card lookup posts nothing; languages.md (identical labels once) and incident-management.md (card failure paths) lines; TASK-222 and TASK-223 created; TASK-208.4 gains the transport-slack.md link-button rule.
 <!-- SECTION:FINAL_SUMMARY:END -->
