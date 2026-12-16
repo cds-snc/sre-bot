@@ -1,10 +1,10 @@
 """The reply interface's per-user language lookup, ``SlackPlatformProvider.reply.user_locale``.
 
 Slack's interaction payloads name no language, so a view opened from a button takes the
-person's language from ``users.info`` with ``include_locale`` (decisions/i18n.md: a per-user
-lookup only through a contract). The Web client is a ``MagicMock`` answering ``users_info``;
-the assertions read the returned result and the call's arguments. The locale is returned as
-Slack names it: matching it to a supported language is the language policy's job.
+person's language from ``users.info`` with ``include_locale``. The Web client is a
+``MagicMock`` answering ``users_info``; the assertions read the returned result and the
+call's arguments. The locale is returned as Slack names it: matching it to a supported
+language is the language policy's job.
 """
 
 from types import SimpleNamespace
