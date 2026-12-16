@@ -23,7 +23,7 @@ decisions/organisation-content.md):
 
 ```json
 {
-  "slack-usergroup-handle": "canadalogin-website-atc",
+  "slack-usergroup-handle": "cl-atc-website",
   "slack-usergroup-name": "CanadaLogin Website ATC",
   "members": ["U01234567", "U07654321"],
   "rotation_type": "weekly",

@@ -7,7 +7,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-15T21:49:00Z'
-updated_date: '2026-12-16T00:03:00Z'
+updated_date: '2026-12-16T00:14:00Z'
 labels:
   - oncall
   - bug
@@ -33,7 +33,7 @@ The CanadaLogin ATC file (rotation_files/canadalogin-website-atc.json) has 2 mem
 <!-- AC:BEGIN -->
 - [x] #1 With a UTC clock, whos_on and shift_windows name the same person at 08:59, 09:00 and 09:01 local on a summer Monday and a winter Monday, including the weeks containing the spring-forward and fall-back dates
 - [x] #2 A rotation file names its IANA time_zone and its rotation_start as local time, both required and validated at load (an unknown zone, a missing field or an offset start fails the load with a clear error)
-- [x] #3 canadalogin-website-atc.json has the website roster's members in rotation.yml order and starts on the week of 2026-09-07, so for every week with no time off or swap the bot and rotation.py who name the same member
+- [x] #3 The CanadaLogin ATC rotation file (cl-atc-website.json, formerly canadalogin-website-atc.json) has the website roster's members in rotation.yml order and starts on the week of 2026-09-07, so for every week with no time off or swap the bot and rotation.py who name the same member
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -243,6 +243,8 @@ Implemented 2026-12-16 on main ae5c2f62 (plan v2 approved, human: OQ1 (c), OQ2 (
 - AC #3: canadalogin-website-atc.json = rotation.yml members in order, time_zone America/Toronto, rotation_start 2026-09-07T09:00:00. Scratch comparison (/workspace/tmp/task-221.2/compare_atc.py, output compare_atc-*.txt) against the website's rotation.py pick at 12:00 Eastern every Monday 2026-09-07 to 2028-09-04, no overrides or vacations: 105 of 105 weeks the same member. Not a committed test (tests never pin real people's ids).
 - ADRs: oncall.md (zone rule, Checks line, point_of_contact as product contact, accepted 2026-12-15 line, two 2026-12-16 lines), organisation-content.md (:15 gap, accepted line), incident-management.md (Notify invite becomes a product contact; Changes line). Tasks: TASK-221.1 Done, TASK-165.1 AC #9 and note, TASK-221.3 notes.
 - Gates: ruff ok; lint-imports 20 kept; settings-key ownership, package shape, test seams, task references OK; full mypy 28 errors in 8 files (baseline, none in touched files); full pytest 11007 passed, 8 skipped.
+
+2026-12-16 (human): the ATC group handle is cl-atc-website (was canadalogin-website-atc), following the cl-oncall-<role> handles of the Opsgenie mappings; renamed in this PR (rotation file cl-atc-website.json). The old group has existed since #1480 (2026-09-18, the bot's sync creates it); Slack refuses a second group with the same name, so its handle is renamed in Slack right after the deploy (it keeps its id); until then the ATC rotation's sync is skipped each 5 minutes with name_already_exists, the other rotations unaffected.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

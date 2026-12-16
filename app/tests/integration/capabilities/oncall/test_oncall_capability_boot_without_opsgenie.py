@@ -93,4 +93,4 @@ async def test_the_provider_and_the_config_time_accessor_agree_on_the_packaged_r
 
     assert result.is_success
     assert result.data == configured_rotations()
-    assert ScheduleReference(ROTATIONS, "canadalogin-website-atc") in configured_rotations()
+    assert ScheduleReference(ROTATIONS, "cl-atc-website") in configured_rotations()

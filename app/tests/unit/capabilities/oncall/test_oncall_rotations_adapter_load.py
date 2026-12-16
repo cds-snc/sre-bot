@@ -194,4 +194,4 @@ def test_the_packaged_default_directory_loads_the_rotation_files_shipped_with_th
     schedules = load_rotation_schedules()
 
     references = [schedule.reference for schedule in schedules]
-    assert ScheduleReference(ROTATIONS, "canadalogin-website-atc") in references
+    assert ScheduleReference(ROTATIONS, "cl-atc-website") in references

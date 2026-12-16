@@ -1,5 +1,5 @@
 {
-  "slack-usergroup-handle": "canadalogin-website-atc",
+  "slack-usergroup-handle": "cl-atc-website",
   "slack-usergroup-name": "CanadaLogin Website ATC",
   "members": ["U084FJKLE3V", "U0ALJ25B604", "U09E9LBGN7P", "U0B532B2G10"],
   "rotation_type": "weekly",
