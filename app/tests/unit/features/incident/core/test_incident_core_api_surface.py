@@ -80,6 +80,7 @@ def test_api_exports_exactly_the_public_names() -> None:
         "MeetingScheduler",
         "MeetingStatus",
         "MessageReference",
+        "MessageTag",
         "OpenIncident",
         "OpenIncidentPage",
         "ParagraphBlock",
@@ -323,7 +324,7 @@ def test_status_update_store_signatures_carry_only_domain_types_and_operation_re
 
 
 def test_incident_store_signatures_carry_only_domain_types_and_operation_results() -> None:
-    """No table, item or SDK shape crosses the store interface; its reads include the capped full read for batch jobs; its writes are create, attach_conversation, set_reference, the compare-and-set replace_reference and the field writes."""
+    """No table, item or SDK shape crosses the store interface; its reads include the capped full read for batch jobs; its writes are create, attach_conversation, set_reference, the compare-and-set replace_reference and the field writes; the incident card's reference is read with list_bindings and written by the compare-and-set set_binding_card."""
     store = api.IncidentStore
 
     def params(method: object) -> dict[str, object]:
@@ -358,6 +359,14 @@ def test_incident_store_signatures_carry_only_domain_types_and_operation_results
         "expected_vendor_id": str | None,
     }
     assert inspect.signature(store.replace_reference).return_annotation == OperationResult[api.Incident]
+    assert params(store.list_bindings) == {"incident_id": str}
+    assert inspect.signature(store.list_bindings).return_annotation == OperationResult[Sequence[api.IncidentBinding]]
+    assert params(store.set_binding_card) == {
+        "binding": api.IncidentBinding,
+        "card": api.MessageReference,
+        "expected_message_id": str | None,
+    }
+    assert inspect.signature(store.set_binding_card).return_annotation == OperationResult[api.IncidentBinding]
     assert params(store.update_fields) == {
         "incident_id": str,
         "changes": api.IncidentChanges,
@@ -374,11 +383,13 @@ def test_incident_store_signatures_carry_only_domain_types_and_operation_results
         "create",
         "find_by_conversation",
         "get",
+        "list_bindings",
         "list_open",
         "list_open_page",
         "read_all",
         "read_security_flag",
         "replace_reference",
+        "set_binding_card",
         "set_reference",
         "set_roles",
         "set_status",
@@ -395,6 +406,8 @@ INCIDENT_STORE_METHODS = (
     "read_security_flag",
     "create",
     "attach_conversation",
+    "list_bindings",
+    "set_binding_card",
     "set_reference",
     "update_fields",
     "set_roles",

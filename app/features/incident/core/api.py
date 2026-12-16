@@ -103,6 +103,7 @@ from features.incident.core.domain import (
     MeetingRequest,
     MeetingStatus,
     MessageReference,
+    MessageTag,
     ParagraphBlock,
     PostmortemMeetingReference,
     ReferenceKind,
@@ -186,6 +187,7 @@ __all__ = [
     "MeetingScheduler",
     "MeetingStatus",
     "MessageReference",
+    "MessageTag",
     "OpenIncident",
     "OpenIncidentPage",
     "ParagraphBlock",
@@ -366,12 +368,55 @@ class IncidentConversation(Protocol):
         text: str | MultilingualText,
         *,
         blocks: Sequence[Mapping[str, object]] = (),
+        thread: MessageReference | None = None,
+        tag: MessageTag | None = None,
     ) -> OperationResult[MessageReference]:
         """Post ``text`` as the bot and return the posted message's reference.
 
         A ``MultilingualText`` is laid out by the platform (decisions/languages.md);
         a plain string is accepted until TASK-145.13. ``blocks`` lays the message
-        out; ``text`` stays its notification fallback.
+        out; ``text`` stays its notification fallback. ``thread`` posts it as a reply
+        to that message; ``tag`` marks it so ``find_own_message`` finds it again.
+
+        Raises:
+            ValueError: ``thread`` is a message in another conversation.
+        """
+        ...
+
+    async def update(
+        self,
+        message: MessageReference,
+        text: str | MultilingualText,
+        *,
+        blocks: Sequence[Mapping[str, object]] = (),
+    ) -> OperationResult[MessageReference]:
+        """Replace the bot's own ``message`` with ``text`` and ``blocks`` in place, keeping its tag.
+
+        A message the conversation no longer holds (deleted) is NOT_FOUND; a
+        conversation archived or frozen since is ``CONVERSATION_NOT_WRITABLE``; an
+        edit the platform refuses is a PERMANENT_ERROR carrying the platform's code.
+        """
+        ...
+
+    async def pin(self, message: MessageReference) -> OperationResult[None]:
+        """Pin ``message`` in its conversation; one already pinned counts as pinned.
+
+        A missing permission is UNAUTHORIZED, a platform limit a PERMANENT_ERROR
+        carrying the platform's code, and a platform without pins
+        ``UNSUPPORTED_OPERATION``: callers log a failed pin and go on.
+        """
+        ...
+
+    async def find_own_message(
+        self, conversation: ConversationReference, tag: MessageTag, *, max_messages: int
+    ) -> OperationResult[MessageReference | None]:
+        """Return the newest message the bot posted with ``tag``, reading at most ``max_messages`` newest messages; ``None`` if none.
+
+        Run after a post that did not succeed, before posting again: the platform
+        may have posted the message before the failure.
+
+        Raises:
+            ValueError: ``max_messages`` is below 1.
         """
         ...
 

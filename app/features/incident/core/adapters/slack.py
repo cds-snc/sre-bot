@@ -43,7 +43,9 @@ from features.incident.core.domain import (
     ConversationReference,
     Incident,
     MessageReference,
+    MessageTag,
     TranscriptMessage,
+    require_message_in,
 )
 from integrations.slack.client import (
     classify_slack_error,
@@ -380,6 +382,11 @@ _ARCHIVE_DONE = frozenset({"already_archived"})
 # Slack refuses a bot's join of a private channel; for the incident the channel is not writable.
 _JOIN_REFUSED = frozenset({"method_not_supported_for_channel_type"})
 _CANVAS_DONE = frozenset({"channel_canvas_already_exists"})
+_PIN_DONE = frozenset({"already_pinned"})
+# Refusals Slack names for one message rather than the channel; the caller decides what follows.
+_PIN_REFUSED = frozenset({"too_many_pins", "not_pinnable"})
+_UPDATE_REFUSED = frozenset({"cant_update_message", "edit_window_closed"})
+_HISTORY_PAGE = 100
 # Slack's built-in assistant: a member of every channel with no bot flag, named only by its fixed id.
 _SLACKBOT = "USLACKBOT"
 _MEMBERS_PAGE = 200
@@ -503,17 +510,26 @@ class SlackIncidentConversation:
         text: str | MultilingualText,
         *,
         blocks: Sequence[Mapping[str, object]] = (),
+        thread: MessageReference | None = None,
+        tag: MessageTag | None = None,
     ) -> OperationResult[MessageReference]:
         """Post ``text`` (with ``blocks`` when given) to the channel and return the message's reference (its ``ts``).
 
         A message in several languages is one Slack message, a line per language in order.
+        A reply names its thread's ``ts``; a tag is message metadata, its kind the event type.
         """
+        if thread is not None:
+            require_message_in(conversation, thread)
         if conversation.system is not WorkplaceSystem.SLACK:
             return _conversation_unsupported(conversation)
         plain = text.plain_text() if isinstance(text, MultilingualText) else text
         arguments: dict[str, Any] = {"channel": conversation.vendor_id, "text": plain}
         if blocks:
             arguments["blocks"] = list(blocks)
+        if thread is not None:
+            arguments["thread_ts"] = thread.message_id
+        if tag is not None:
+            arguments["metadata"] = {"event_type": tag.kind, "event_payload": {"incident_id": tag.incident_id}}
         try:
             response = await self._writes.chat_postMessage(**arguments)
         except SlackApiError as exc:
@@ -526,6 +542,88 @@ class SlackIncidentConversation:
                 message_id=str(response.get("ts")),
             )
         )
+
+    async def update(
+        self,
+        message: MessageReference,
+        text: str | MultilingualText,
+        *,
+        blocks: Sequence[Mapping[str, object]] = (),
+    ) -> OperationResult[MessageReference]:
+        """Edit the message with ``chat.update`` on the write handle; Slack keeps its metadata and gives new block ids."""
+        if message.system is not WorkplaceSystem.SLACK:
+            return _message_unsupported(message)
+        plain = text.plain_text() if isinstance(text, MultilingualText) else text
+        arguments: dict[str, Any] = {"channel": message.conversation_id, "ts": message.message_id, "text": plain}
+        if blocks:
+            arguments["blocks"] = list(blocks)
+        try:
+            await self._writes.chat_update(**arguments)
+        except SlackApiError as exc:
+            if exc.response.get("error") in _UPDATE_REFUSED:
+                return _message_refused("update", message, exc)
+            return _classified_failure("update", exc, conversation_id=message.conversation_id)
+        return OperationResult.success(message)
+
+    async def pin(self, message: MessageReference) -> OperationResult[None]:
+        """Pin the message with ``pins.add`` (scope ``pins:write``); ``already_pinned`` counts as pinned."""
+        if message.system is not WorkplaceSystem.SLACK:
+            return _message_unsupported(message)
+        try:
+            await self._writes.pins_add(channel=message.conversation_id, timestamp=message.message_id)
+        except SlackApiError as exc:
+            code = exc.response.get("error")
+            if code in _PIN_DONE:
+                return OperationResult.success()
+            if code in _PIN_REFUSED:
+                return _message_refused("pin", message, exc)
+            return _classified_failure("pin", exc, conversation_id=message.conversation_id)
+        return OperationResult.success()
+
+    async def find_own_message(
+        self, conversation: ConversationReference, tag: MessageTag, *, max_messages: int
+    ) -> OperationResult[MessageReference | None]:
+        """Read the channel's history newest first, with metadata, for the bot's own message carrying ``tag``.
+
+        The bot is known by ``auth.test``'s ``bot_id``: any app can post the same event type.
+        """
+        if max_messages < 1:
+            raise ValueError("max_messages must be at least 1")
+        if conversation.system is not WorkplaceSystem.SLACK:
+            return _conversation_unsupported(conversation)
+        try:
+            bot_id = str((await self._reads.auth_test()).get("bot_id") or "")
+        except SlackApiError as exc:
+            return _conversation_failure("find_own_message", conversation, exc)
+        arguments: dict[str, Any] = {
+            "channel": conversation.vendor_id,
+            "include_all_metadata": True,
+            "limit": min(max_messages, _HISTORY_PAGE),
+        }
+        read = 0
+        while read < max_messages:
+            try:
+                response = await self._reads.conversations_history(**arguments)
+            except SlackApiError as exc:
+                return _conversation_failure("find_own_message", conversation, exc)
+            for raw in response.get("messages") or []:
+                read += 1
+                if read > max_messages:
+                    break
+                if bot_id and raw.get("bot_id") == bot_id and _carries(raw, tag):
+                    return OperationResult.success(
+                        MessageReference(
+                            system=WorkplaceSystem.SLACK,
+                            tenant=conversation.tenant,
+                            conversation_id=conversation.vendor_id,
+                            message_id=str(raw.get("ts")),
+                        )
+                    )
+            cursor = _next_cursor(response)
+            if not cursor:
+                break
+            arguments["cursor"] = cursor
+        return OperationResult.success(None)
 
     async def set_purpose(self, conversation: ConversationReference, text: str) -> OperationResult[None]:
         """Set the channel's purpose to ``text``."""
@@ -770,6 +868,27 @@ def _conversation_unsupported[T](conversation: ConversationReference) -> Operati
     return OperationResult.permanent_error(
         f"Slack cannot reach a conversation on {conversation.system.value}", ErrorCode.UNSUPPORTED_OPERATION
     )
+
+
+def _carries(raw: Mapping[str, Any], tag: MessageTag) -> bool:
+    """Whether a history message's metadata is ``tag``'s event type and incident."""
+    metadata = raw.get("metadata") or {}
+    payload = metadata.get("event_payload") or {}
+    return metadata.get("event_type") == tag.kind and payload.get("incident_id") == tag.incident_id
+
+
+def _message_unsupported[T](message: MessageReference) -> OperationResult[T]:
+    logger.warning("incident_conversation_system_unsupported", system=message.system.value)
+    return OperationResult.permanent_error(
+        f"Slack cannot reach a message on {message.system.value}", ErrorCode.UNSUPPORTED_OPERATION
+    )
+
+
+def _message_refused[T](operation: str, message: MessageReference, exc: SlackApiError) -> OperationResult[T]:
+    """A refusal Slack names for one message: reported with Slack's code, never raised."""
+    code = str(exc.response.get("error"))
+    logger.warning(f"incident_conversation_{operation}_failed", conversation_id=message.conversation_id, slack_error=code)
+    return OperationResult.permanent_error(f"Slack {operation} failed: {code}", code)
 
 
 def _conversation_failure[T](operation: str, conversation: ConversationReference, exc: SlackApiError) -> OperationResult[T]:

@@ -4,7 +4,7 @@ title: Handle gone Slack views and messages gracefully when the bot updates them
 status: To Do
 assignee: []
 created_date: 2026-10-14 19:31
-updated_date: '2026-12-09T15:07:00Z'
+updated_date: '2026-12-15T23:44:00Z'
 labels:
   - slack
   - reliability
@@ -59,6 +59,12 @@ TASK-25.4 (classify_slack_error, done), TASK-26.1.3 (reply Protocol, done), TASK
 - [ ] #4 The Slack listener error boundary logs an unhandled gone-surface SlackApiError as a warning without a traceback
 - [ ] #5 The decision on legacy app/modules call sites (wrap now vs leave to TASK-145.8 and other rebuilds) is recorded on the task, and TASK-145.8 is updated to adopt the behaviour
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-15 (TASK-208 plan v3, human-approved; cascade): the incident card (TASK-208.1-208.3) is a consumer of the gone-message outcome: message_not_found on chat.update reposts the card and replaces its stored reference; is_inactive (frozen or archived channel) joins [slack] not_writable_errors in TASK-208.1 and the card skips it. This task's documented outcomes keep that behaviour.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

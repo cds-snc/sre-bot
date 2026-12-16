@@ -4,7 +4,7 @@ title: E7 Workstreams and incident links
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-11-20T13:46:00Z'
+updated_date: '2026-12-15T23:44:00Z'
 labels:
   - incident
 milestone: m-7
@@ -34,6 +34,7 @@ Extend the MVP from one coordinating incident and engagement edges to a coherent
 - [ ] #4 Targeted tests exercise the supported link and workstream lifecycle, including repair and failure cases; the epic leaves no temporary parallel relationship model.
 - [ ] #5 Fulfil moves an engagement's action items to the child, and every action item carries its root incident id, kept current by promote, attach, detach, and merge (D37), so references on the item (engagement, repository, later finding) follow the work.
 - [ ] #6 Before adding root incident metadata, the approved plan specifies migration of existing items and typed relationship invariants across fulfil, attach, detach and merge. Lifecycle tests cover retries, preserved work/history and current visibility; changing a parent must not expose inaccessible items or leave unresolved references.
+- [ ] #7 If workstreams stay in v1, a child incident's conversations carry the child's incident card (TASK-208), and a card in a secondary conversation shows only what that conversation may see (visibility policy, decisions/incident-coordination.md)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -44,6 +45,8 @@ Extend the MVP from one coordinating incident and engagement edges to a coherent
 2026-11-10 (TASK-145.7.7 rulings R4-R6): AC #2 reworded: a child incident has zero or more chat bindings; bindings are chat conversations only and the API needs none (decisions/incident-management.md Bindings).
 
 2026-11-20 (human, TASK-188 program-scope review): (1) AC #2 names the loop at response/service/conversation.py, but coordination/ cannot import response/ (decisions/feature-packages.md rule 3). Decide at this task's planning: a child incident is declared through response/ like any incident (a hook or POST /incidents, TASK-165.2), or ensure_conversation moves down into core/ (rule 3: what two subdomains share moves to core/). [incident_core] conversation_name_attempts (TASK-188) holds either way. (2) Closing: how a parent and a child of a coordinated incident close (a parent with children still open, a child closing and its roll-up to the parent, archiving their conversations) is designed with TASK-189 (closing UX); plan this task against its outcome.
+
+2026-12-15 (TASK-208 plan v3, human-approved; cascade): one card per active bound conversation; no writer creates secondary bindings until this task, so the card's visibility rule for secondary conversations is enforced here.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
