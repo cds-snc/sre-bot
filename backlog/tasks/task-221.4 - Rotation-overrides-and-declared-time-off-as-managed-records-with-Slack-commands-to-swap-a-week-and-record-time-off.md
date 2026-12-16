@@ -6,12 +6,15 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T21:49:00Z'
+updated_date: '2026-12-16T16:25:00Z'
 labels:
   - oncall
   - capabilities
 dependencies:
   - TASK-221.1
   - TASK-221.3
+  - TASK-221.4.1
+  - TASK-221.4.2
 references:
   - decisions/managed-content.md
   - decisions/organisation-content.md
@@ -39,3 +42,9 @@ DOMAIN-MODEL GATE. The plan records the scenario matrix: a whole-week swap; a pa
 - [ ] #4 Every override and time-off write goes through one write service, is permission-checked and audit-logged, and logs carry account ids and dates only
 - [ ] #5 /sre rotations view marks swapped weeks without showing a reason
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-16: plan v1 approved (human, all recommendations D1-D7; tmp/task-221.4/plan.md in Lane A). Coordinator from now on: slices TASK-178.1 (table), TASK-178.2 (managed-content write path), TASK-221.4.1 (kinds, dark, after TASK-221.3.2), TASK-221.4.2 (API and Slack, production). D2: the rotation kinds' kill switch is the typed [oncall] managed_overrides setting until OpenFeature (managed-content.md Migration).
+<!-- SECTION:NOTES:END -->
