@@ -28,12 +28,15 @@ decisions/organisation-content.md):
   "members": ["U01234567", "U07654321"],
   "rotation_type": "weekly",
   "weeks_per_shift": 1,
-  "rotation_start": "2026-09-14T09:00:00-04:00"
+  "time_zone": "America/Toronto",
+  "rotation_start": "2026-09-14T09:00:00"
 }
 ```
 
-`members` is a list of Slack user IDs. The first member starts at `rotation_start`, and each member
-receives `weeks_per_shift` weeks before the next member is selected. `rotation_type` supports only
+`members` is a list of Slack user IDs. `time_zone` (an IANA name) and `rotation_start` (local time in
+that zone, without a UTC offset) are required and checked at boot. The first member starts at
+`rotation_start`, and each member receives `weeks_per_shift` weeks before the next member is
+selected; every handover happens at `rotation_start`'s local time, in summer and in winter. `rotation_type` supports only
 `weekly`. Adding, removing, or reordering members changes subsequent assignments.
 
 Every five minutes, `packages/oncall_sync` reads the current assignment through `api.py` and

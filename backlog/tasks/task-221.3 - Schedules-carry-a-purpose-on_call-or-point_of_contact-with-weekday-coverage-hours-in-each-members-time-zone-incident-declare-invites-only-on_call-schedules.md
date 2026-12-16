@@ -7,7 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T21:49:00Z'
-updated_date: '2026-12-15T21:54:00Z'
+updated_date: '2026-12-15T23:55:00Z'
 labels:
   - oncall
   - capabilities
@@ -41,3 +41,9 @@ DOMAIN-MODEL GATE. Purpose and coverage are independent axes: an on_call rotatio
 - [ ] #5 The plan records the scenario matrix and fail-closed rule before implementation
 - [ ] #6 canadalogin-website-atc.json declares purpose point_of_contact; a declare for a CanadaLogin product incident invites the members of the product's Opsgenie schedule and nobody from canadalogin-website-atc, even when a product's schedule reference names the ATC rotation
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-16 (human, TASK-221.2 plan v2): (1) OQ1 (c): TASK-165.1 invites a product's point_of_contact contacts within coverage hours, so the coverage check built here is a capability function on capabilities.oncall.api (who is on duty now, and when coverage resumes), not private to the /sre rotations view. Declare's on-call invite stays on_call only (ACs #2, #6). (2) OQ2: rotation files now require time_zone and a local rotation_start (TASK-221.2). No vendor documents per-member coverage hours (PagerDuty, Opsgenie and incident.io use member zones for display and notifications only); at planning, weigh reading a member's zone from the Slack profile (users.info tz) against writing it in the file.
+<!-- SECTION:NOTES:END -->
