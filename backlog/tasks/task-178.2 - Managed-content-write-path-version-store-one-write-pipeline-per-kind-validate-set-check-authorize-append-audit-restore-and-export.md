@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T16:25:00Z'
-updated_date: '2026-12-16T17:27:00Z'
+updated_date: '2026-12-16T17:37:00Z'
 labels:
   - content
 milestone: m-7
@@ -33,4 +33,5 @@ WHY. managed-content.md: every managed kind is written through one service that 
 - [ ] #3 Restore appends a copy of an old version and a deletion is restorable; export writes the latest items in the kind's provisioned shape
 - [ ] #4 Gates: ruff, targeted tests, make checks (import contracts, settings ownership, package shape, test seams, fake coverage), mypy (no new errors in touched files), full pytest
 - [ ] #5 A version key is v# and six digits (v#000001); a write that would pass version 999999 is refused and stores nothing (decisions/managed-content.md)
+- [ ] #6 A kind with a time-based expiry is stored in sre_bot_managed_content_expiring and every other kind in sre_bot_managed_content, each table named by its own setting; the kind's declared retention picks the table
 <!-- AC:END -->

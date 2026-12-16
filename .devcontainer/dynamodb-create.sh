@@ -115,7 +115,7 @@ else
   echo "✓ sre_bot_webhook_inbox table created"
 fi
 
-# sre_bot_managed_content table - Every version of every managed kind's items (item_key, version_key)
+# sre_bot_managed_content table - Versions of the managed kinds kept by version count (item_key, version_key)
 if table_exists "sre_bot_managed_content"; then
   echo "✓ sre_bot_managed_content table already exists"
 else
@@ -132,6 +132,25 @@ else
     --endpoint-url "$ENDPOINT" \
     --no-cli-pager >/dev/null
   echo "✓ sre_bot_managed_content table created"
+fi
+
+# sre_bot_managed_content_expiring table - Versions of the managed kinds with a time-based expiry (item_key, version_key)
+if table_exists "sre_bot_managed_content_expiring"; then
+  echo "✓ sre_bot_managed_content_expiring table already exists"
+else
+  echo "Creating sre_bot_managed_content_expiring table..."
+  aws dynamodb create-table \
+    --table-name sre_bot_managed_content_expiring \
+    --attribute-definitions \
+      AttributeName=item_key,AttributeType=S \
+      AttributeName=version_key,AttributeType=S \
+    --key-schema \
+      AttributeName=item_key,KeyType=HASH \
+      AttributeName=version_key,KeyType=RANGE \
+    --billing-mode PAY_PER_REQUEST \
+    --endpoint-url "$ENDPOINT" \
+    --no-cli-pager >/dev/null
+  echo "✓ sre_bot_managed_content_expiring table created"
 fi
 
 # sre_bot_access table - Generic PK/SK pattern

@@ -131,15 +131,49 @@ resource "aws_dynamodb_table" "sre_bot_webhook_inbox" {
   }
 }
 
-# Managed content: every version of every managed kind's items (decisions/managed-content.md).
-# item_key is '<kind>#<scope>#<item id>' and version_key 'v#' plus the version number in six digits
-# ('v#000001'), so keys sort in version order up to 999999, past which a write is refused; a write
-# creates the next version only if it is absent, so of two concurrent writers one stores and the other is told,
-# and the latest version is a descending read. Versions are never updated in place; a deletion is
-# a tombstone version. A kind with a time-based expiry (declared time off) sets expires_at (epoch
-# seconds) on each version. Kinds keep versions longer than 35 days, so it is backed up.
+# Managed content: every version of the managed kinds' items (decisions/managed-content.md), in two
+# tables by retention. item_key is '<kind>#<scope>#<item id>' and version_key 'v#' plus the version
+# number in six digits ('v#000001'), so keys sort in version order up to 999999, past which a write is
+# refused; a write creates the next version only if it is absent, so of two concurrent writers one
+# stores and the other is told, and the latest version is a descending read. Versions are never
+# updated in place; a deletion is a tombstone version.
+# sre_bot_managed_content holds the kinds kept by version count: nothing expires, 35 days of
+# point-in-time recovery, backed up.
 resource "aws_dynamodb_table" "sre_bot_managed_content" {
   name                        = "sre_bot_managed_content"
+  hash_key                    = "item_key"
+  range_key                   = "version_key"
+  billing_mode                = "PAY_PER_REQUEST"
+  deletion_protection_enabled = true
+
+  on_demand_throughput {
+    max_read_request_units  = var.dynamodb_max_read_request_units
+    max_write_request_units = var.dynamodb_max_write_request_units
+  }
+
+  attribute {
+    name = "item_key"
+    type = "S"
+  }
+
+  attribute {
+    name = "version_key"
+    type = "S"
+  }
+
+  point_in_time_recovery {
+    enabled                 = true
+    recovery_period_in_days = 35
+  }
+}
+
+# sre_bot_managed_content_expiring holds the kinds with a time-based expiry (declared time off at the
+# end of its week, rotation overrides 90 days after their shift): each version carries expires_at
+# (epoch seconds) and the TTL purges it. Point-in-time recovery keeps 7 days and the table is left
+# out of the 30-day backups, so no recovery copy keeps an expired item longer than that window
+# (decisions/deployment.md Tables, as the webhook inbox).
+resource "aws_dynamodb_table" "sre_bot_managed_content_expiring" {
+  name                        = "sre_bot_managed_content_expiring"
   hash_key                    = "item_key"
   range_key                   = "version_key"
   billing_mode                = "PAY_PER_REQUEST"
@@ -167,7 +201,7 @@ resource "aws_dynamodb_table" "sre_bot_managed_content" {
 
   point_in_time_recovery {
     enabled                 = true
-    recovery_period_in_days = 35
+    recovery_period_in_days = 7
   }
 }
 
@@ -523,12 +557,16 @@ locals {
     aws_dynamodb_table.sre_bot_audit_trail.arn,
     aws_dynamodb_table.sre_bot_webhook_inbox.arn,
     aws_dynamodb_table.sre_bot_managed_content.arn,
+    aws_dynamodb_table.sre_bot_managed_content_expiring.arn,
   ]
 
   dynamodb_backup_excluded_arns = [
     # The webhook inbox is a delivery log whose retention is its 7-day item TTL, and its
     # point-in-time recovery covers the same window; 30-day backups would keep envelopes past it.
     aws_dynamodb_table.sre_bot_webhook_inbox.arn,
+    # The expiring managed kinds (declared time off, rotation overrides) are personal data that must
+    # not outlive its expiry; 7 days of point-in-time recovery is their only recovery copy.
+    aws_dynamodb_table.sre_bot_managed_content_expiring.arn,
   ]
 }
 

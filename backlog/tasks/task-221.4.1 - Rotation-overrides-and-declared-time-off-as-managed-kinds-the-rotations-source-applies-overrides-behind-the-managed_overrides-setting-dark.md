@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T16:25:00Z'
-updated_date: '2026-12-16T16:49:00Z'
+updated_date: '2026-12-16T17:37:00Z'
 labels:
   - oncall
   - capabilities
@@ -34,3 +34,9 @@ Slice C of the TASK-221.4 plan v1 (approved 2026-12-16, human; plan tmp/task-221
 - [ ] #4 Every write goes through ManagedWriter, is permission- or object-checked and audited; logs carry account ids and dates only; an invalid stored item is skipped and a read failure keeps the computed assignee
 - [ ] #5 Gates: ruff, targeted tests, make checks, mypy (no new errors in touched files), full pytest
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-16 (TASK-178.1 review, human): declared time off and rotation overrides both have a time-based expiry, so their versions live in sre_bot_managed_content_expiring (7-day recovery, no backups).
+<!-- SECTION:NOTES:END -->
