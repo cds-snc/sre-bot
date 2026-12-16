@@ -4,7 +4,7 @@ title: Shared provisioned and managed content plumbing
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:59:00Z'
-updated_date: '2026-11-03T19:02:00Z'
+updated_date: '2026-12-16T16:25:00Z'
 labels:
   - content
 milestone: m-7
@@ -34,3 +34,9 @@ Incident coordination and the other content consumers need one shared path for p
 - [ ] #3 Managed content can be exported to the provisioned format, with compatibility tests covering both paths.
 - [ ] #4 Targeted tests cover invalid content, authorization, version history, audit, disabled writes, and export compatibility; the task is not closed while consumer-specific duplicate plumbing remains.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-16: split (human, TASK-221.4 plan v1 D1): the managed write path is built now for its first consumer, TASK-221.4: TASK-178.1 the table, TASK-178.2 the write path; the provisioned loader and schema export stay as TASK-178.3 with this task's original dependencies. The runtime kill switch (OpenFeature) is still this task's: the rotation kinds use an interim typed setting until then (managed-content.md Migration).
+<!-- SECTION:NOTES:END -->

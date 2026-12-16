@@ -131,6 +131,45 @@ resource "aws_dynamodb_table" "sre_bot_webhook_inbox" {
   }
 }
 
+# Managed content: every version of every managed kind's items (decisions/managed-content.md).
+# item_key is '<kind>#<scope>#<item id>' and version_key 'v#<zero-padded n>': a write creates the
+# next version only if it is absent, so of two concurrent writers one stores and the other is told,
+# and the latest version is a descending read. Versions are never updated in place; a deletion is
+# a tombstone version. A kind with a time-based expiry (declared time off) sets expires_at (epoch
+# seconds) on each version. Kinds keep versions longer than 35 days, so it is backed up.
+resource "aws_dynamodb_table" "sre_bot_managed_content" {
+  name                        = "sre_bot_managed_content"
+  hash_key                    = "item_key"
+  range_key                   = "version_key"
+  billing_mode                = "PAY_PER_REQUEST"
+  deletion_protection_enabled = true
+
+  on_demand_throughput {
+    max_read_request_units  = var.dynamodb_max_read_request_units
+    max_write_request_units = var.dynamodb_max_write_request_units
+  }
+
+  attribute {
+    name = "item_key"
+    type = "S"
+  }
+
+  attribute {
+    name = "version_key"
+    type = "S"
+  }
+
+  ttl {
+    attribute_name = "expires_at"
+    enabled        = true
+  }
+
+  point_in_time_recovery {
+    enabled                 = true
+    recovery_period_in_days = 35
+  }
+}
+
 resource "aws_dynamodb_table" "aws_access_requests_table" {
   name           = "aws_access_requests"
   hash_key       = "account_id"
@@ -482,6 +521,7 @@ locals {
     aws_dynamodb_table.sre_bot_idempotency.arn,
     aws_dynamodb_table.sre_bot_audit_trail.arn,
     aws_dynamodb_table.sre_bot_webhook_inbox.arn,
+    aws_dynamodb_table.sre_bot_managed_content.arn,
   ]
 
   dynamodb_backup_excluded_arns = [
