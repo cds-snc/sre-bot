@@ -4,10 +4,10 @@ title: >-
   Coverage hours and member zones: on_call_now answers who is covered now with
   coverage_resumes; the rotations view shows each member's hours in their zone
   and the reader's own time
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-16T15:15:00Z'
-updated_date: '2026-12-16T15:35:00Z'
+updated_date: '2026-12-16T17:12:00Z'
 labels:
   - oncall
   - capabilities
@@ -26,13 +26,14 @@ WHY. A shift covers the whole week, so the capability cannot tell that the Canad
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A rotation may state coverage (weekdays, local start and end, start before end) and a member may name an IANA time zone, defaulting to the rotation's; both are validated at load naming the file
-- [ ] #2 on_call_now is empty outside coverage hours and coverage_resumes names when coverage starts again, across shifts and daylight saving; Opsgenie answers None without a call; service and fake alike
-- [ ] #3 oncall_sync logs INFO outside_coverage with resumes_at and writes nothing in a gap; a failed lookup keeps today's WARNING
-- [ ] #4 /sre rotations view shows each shift's coverage hours in the member's zone with its abbreviation and, for a reader in another zone, the same window as Slack date tokens; offsets only from ZoneInfo, tests derive from it
-- [ ] #5 The view's strings come from the capability's EN/FR catalogue in the opener's locale; decisions/i18n.md records the rule for times shown to a reader (G2)
-- [ ] #6 Gates: ruff, targeted tests, make checks, mypy (no new errors in touched files), full pytest
-- [ ] #7 decisions/oncall.md's Migration no longer tolerates a self-managed on_call_now without coverage hours, member zones or coverage_resumes
+- [x] #1 A rotation may state coverage (weekdays, local start and end, start before end) and a member may name an IANA time zone, defaulting to the rotation's; both are validated at load naming the file, and a person given two different zones is refused
+- [x] #2 on_call_now is empty outside coverage hours and coverage_resumes names when coverage starts again, across shifts and daylight saving; coverage_resumes is None while covered, for a rotation without coverage, and from Opsgenie without a call; service and fake alike
+- [x] #3 oncall_sync logs INFO outside_coverage with resumes_at and writes nothing in a gap; an empty answer with no resume time keeps today's WARNING no_slack_user_on_call, and a failed lookup today's ERROR oncall_sync_user_rotation_lookup_failed
+- [x] #4 /sre rotations view shows each shift's start and end as Slack date tokens, which each reader sees in their own time, and its covered weekdays and hours as text in the member's zone with its abbreviation; offsets only from ZoneInfo, tests derive from it
+- [x] #5 The view's strings, weekday names included, and the two command descriptions (description_key) come from the capability's EN/FR catalogue in the opener's language (LanguagePolicy.reply_languages); decisions/i18n.md records the rule for times shown to a reader (G2)
+- [x] #6 Gates: ruff, targeted tests, make checks, mypy (no new errors in touched files), full pytest
+- [x] #7 decisions/oncall.md's Migration no longer tolerates a self-managed on_call_now without coverage hours, member zones or coverage_resumes
+- [x] #8 The view gives each shift its own section block (Slack's section text holds at most 3000 characters), so TASK-221.4.2's mark sits on the shift's own row
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -88,3 +89,21 @@ Tests:
   - a French opener gets French strings;
   - a rotation without coverage shows the shift's start and end.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-16 implementation decisions (human, H144; assessment in Lane A tmp/task-221.3.2/decisions.md): E2 coverage_resumes is a time only in a gap, None while covered, without coverage and from Opsgenie (no call), NOT_FOUND for an unknown rotation, windows include their start and exclude their end; E3 one section block per shift, the hours line under the shift's tokens, abbreviation from the shift's first covered day, tokens for that window only, fallback in the member's zone; E4 weekday names in the capability catalogue (time.weekday_short.1-7, time.weekday_range), the file names days mon..sun mapped to ISO numbers; E5 a person given two different zones is refused at load; E6 levels kept (INFO gap, WARNING nobody, ERROR failed lookup), AC #3 reworded; E7 LanguagePolicy.reply_languages through registrar.service_scopes, description_key for the two commands; E8 FR written by the agent, 24-hour HH:MM as the postmortem catalogue, OQLF day abbreviations. E1 (when the reader token shows) pending a common-practice check.
+
+2026-12-16 progress (clone /home/vscode/clones/oc22132-163558, uncommitted): domain Coverage, Rotation.coverage and member_zones, member_zone, on_duty, coverage_resumes (candidates: each zone's local start per day and each handover, over one cycle and a week), coverage_window (first whole covered day of a shift); rotation file coverage (mon..sun, local HH:MM, start before end, no repeated day) and member objects {id, time_zone}, one zone per person; RotationsSource on_call_now answers on_duty, coverage_resumes; OnCallLookup, ScheduleSource, service, Opsgenie (None, no request) and the fake (seeded resumes); oncall_sync logs INFO outside_coverage with resumes_at, WARNING no_slack_user_on_call when no resume time, ERROR lookup_failed when coverage_resumes fails; cl-atc-website.json coverage mon-fri 09:00-17:00 and U0ALJ25B604 America/Yellowknife. Targeted: 268 passed (oncall unit and integration, oncall_sync), ruff clean. Remaining: the view and catalogue (E1 open), README, oncall.md Migration and Changes, i18n.md G2, gates.
+
+2026-12-16 E1 (human, H145, after a check of common Slack-app practice: instants in the reader's zone through date tokens, as Slack's timestamps and PagerDuty's schedules; a person's working hours in their own zone, as Slack's profile local time and work-hours field; their-time-beside-your-time is the least common): the view keeps the shift's start and end as date tokens and writes the member's covered weekdays and hours as text in their zone with its abbreviation, no extra reader tokens; AC #4 and G2 reworded; plan v2 Q4's reader-token window dropped, can be improved later.
+
+Gates on 7327b82d: ruff check and format clean; lint-imports 20 kept; settings ownership, package shape, test seams, task references, fake coverage, content schemas OK; mypy 28 errors in 8 files (baseline, none in touched files; one new error in domain.py fixed before the rerun); full pytest 11170 passed, 8 skipped. Targeted: 1386 passed over the 97 files touching on-call, i18n resources or incident scopes.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Rotation files may state coverage hours (weekdays, local start and end) and a member's IANA zone (one per person). on_call_now answers who is covered now in each member's zone; coverage_resumes names when a gap ends (None while covered, without coverage, and from Opsgenie without a request). oncall_sync logs a gap at INFO and keeps its group. /sre rotations view gives each shift its own section, keeps the start and end as date tokens and writes the member's hours in their own zone, in the opener's language from the capability's EN/FR catalogue. The CanadaLogin website ATC covers weekdays 09:00-17:00 with one member in America/Yellowknife. decisions/i18n.md records the rule for times shown to a reader; oncall.md's Migration line is closed.
+<!-- SECTION:FINAL_SUMMARY:END -->

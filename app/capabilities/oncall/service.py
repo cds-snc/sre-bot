@@ -1,6 +1,7 @@
 """On-call service: routes each lookup to the schedule source named by the reference's system."""
 
 from collections.abc import Mapping
+from datetime import datetime
 
 import structlog
 
@@ -41,6 +42,13 @@ class OnCallService(OnCallLookup):
         if source is None:
             return _unknown_system(reference.system)
         return await source.schedule_purpose(reference)
+
+    async def coverage_resumes(self, reference: ScheduleReference) -> OperationResult[datetime | None]:
+        """Return when coverage starts again, or the source's error result."""
+        source = self._source(reference.system)
+        if source is None:
+            return _unknown_system(reference.system)
+        return await source.coverage_resumes(reference)
 
     async def list_schedules(self, system: str) -> OperationResult[tuple[ScheduleReference, ...]]:
         """Return the schedules the system's source knows, or the source's error result."""

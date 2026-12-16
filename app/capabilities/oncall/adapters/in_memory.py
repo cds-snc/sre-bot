@@ -3,11 +3,13 @@
 One seeded schedule per reference serves both systems: an unknown system is
 ``ADAPTER_NOT_FOUND``, an unseeded schedule ``NOT_FOUND``, ``get_schedule`` of an Opsgenie
 reference ``UNSUPPORTED_OPERATION`` as the Opsgenie source returns it, ``schedule_purpose``
-``on_call`` for any Opsgenie reference and the seeded schedule's purpose for a rotation, and
-``list_schedules`` the seeded self-managed references and none for Opsgenie.
+``on_call`` for any Opsgenie reference and the seeded schedule's purpose for a rotation,
+``coverage_resumes`` ``None`` for Opsgenie and the seeded resume time (default ``None``) for a
+seeded rotation, and ``list_schedules`` the seeded self-managed references and none for Opsgenie.
 """
 
 from collections.abc import Mapping
+from datetime import datetime
 
 from capabilities.oncall.api import OnCallLookup
 from capabilities.oncall.domain import OPSGENIE, ROTATIONS, OnCallPerson, Schedule, SchedulePurpose, ScheduleReference
@@ -24,9 +26,11 @@ class InMemoryOnCallLookup(OnCallLookup):
         *,
         people: Mapping[ScheduleReference, tuple[OnCallPerson, ...]] | None = None,
         schedules: Mapping[ScheduleReference, Schedule] | None = None,
+        resumes: Mapping[ScheduleReference, datetime] | None = None,
     ) -> None:
         self._people = dict(people or {})
         self._schedules = dict(schedules or {})
+        self._resumes = dict(resumes or {})
 
     async def on_call_now(
         self, reference: ScheduleReference, *, rotation: str | None = None
@@ -59,6 +63,16 @@ class InMemoryOnCallLookup(OnCallLookup):
         if reference not in self._schedules:
             return OperationResult.error(OperationStatus.NOT_FOUND, f"no rotation {reference.id!r}", ErrorCode.NOT_FOUND)
         return OperationResult.success(self._schedules[reference].purpose)
+
+    async def coverage_resumes(self, reference: ScheduleReference) -> OperationResult[datetime | None]:
+        """Return ``None`` for an Opsgenie reference and the seeded resume time of a seeded rotation."""
+        if reference.system == OPSGENIE:
+            return OperationResult.success(None)
+        if reference.system != ROTATIONS:
+            return _unknown_system(reference.system)
+        if reference not in self._schedules:
+            return OperationResult.error(OperationStatus.NOT_FOUND, f"no rotation {reference.id!r}", ErrorCode.NOT_FOUND)
+        return OperationResult.success(self._resumes.get(reference))
 
     async def list_schedules(self, system: str) -> OperationResult[tuple[ScheduleReference, ...]]:
         """Return the seeded schedule references of the rotations system and none for Opsgenie."""

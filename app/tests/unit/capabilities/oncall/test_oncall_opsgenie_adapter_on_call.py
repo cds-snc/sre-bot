@@ -222,6 +222,17 @@ async def test_schedule_purpose_is_on_call_without_a_request(configured: bool) -
     assert edge.requests == []
 
 
+@pytest.mark.parametrize("configured", [True, False], ids=["configured", "no-tenant"])
+async def test_coverage_resumes_is_none_without_a_request(configured: bool) -> None:
+    edge = _answering({})
+
+    result = await _source(edge, configured=configured).coverage_resumes(REFERENCE)
+
+    assert result.status is OperationStatus.SUCCESS
+    assert result.data is None
+    assert edge.requests == []
+
+
 async def test_list_schedules_is_an_empty_success() -> None:
     result = await _source(_answering({})).list_schedules()
 

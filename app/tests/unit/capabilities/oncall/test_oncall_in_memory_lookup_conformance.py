@@ -5,7 +5,7 @@ same questions; assertions are on the shared observable rules per system. The en
 keeps the fake registered with the fake-coverage rule.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time, timedelta
 
 import httpx
 import pytest
@@ -20,6 +20,7 @@ from capabilities.oncall.domain import (
     OPSGENIE,
     ROTATIONS,
     Account,
+    Coverage,
     OnCallPerson,
     Rotation,
     Schedule,
@@ -46,6 +47,17 @@ CONTACT = Schedule(
     CONTACT_REF, "Contact A", (Rotation("Contact A", (SLACK_PERSON,), 1, START),), (), purpose=SchedulePurpose.POINT_OF_CONTACT
 )
 
+HOURS_REF = ScheduleReference(ROTATIONS, "hours-a")
+# The clock reads 09:00 UTC on a Monday; this rotation covers 10:00-17:00 UTC weekdays, so it is in a gap.
+HOURS = Schedule(
+    HOURS_REF,
+    "Hours A",
+    (Rotation("Hours A", (SLACK_PERSON,), 1, START, coverage=Coverage(frozenset({1, 2, 3, 4, 5}), time(10), time(17))),),
+    (),
+    purpose=SchedulePurpose.POINT_OF_CONTACT,
+)
+HOURS_RESUME = START + timedelta(hours=1)
+
 
 def _settings() -> OpsGenieSettings:
     return OpsGenieSettings.model_construct(
@@ -64,15 +76,16 @@ def _opsgenie_client(settings: OpsGenieSettings) -> httpx.AsyncClient:
 
 
 def _real() -> OnCallLookup:
-    rotations = RotationsSource((SCHEDULE, CONTACT), clock=lambda: START)
+    rotations = RotationsSource((SCHEDULE, CONTACT, HOURS), clock=lambda: START)
     opsgenie = OpsgenieSource(settings=_settings, client_factory=_opsgenie_client)
     return OnCallService({ROTATIONS: rotations, OPSGENIE: opsgenie})
 
 
 def _fake() -> OnCallLookup:
     return InMemoryOnCallLookup(
-        people={ROTATION_REF: (SLACK_PERSON,), CONTACT_REF: (SLACK_PERSON,), OPSGENIE_REF: (EMAIL_PERSON,)},
-        schedules={ROTATION_REF: SCHEDULE, CONTACT_REF: CONTACT},
+        people={ROTATION_REF: (SLACK_PERSON,), CONTACT_REF: (SLACK_PERSON,), HOURS_REF: (), OPSGENIE_REF: (EMAIL_PERSON,)},
+        schedules={ROTATION_REF: SCHEDULE, CONTACT_REF: CONTACT, HOURS_REF: HOURS},
+        resumes={HOURS_REF: HOURS_RESUME},
     )
 
 
@@ -108,10 +121,33 @@ async def test_the_purpose_of_a_missing_rotation_is_not_found(lookup: OnCallLook
     assert result.error_code == ErrorCode.NOT_FOUND
 
 
-@pytest.mark.parametrize("call", ["on_call_now", "schedule_purpose"])
+async def test_outside_hours_nobody_is_on_call_and_coverage_resumes_names_when(lookup: OnCallLookup) -> None:
+    people = await lookup.on_call_now(HOURS_REF)
+    resumes = await lookup.coverage_resumes(HOURS_REF)
+
+    assert people.status is OperationStatus.SUCCESS
+    assert people.data == ()
+    assert resumes.data == HOURS_RESUME
+
+
+async def test_coverage_resumes_is_none_while_covered_and_from_opsgenie(lookup: OnCallLookup) -> None:
+    rotation = await lookup.coverage_resumes(ROTATION_REF)
+    opsgenie = await lookup.coverage_resumes(OPSGENIE_REF)
+
+    assert (rotation.status, rotation.data) == (OperationStatus.SUCCESS, None)
+    assert (opsgenie.status, opsgenie.data) == (OperationStatus.SUCCESS, None)
+
+
+async def test_coverage_resumes_of_a_missing_rotation_is_not_found(lookup: OnCallLookup) -> None:
+    result = await lookup.coverage_resumes(ScheduleReference(ROTATIONS, "nope"))
+
+    assert result.status is OperationStatus.NOT_FOUND
+
+
+@pytest.mark.parametrize("call", ["on_call_now", "schedule_purpose", "coverage_resumes"])
 async def test_an_unknown_system_is_adapter_not_found(lookup: OnCallLookup, call: str) -> None:
     reference = ScheduleReference("goalert", "s")
-    result = await (lookup.on_call_now(reference) if call == "on_call_now" else lookup.schedule_purpose(reference))
+    result = await getattr(lookup, call)(reference)
 
     assert result.status is OperationStatus.PERMANENT_ERROR
     assert result.error_code == ErrorCode.ADAPTER_NOT_FOUND
@@ -124,7 +160,7 @@ async def test_an_opsgenie_schedule_is_unsupported(lookup: OnCallLookup) -> None
 
 
 async def test_list_schedules_answers_rotations_and_nothing_for_opsgenie(lookup: OnCallLookup) -> None:
-    assert (await lookup.list_schedules(ROTATIONS)).data == (ROTATION_REF, CONTACT_REF)
+    assert (await lookup.list_schedules(ROTATIONS)).data == (ROTATION_REF, CONTACT_REF, HOURS_REF)
     assert (await lookup.list_schedules(OPSGENIE)).data == ()
 
 

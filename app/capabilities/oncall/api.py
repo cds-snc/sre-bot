@@ -7,6 +7,7 @@ lookup returns an ``OperationResult``: an unknown system is ``PERMANENT_ERROR``
 decides what a missing answer means for it. Unexpected exceptions propagate.
 """
 
+from datetime import datetime
 from typing import Protocol
 
 from capabilities.oncall.domain import (
@@ -44,9 +45,9 @@ class OnCallLookup(Protocol):
     async def on_call_now(
         self, reference: ScheduleReference, *, rotation: str | None = None
     ) -> OperationResult[tuple[OnCallPerson, ...]]:
-        """Return who is on call now for the schedule, optionally for one named rotation.
+        """Return who is covered now for the schedule, optionally for one named rotation.
 
-        An empty tuple means nobody is on call (a coverage gap), not a failure.
+        Covered now: empty outside coverage hours or with nobody assigned (a coverage gap), not a failure.
         """
         ...
 
@@ -59,6 +60,14 @@ class OnCallLookup(Protocol):
 
         A consumer that invites people acts only on a successful ``ON_CALL``: any other answer,
         or a failure, means nobody from this schedule (decisions/oncall.md).
+        """
+        ...
+
+    async def coverage_resumes(self, reference: ScheduleReference) -> OperationResult[datetime | None]:
+        """Return when the schedule's coverage starts again, during a gap in its coverage hours.
+
+        ``None`` while someone is covered, for a schedule without coverage hours, and from Opsgenie
+        (its own restrictions already shape ``on_call_now``; no request is made).
         """
         ...
 

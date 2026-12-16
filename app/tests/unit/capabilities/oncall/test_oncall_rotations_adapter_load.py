@@ -6,7 +6,7 @@ schedules produced, the error messages (kept from the files' original format) an
 """
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -15,7 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 from capabilities.oncall.adapters.rotations import RotationsSource, load_rotation_schedules
-from capabilities.oncall.domain import ROTATIONS, Account, OnCallPerson, SchedulePurpose, ScheduleReference
+from capabilities.oncall.domain import ROTATIONS, Account, Coverage, OnCallPerson, SchedulePurpose, ScheduleReference
 from contracts.operations.codes import ErrorCode
 from contracts.operations.status import OperationStatus
 
@@ -107,7 +107,7 @@ def test_a_rotation_start_with_a_utc_offset_is_refused(tmp_path: Path) -> None:
         load_rotation_schedules(tmp_path)
 
 
-@pytest.mark.parametrize("zone", ["Mars/Olympus_Mons", "../etc/passwd", ""])
+@pytest.mark.parametrize("zone", ["Mars/Olympus_Mons", "../etc/passwd", "", "Etc/GMT+5", "Etc/UTC", "EST", "EST5EDT"])
 def test_a_time_zone_that_is_not_an_iana_name_is_refused(tmp_path: Path, zone: str) -> None:
     _write(tmp_path, "a.json", time_zone=zone)
 
@@ -224,15 +224,111 @@ async def test_the_source_answers_each_rotation_s_purpose_from_its_file(tmp_path
     assert contact.data is SchedulePurpose.POINT_OF_CONTACT
 
 
-@pytest.mark.parametrize("call", ["on_call_now", "schedule_purpose"])
+@pytest.mark.parametrize("call", ["on_call_now", "schedule_purpose", "coverage_resumes"])
 async def test_an_unknown_rotation_is_not_found(call: str) -> None:
     source = RotationsSource(())
     reference = ScheduleReference(ROTATIONS, "nope")
 
-    result = await (source.on_call_now(reference) if call == "on_call_now" else source.schedule_purpose(reference))
+    result = await getattr(source, call)(reference)
 
     assert result.status is OperationStatus.NOT_FOUND
     assert result.error_code == ErrorCode.NOT_FOUND
+
+
+WEEKDAY_COVERAGE = {"weekdays": ["mon", "tue", "wed", "thu", "fri"], "start": "09:00", "end": "17:00"}
+
+
+def test_coverage_and_member_zones_map_onto_the_rotation(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "a.json",
+        coverage=WEEKDAY_COVERAGE,
+        time_zone="America/Toronto",
+        members=["U1", {"id": "U2", "time_zone": "America/Yellowknife"}],
+    )
+
+    (rotation,) = load_rotation_schedules(tmp_path)[0].rotations
+
+    assert rotation.coverage == Coverage(weekdays=frozenset({1, 2, 3, 4, 5}), start=time(9), end=time(17))
+    assert rotation.members == (_slack("U1"), _slack("U2"))
+    assert rotation.member_zones == ((_slack("U2"), ZoneInfo("America/Yellowknife")),)
+
+
+def test_a_file_without_coverage_covers_every_hour(tmp_path: Path) -> None:
+    _write(tmp_path, "a.json")
+
+    assert load_rotation_schedules(tmp_path)[0].rotations[0].coverage is None
+
+
+@pytest.mark.parametrize(
+    ("coverage", "message"),
+    [
+        ({**WEEKDAY_COVERAGE, "start": "17:00", "end": "09:00"}, "start before"),
+        ({**WEEKDAY_COVERAGE, "weekdays": []}, "at least 1 item"),
+        ({**WEEKDAY_COVERAGE, "weekdays": ["mon", "mon"]}, "more than once"),
+        ({**WEEKDAY_COVERAGE, "weekdays": ["monday"]}, "weekdays"),
+        ({**WEEKDAY_COVERAGE, "start": "09:00-05:00"}, "remove the UTC offset"),
+        ({**WEEKDAY_COVERAGE, "surprise": 1}, "surprise"),
+    ],
+    ids=["end-before-start", "no-weekday", "repeated-weekday", "unknown-weekday", "offset", "unknown-key"],
+)
+def test_an_invalid_coverage_is_refused_naming_the_file(tmp_path: Path, coverage: dict[str, Any], message: str) -> None:
+    _write(tmp_path, "a.json", coverage=coverage)
+
+    with pytest.raises(ValidationError, match=message) as raised:
+        load_rotation_schedules(tmp_path)
+
+    assert raised.value.title == "rotation_files/a.json"
+
+
+@pytest.mark.parametrize("zone", ["Mountain", "Etc/GMT+6", "MST"])
+def test_a_member_zone_that_is_not_an_iana_place_is_refused(tmp_path: Path, zone: str) -> None:
+    _write(tmp_path, "a.json", members=[{"id": "U1", "time_zone": zone}])
+
+    with pytest.raises(ValidationError, match="time_zone must be an IANA time zone name"):
+        load_rotation_schedules(tmp_path)
+
+
+def test_a_person_given_two_different_zones_is_refused(tmp_path: Path) -> None:
+    members = [{"id": "U1", "time_zone": "America/Regina"}, "U2", {"id": "U1", "time_zone": "America/Halifax"}]
+    _write(tmp_path, "a.json", members=members)
+
+    with pytest.raises(ValidationError, match="U1 is given more than one time zone"):
+        load_rotation_schedules(tmp_path)
+
+
+def test_a_person_listed_twice_with_one_zone_is_valid(tmp_path: Path) -> None:
+    _write(tmp_path, "a.json", time_zone="America/Toronto", members=["U1", "U2", {"id": "U1", "time_zone": "America/Toronto"}])
+
+    (rotation,) = load_rotation_schedules(tmp_path)[0].rotations
+
+    assert rotation.members == (_slack("U1"), _slack("U2"), _slack("U1"))
+
+
+async def test_the_source_answers_nobody_outside_hours_and_when_coverage_resumes(tmp_path: Path) -> None:
+    _write(tmp_path, "a.json", coverage=WEEKDAY_COVERAGE, time_zone="America/Toronto", rotation_start="2027-01-04T09:00:00")
+    toronto = ZoneInfo("America/Toronto")
+    evening = datetime(2027, 1, 5, 18, tzinfo=toronto)
+    reference = ScheduleReference(ROTATIONS, "oncall-a")
+    source = RotationsSource(load_rotation_schedules(tmp_path), clock=lambda: evening)
+
+    people = await source.on_call_now(reference)
+    resumes = await source.coverage_resumes(reference)
+
+    assert people.status is OperationStatus.SUCCESS
+    assert people.data == ()
+    assert resumes.data == datetime(2027, 1, 6, 9, tzinfo=toronto)
+
+
+async def test_the_source_answers_no_resume_time_while_covered(tmp_path: Path) -> None:
+    _write(tmp_path, "a.json", coverage=WEEKDAY_COVERAGE, time_zone="America/Toronto", rotation_start="2027-01-04T09:00:00")
+    morning = datetime(2027, 1, 5, 10, tzinfo=ZoneInfo("America/Toronto"))
+    source = RotationsSource(load_rotation_schedules(tmp_path), clock=lambda: morning)
+
+    resumes = await source.coverage_resumes(ScheduleReference(ROTATIONS, "oncall-a"))
+
+    assert resumes.status is OperationStatus.SUCCESS
+    assert resumes.data is None
 
 
 def test_the_packaged_default_directory_loads_the_rotation_files_shipped_with_the_capability() -> None:

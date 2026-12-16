@@ -1,9 +1,15 @@
 {
   "slack-usergroup-handle": "cl-atc-website",
   "slack-usergroup-name": "CanadaLogin Website ATC",
-  "members": ["U084FJKLE3V", "U0ALJ25B604", "U09E9LBGN7P", "U0B532B2G10"],
+  "members": [
+    "U084FJKLE3V",
+    {"id": "U0ALJ25B604", "time_zone": "America/Yellowknife"},
+    "U09E9LBGN7P",
+    "U0B532B2G10"
+  ],
   "purpose": "point_of_contact",
   "rotation_type": "weekly",
   "time_zone": "America/Toronto",
-  "rotation_start": "2026-09-07T09:00:00"
+  "rotation_start": "2026-09-07T09:00:00",
+  "coverage": {"weekdays": ["mon", "tue", "wed", "thu", "fri"], "start": "09:00", "end": "17:00"}
 }

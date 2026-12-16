@@ -5,8 +5,8 @@ title: >-
   the decision
 status: To Do
 assignee: []
-created_date: '2026-09-24 20:00'
-updated_date: '2026-10-15 17:49'
+created_date: 2026-09-24 20:00
+updated_date: '2026-12-16T16:49:00Z'
 labels:
   - plugin-architecture
   - i18n
@@ -16,7 +16,7 @@ dependencies: []
 references:
   - decisions/i18n.md
   - decisions/governance.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1660'
+  - https://github.com/cds-snc/sre-bot/issues/1660
 priority: medium
 type: spike
 ordinal: 259000
@@ -42,4 +42,11 @@ Record the choice as an amendment to decisions/i18n.md, or as a new record, per 
 - [ ] #1 A decisions/ record states the chosen library, the alternatives considered, and sourced evidence for each criterion in the description
 - [ ] #2 The record states how per-feature catalogues are registered at startup and how the TASK-21 parity check reads them
 - [ ] #3 decisions/i18n.md Migration names the implementation ticket
+- [ ] #4 The record states how dates, weekday names and time ranges are formatted per language (CLDR data or catalogue keys), and names the catalogue keys that move to it: the postmortem time.weekday.* and time.month.* keys and the on-call time.weekday_short.* and time.weekday_range keys
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-16 (TASK-221.3.2 E4, human H144): date, weekday and time-range formatting joins the evaluation criteria; until the library lands, features keep weekday names in their own catalogues (postmortem, on-call).
+<!-- SECTION:NOTES:END -->

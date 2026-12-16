@@ -96,6 +96,10 @@ class OpsgenieSource(ScheduleSource):
         """Answer ``on_call`` without a call: Opsgenie hosts the on-call schedules only (decisions/oncall.md)."""
         return OperationResult.success(SchedulePurpose.ON_CALL)
 
+    async def coverage_resumes(self, reference: ScheduleReference) -> OperationResult[datetime | None]:
+        """Answer ``None`` without a call: Opsgenie's restrictions already shape its ``on_call_now``."""
+        return OperationResult.success(None)
+
     async def list_schedules(self) -> OperationResult[tuple[ScheduleReference, ...]]:
         """Return no schedules: Opsgenie references come from the consumers' configuration."""
         return OperationResult.success(())
