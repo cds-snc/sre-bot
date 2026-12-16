@@ -19,10 +19,12 @@ SLACK_SOCKET_MODE_LOGGER = "slack_sdk.socket_mode"
 
 # slack_sdk logs dropped websocket connections either by exception type name
 # ("error: BrokenPipeError, message: ...") or by str(e) only ("error: [Errno 32] Broken pipe",
+# "error: [Errno 104] Connection reset by peer",
 # "error: [SSL: UNEXPECTED_EOF_WHILE_READING] ..."). Certificate verification failures are
 # deliberately excluded: they are not transient and must keep alerting.
 _TRANSIENT_SOCKET_ERROR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("BrokenPipeError", re.compile(r"\bBrokenPipeError\b|\[Errno 32\] Broken pipe")),
+    ("ConnectionResetError", re.compile(r"\bConnectionResetError\b|\[Errno 104\] Connection reset by peer")),
     (
         "SSLError",
         re.compile(r"\bSSL(?:EOF|ZeroReturn|Syscall|WantRead|WantWrite)?Error\b|\[SSL: (?!CERTIFICATE_VERIFY_FAILED)"),
@@ -35,8 +37,8 @@ def downgrade_transient_socket_mode_errors(logger: WrappedLogger, method_name: s
 
     slack_sdk logs a dropped websocket at ERROR before its monitor thread reconnects
     automatically (slackapi/bolt-python#605), so these lines are not actionable. Only
-    records from the Socket Mode logger whose message names a ``BrokenPipeError`` or a
-    non-certificate ``SSLError`` are rewritten; everything else is returned unchanged.
+    records from the Socket Mode logger whose message names a ``BrokenPipeError``, a
+    ``ConnectionResetError`` or a non-certificate ``SSLError`` are rewritten; everything else is returned unchanged.
     """
     if event_dict.get("level") != "error":
         return event_dict

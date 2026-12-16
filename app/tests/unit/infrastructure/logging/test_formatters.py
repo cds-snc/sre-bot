@@ -328,6 +328,20 @@ class TestDowngradeTransientSocketModeErrors:
                 "EOF occurred in violation of protocol (_ssl.c:2427))",
                 "SSLError",
             ),
+            (
+                "on_error invoked (session id: abc, error: ConnectionResetError, message: [Errno 104] Connection reset by peer)",
+                "ConnectionResetError",
+            ),
+            (
+                "Failed to check the state of sock (session id: abc, error: ConnectionResetError, "
+                "message: [Errno 104] Connection reset by peer)",
+                "ConnectionResetError",
+            ),
+            (
+                "Got an OSError while receiving data (session id: abc, error: [Errno 104] Connection reset by peer)",
+                "ConnectionResetError",
+            ),
+            ("Error code: 104 (session id: abc, error: [Errno 104] Connection reset by peer)", "ConnectionResetError"),
         ],
     )
     def test_transient_socket_error_is_downgraded_to_info(self, message, error_type):
