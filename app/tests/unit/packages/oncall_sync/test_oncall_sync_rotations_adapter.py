@@ -3,12 +3,15 @@
 The adapter runs over ``InMemoryOnCallLookup`` (the capability's fake at the ``OnCallLookup``
 seam), or a stub lookup whose calls fail, and is awaited directly. Assertions are on the current
 rotations it returns: a rotation the capability cannot answer for, or answers with nobody or a
-person without a Slack account, is left out, so the job never writes that usergroup empty.
+person without a Slack account, is left out, so the job never writes that usergroup empty. The
+log level of each skip is asserted through structlog's capture, since a gap in coverage hours is
+expected (INFO) while nobody assigned is degraded (WARNING) and a failed lookup alarms (ERROR).
 """
 
 from datetime import UTC, datetime
 
 import pytest
+from structlog.testing import capture_logs
 
 from capabilities.oncall.adapters.in_memory import InMemoryOnCallLookup
 from capabilities.oncall.api import (
@@ -39,11 +42,18 @@ def _schedule(handle: str, name: str, *members: OnCallPerson, purpose: ScheduleP
     return Schedule(reference, name, (Rotation(name, members, 1, START),), (), purpose=purpose)
 
 
-def _lookup(people: dict[str, tuple[OnCallPerson, ...]], *schedules: Schedule) -> InMemoryOnCallLookup:
+def _lookup(
+    people: dict[str, tuple[OnCallPerson, ...]], *schedules: Schedule, resumes: dict[str, datetime] | None = None
+) -> InMemoryOnCallLookup:
     return InMemoryOnCallLookup(
         people={ScheduleReference(ROTATIONS, handle): who for handle, who in people.items()},
         schedules={schedule.reference: schedule for schedule in schedules},
+        resumes={ScheduleReference(ROTATIONS, handle): at for handle, at in (resumes or {}).items()},
     )
+
+
+def _skips(logs: list[dict[str, object]]) -> list[tuple[object, object, object]]:
+    return [(entry["event"], entry["log_level"], entry.get("reason")) for entry in logs]
 
 
 async def test_each_rotation_maps_to_its_usergroup_and_current_slack_user() -> None:
@@ -91,7 +101,37 @@ async def test_a_rotation_whose_lookup_fails_is_skipped_and_the_next_still_answe
 async def test_a_rotation_with_nobody_on_call_is_skipped_never_emptied() -> None:
     lookup = _lookup({"triage": ()}, _schedule("triage", "Triage", _slack("U0TRIAGE")))
 
-    assert await CapabilityUserRotations(lookup).get_current_rotations() == []
+    with capture_logs() as logs:
+        assert await CapabilityUserRotations(lookup).get_current_rotations() == []
+
+    assert _skips(logs) == [("oncall_sync_user_rotation_skipped", "warning", "no_slack_user_on_call")]
+
+
+async def test_outside_coverage_hours_the_group_is_kept_and_the_gap_logged_at_info() -> None:
+    resumes = datetime(2027, 1, 6, 14, tzinfo=UTC)
+    lookup = _lookup({"contact": ()}, _schedule("contact", "Contact", _slack("U0CONTACT")), resumes={"contact": resumes})
+
+    with capture_logs() as logs:
+        assert await CapabilityUserRotations(lookup).get_current_rotations() == []
+
+    assert _skips(logs) == [("oncall_sync_user_rotation_skipped", "info", "outside_coverage")]
+    assert logs[0]["resumes_at"] == resumes.isoformat()
+    assert logs[0]["slack_handle"] == "contact"
+
+
+class _FailingResumesLookup(InMemoryOnCallLookup):
+    async def coverage_resumes(self, reference: ScheduleReference) -> OperationResult[datetime | None]:
+        return OperationResult.transient_error("source unavailable", ErrorCode.TIMEOUT)
+
+
+async def test_a_failed_coverage_lookup_is_logged_as_a_failed_lookup() -> None:
+    reference = ScheduleReference(ROTATIONS, "contact")
+    lookup = _FailingResumesLookup(people={reference: ()}, schedules={reference: _schedule("contact", "Contact", _slack("U1"))})
+
+    with capture_logs() as logs:
+        assert await CapabilityUserRotations(lookup).get_current_rotations() == []
+
+    assert _skips(logs) == [("oncall_sync_user_rotation_lookup_failed", "error", None)]
 
 
 async def test_a_person_without_a_slack_account_is_skipped() -> None:

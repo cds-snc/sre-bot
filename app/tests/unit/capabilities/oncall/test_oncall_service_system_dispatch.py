@@ -4,6 +4,8 @@ The sources are Protocol fakes recording their calls; no network or file is touc
 are on which source answered, the results passed through unchanged and the unknown-system result.
 """
 
+from datetime import UTC, datetime
+
 import pytest
 
 from capabilities.oncall.domain import OnCallPerson, Schedule, SchedulePurpose, ScheduleReference
@@ -43,8 +45,15 @@ class _Source(ScheduleSource):
         purpose = SchedulePurpose.ON_CALL if self.email.startswith("a") else SchedulePurpose.POINT_OF_CONTACT
         return OperationResult.success(purpose)
 
+    async def coverage_resumes(self, reference: ScheduleReference) -> OperationResult[datetime | None]:
+        self.asked.append((reference, "resumes"))
+        return OperationResult.success(RESUMES if self.email.startswith("a") else None)
+
     async def list_schedules(self) -> OperationResult[tuple[ScheduleReference, ...]]:
         return OperationResult.success((ScheduleReference("a", self.email),))
+
+
+RESUMES = datetime(2027, 1, 6, 14, tzinfo=UTC)
 
 
 def _service(a: _Source, b: _Source) -> OnCallService:
@@ -86,7 +95,19 @@ async def test_schedule_purpose_routes_by_system() -> None:
     assert b.asked == [(ScheduleReference("b", "s2"), "purpose")]
 
 
-@pytest.mark.parametrize("call", ["on_call_now", "get_schedule", "schedule_purpose", "list_schedules"])
+async def test_coverage_resumes_routes_by_system() -> None:
+    a, b = _Source("a@example.org"), _Source("b@example.org")
+    service = _service(a, b)
+
+    first = await service.coverage_resumes(ScheduleReference("a", "s1"))
+    second = await service.coverage_resumes(ScheduleReference("b", "s2"))
+
+    assert (first.data, second.data) == (RESUMES, None)
+    assert a.asked == [(ScheduleReference("a", "s1"), "resumes")]
+    assert b.asked == [(ScheduleReference("b", "s2"), "resumes")]
+
+
+@pytest.mark.parametrize("call", ["on_call_now", "get_schedule", "schedule_purpose", "coverage_resumes", "list_schedules"])
 async def test_an_unknown_system_is_a_permanent_adapter_not_found(call: str) -> None:
     service = _service(_Source("a@example.org"), _Source("b@example.org"))
 
@@ -96,6 +117,8 @@ async def test_an_unknown_system_is_a_permanent_adapter_not_found(call: str) -> 
         result = await service.get_schedule(ScheduleReference("zzz", "s"))
     elif call == "schedule_purpose":
         result = await service.schedule_purpose(ScheduleReference("zzz", "s"))
+    elif call == "coverage_resumes":
+        result = await service.coverage_resumes(ScheduleReference("zzz", "s"))
     else:
         result = await service.list_schedules("zzz")
 

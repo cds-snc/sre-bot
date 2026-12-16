@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from contracts.coordination import ConditionalWriteStore
+from contracts.i18n.translator import Translator
 from contracts.languages import LanguagePolicy
 from contracts.operations import OperationResult
 from contracts.operations.status import OperationStatus
@@ -23,7 +24,9 @@ from features.incident.core.api import StatusUpdateStore, build_status_update_st
 from features.incident.core.domain import BindingKind, ConversationReference, Incident, IncidentBinding
 from features.incident.core.store import RecordIncidentStore, bindings_table, incidents_table, timeline_table
 from infrastructure.coordination.in_memory import InMemoryConditionalWriteStore
+from infrastructure.i18n import get_translation_service
 from infrastructure.records.in_memory import InMemoryRecordStore
+from server.i18n.translator import CatalogueTranslator
 from server.languages.policy import ConfiguredLanguagePolicy
 from tests.factories.services import FakeServiceScopeOpener
 
@@ -144,13 +147,14 @@ def incident_scopes(
     claims_store: ConditionalWriteStore | None = None,
     plugins: Collection[str] | None = None,
 ) -> FakeServiceScopeOpener:
-    """A scope opener resolving the stores, ConfiguredSystems, LanguagePolicy and EnabledPlugins an incident entry point needs.
+    """A scope opener resolving the stores, ConfiguredSystems, LanguagePolicy, Translator and EnabledPlugins an entry point needs.
 
     ``records`` defaults to an empty ``InMemoryRecordStore`` and ``claims_store``
     to an empty ``InMemoryConditionalWriteStore``; ``tenants`` defaults to Slack
     configured under ``SLACK_TENANT``; ``languages`` is the instance's shared
     list, English then French by default (the base file's). The policy is the
-    host's own, a pure value with no I/O. ``plugins`` are the loaded plugin names,
+    host's own, a pure value with no I/O; the translator is the host's, over the catalogues the
+    test has loaded. ``plugins`` are the loaded plugin names,
     ``DEFAULT_PLUGINS`` by default.
     """
     return FakeServiceScopeOpener(
@@ -163,6 +167,7 @@ def incident_scopes(
             LanguagePolicy: ConfiguredLanguagePolicy(
                 shared=tuple(languages) if languages is not None else DEFAULT_LANGUAGES, supported=DEFAULT_LANGUAGES
             ),
+            Translator: CatalogueTranslator(get_translation_service()),
             EnabledPlugins: EnabledPlugins(names=frozenset(DEFAULT_PLUGINS if plugins is None else plugins)),
         }
     )

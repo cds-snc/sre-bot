@@ -4,10 +4,10 @@ title: >-
   Schedules carry a purpose, on_call or point_of_contact, with weekday coverage
   hours in each member's time zone; incident declare invites only on_call
   schedules
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-15T21:49:00Z'
-updated_date: '2026-12-16T15:35:00Z'
+updated_date: '2026-12-16T17:12:00Z'
 labels:
   - oncall
   - capabilities
@@ -34,12 +34,12 @@ DOMAIN-MODEL GATE. Purpose and coverage are independent axes: an on_call rotatio
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A rotation declares its purpose and coverage hours; Opsgenie schedules are on_call; each member may name an IANA time zone, defaulting to the rotation's
-- [ ] #2 Incident declare invites only members of on_call schedules; a point_of_contact or unknown purpose invites nobody and says so, never failing the declare
-- [ ] #3 oncall_sync projects both purposes into their usergroups; in a coverage gap the group keeps its person
-- [ ] #4 /sre rotations view shows each week's coverage hours in the member's zone and, for a reader in another zone, in the reader's own zone, correct across daylight saving
-- [ ] #5 The plan records the scenario matrix and fail-closed rule before implementation
-- [ ] #6 cl-atc-website.json declares purpose point_of_contact; a declare for a CanadaLogin product incident invites the members of the product's Opsgenie schedule and nobody from cl-atc-website, even when a product's schedule reference names the ATC rotation
+- [x] #1 A rotation declares its purpose and coverage hours; Opsgenie schedules are on_call; each member may name an IANA time zone, defaulting to the rotation's
+- [x] #2 Incident declare invites only members of on_call schedules; a point_of_contact or unknown purpose invites nobody and says so, never failing the declare
+- [x] #3 oncall_sync projects both purposes into their usergroups; in a coverage gap the group keeps its person
+- [x] #4 /sre rotations view shows each week's start and end in the reader's own time (Slack date tokens) and its coverage hours as text in the member's zone, correct across daylight saving
+- [x] #5 The plan records the scenario matrix and fail-closed rule before implementation
+- [x] #6 cl-atc-website.json declares purpose point_of_contact; a declare for a CanadaLogin product incident invites the members of the product's Opsgenie schedule and nobody from cl-atc-website, even when a product's schedule reference names the ATC rotation
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -324,4 +324,12 @@ Handbook and the website's ATC-ROTATION.md are their owners' content: no edit he
 2026-12-16 (human, H137): plan v2 approved, all as recommended, G1-G3 included. AC #3 reworded (projects both purposes; in a coverage gap the group keeps its person, since Slack cannot empty a usergroup) and AC #4 reworded (the reader's own zone through Slack date tokens, replacing a configured team zone). Canadian provinces changed time-zone rules in 2026, not all alike (tzdata 2026e: America/Edmonton and Yellowknife UTC-6 all year): offsets only from ZoneInfo, tests derive from it. Subtasks TASK-221.3.1 and TASK-221.3.2 created; TASK-83.18 created for a person's working time zone.
 
 2026-12-16 (TASK-221.3.1 review, human): the fail-closed rule's logging is settled as in TASK-221.3.1's notes: a point_of_contact skip is INFO incident_declare_on_call_skipped; a failed purpose read is WARNING incident_declare_on_call_failed (observability.md levels; same event as a failed on_call_now). TASK-221.3.2 removes the oncall.md Migration line tolerating on_call_now without coverage.
+
+2026-12-16: AC #4 reworded after the E1 ruling (human, H145): the reader's own time through the week's start and end tokens, the member's hours as text in their zone (decisions/i18n.md times shown to a reader). ACs met by TASK-221.3.1 (#2022: #2, #5, #6 and the purpose part of #1) and TASK-221.3.2 (#1, #3, #4).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Schedules carry a purpose (TASK-221.3.1, #2022) and rotations carry coverage hours and member zones, with covered-now on_call_now, coverage_resumes, the sync's gap handling and the view's hours (TASK-221.3.2).
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -1,5 +1,6 @@
 """The Protocol capabilities.oncall's service depends on, implemented in adapters/."""
 
+from datetime import datetime
 from typing import Protocol
 
 from capabilities.oncall.domain import OnCallPerson, Schedule, SchedulePurpose, ScheduleReference
@@ -21,6 +22,10 @@ class ScheduleSource(Protocol):
 
     async def schedule_purpose(self, reference: ScheduleReference) -> OperationResult[SchedulePurpose]:
         """Return what the schedule is for, as its source holds it."""
+        ...
+
+    async def coverage_resumes(self, reference: ScheduleReference) -> OperationResult[datetime | None]:
+        """Return when coverage starts again after a gap, ``None`` while covered or when the source does not know."""
         ...
 
     async def list_schedules(self) -> OperationResult[tuple[ScheduleReference, ...]]:
