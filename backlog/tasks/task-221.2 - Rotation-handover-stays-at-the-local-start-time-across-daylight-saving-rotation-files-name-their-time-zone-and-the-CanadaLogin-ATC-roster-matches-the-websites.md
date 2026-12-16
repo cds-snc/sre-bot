@@ -7,7 +7,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-15T21:49:00Z'
-updated_date: '2026-12-16T00:14:00Z'
+updated_date: '2026-12-16T00:19:00Z'
 labels:
   - oncall
   - bug
@@ -39,7 +39,7 @@ The CanadaLogin ATC file (rotation_files/canadalogin-website-atc.json) has 2 mem
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-Approved 2026-12-16 (human, plan v2: OQ1 (c) product contacts, OQ2 (b) required time zone).
+Approved 2026-12-16 (human, plan v2: OQ1 (c) product contacts, OQ2 (b) required time zone). After approval (human, 2026-12-16): the group handle is cl-atc-website, file cl-atc-website.json (see notes).
 
 Row 8 (OC), doc-11 Lane A. Branch `task-221.2-rotation-handover-local-time` from main **after #2018 merges** (TASK-221 and its subtasks land on main with it). Single PR. Closes TASK-221.1 in the same PR (section 6).
 
@@ -78,7 +78,7 @@ Row 8 (OC), doc-11 Lane A. Branch `task-221.2-rotation-handover-local-time` from
 
 1. **app/capabilities/oncall/domain.py.** One private helper, `_period_index(rotation, at)`. It converts `at` into `rotation.start.tzinfo` and divides the difference between the two naive local wall-clock times by the period. `whos_on` and `shift_windows` both use it. `shift_windows` builds each window's start and end as local wall time plus k periods, re-attached to the zone. With ZoneInfo, an hour that does not exist resolves forward and an ambiguous hour takes the first occurrence (fold 0). A 09:00 start never hits either, and the docstring states the rule. The module docstring states that the handover is at the start's local time in its zone. Net: about 15 lines.
 2. **app/capabilities/oncall/adapters/rotations.py** (written for OQ2 (b); under OQ2 (a) it keeps a default instead).
-   - `RotationFile.time_zone: str` becomes **required**. Its validator loads `ZoneInfo(value)`, catching `ZoneInfoNotFoundError` and `ValueError` (malformed keys such as `../x`), and raises "time_zone must be an IANA time zone name, got '<value>'". The existing load wraps the error with the file name, so boot stops naming the file.
+   - `RotationFile.time_zone: str` becomes **required**. Its validator loads `ZoneInfo(value)`, catching `ZoneInfoNotFoundError` and `ValueError` (malformed keys such as `../x`), and raises "time_zone must be an IANA time zone name, got '<value>'". The load re-raises a file's validation error with `rotation_files/<name>` as its title (corrected 2026-12-16 after review: before, only invalid JSON named the file), so boot stops naming the file and the field.
    - `rotation_start` becomes **required** and is **local time without an offset**, read in `time_zone`, as RFC 5545 reads a DTSTART with a TZID. An offset is refused with "rotation_start is local time in time_zone; remove the UTC offset", so the file has one source of truth.
    - A start inside a spring-forward gap takes the offset before the gap, and a repeated time takes its first occurrence. That is RFC 5545 section 3.3.5 and ZoneInfo's `fold=0`, stated in the docstring.
    - `to_schedule` builds `start = rotation_start.replace(tzinfo=ZoneInfo(time_zone))`.
@@ -128,7 +128,7 @@ Each AC checked against the text #2018 merges:
 - **Rollback.** One `git revert`; the group returns to the 2-member roster at the next sync.
 - **Monday window.** The website counts a week from Monday 00:00. The bot hands over at 09:00 local, the start of coverage. The website's post (13:00 UTC, 08:00 EST in winter) names the new ATC while the group still names last week's until 09:00. This is expected; 221.5 moves the post into the bot and 221.6 retires the website's.
 - **User announcement** (#cl-website, EN and FR; drafted at implementation): @canadalogin-website-atc now follows the rotation in rotation.yml (all four members, same order and start), and hands over at 09:00 Eastern on Mondays in summer too. Time off and swaps still go through the website until SRE Bot takes them over. Screenshots: `/sre rotations view canadalogin-website-atc`, and the group's member list.
-- **Change notice** (no action needed): rotation files gain an optional `time_zone` (IANA name, checked at boot), and handover follows local time across daylight saving.
+- **Change notice** (no action needed): rotation files must name `time_zone` (an IANA name) and `rotation_start` as local time without an offset, both required and checked at boot; handover follows local time across daylight saving (corrected 2026-12-16 after review: v1's wording said the zone was optional).
 
 ### 8. Open questions (v2: assessed at program scope, 2026-12-16)
 
@@ -245,6 +245,8 @@ Implemented 2026-12-16 on main ae5c2f62 (plan v2 approved, human: OQ1 (c), OQ2 (
 - Gates: ruff ok; lint-imports 20 kept; settings-key ownership, package shape, test seams, task references OK; full mypy 28 errors in 8 files (baseline, none in touched files); full pytest 11007 passed, 8 skipped.
 
 2026-12-16 (human): the ATC group handle is cl-atc-website (was canadalogin-website-atc), following the cl-oncall-<role> handles of the Opsgenie mappings; renamed in this PR (rotation file cl-atc-website.json). The old group has existed since #1480 (2026-09-18, the bot's sync creates it); Slack refuses a second group with the same name, so its handle is renamed in Slack right after the deploy (it keeps its id); until then the ATC rotation's sync is skipped each 5 minutes with name_already_exists, the other rotations unaffected.
+
+2026-12-16 review (#2020, Copilot): (1) a file's validation error now carries rotation_files/<name> as its title (boot's plugin_boot_failed names file and field); test test_a_file_that_fails_validation_is_named_in_the_error. (2) the plan's change-notice line corrected to say time_zone and rotation_start are both required.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

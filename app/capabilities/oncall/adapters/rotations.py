@@ -18,7 +18,8 @@ from importlib.resources.abc import Traversable
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic_core import InitErrorDetails
 
 from capabilities.oncall.domain import (
     ROTATIONS,
@@ -101,7 +102,8 @@ def load_rotation_schedules(directory: Traversable | None = None) -> tuple[Sched
 
     Raises:
         ValueError: A file is not valid JSON, or two files share a handle.
-        pydantic.ValidationError: A file does not match ``RotationFile``.
+        pydantic.ValidationError: A file does not match ``RotationFile``; the error's title is the
+            file (``rotation_files/<name>``), so boot's ``plugin_boot_failed`` names it with the field.
     """
     directory = directory or files("capabilities.oncall.adapters").joinpath(ROTATIONS_DIRECTORY)
     if not directory.is_dir():
@@ -114,12 +116,26 @@ def load_rotation_schedules(directory: Traversable | None = None) -> tuple[Sched
             payload = json.loads(resource.read_text())
         except json.JSONDecodeError as exc:
             raise ValueError(f"Invalid JSON in {ROTATIONS_DIRECTORY}/{resource.name}: {exc}") from exc
-        parsed.append(RotationFile.model_validate(payload))
+        try:
+            parsed.append(RotationFile.model_validate(payload))
+        except ValidationError as exc:
+            raise ValidationError.from_exception_data(f"{ROTATIONS_DIRECTORY}/{resource.name}", _line_errors(exc)) from exc
     handles = [file.handle for file in parsed]
     duplicates = sorted({handle for handle in handles if handles.count(handle) > 1})
     if duplicates:
         raise ValueError(f"duplicate slack-usergroup-handle values: {duplicates}")
     return tuple(file.to_schedule() for file in parsed)
+
+
+def _line_errors(error: ValidationError) -> list[InitErrorDetails]:
+    """The errors of ``error`` in the shape ``from_exception_data`` takes, to re-raise them under the file's name."""
+    details: list[InitErrorDetails] = []
+    for detail in error.errors(include_url=False):
+        line: InitErrorDetails = {"type": detail["type"], "loc": detail["loc"], "input": detail["input"]}
+        if "ctx" in detail:
+            line["ctx"] = detail["ctx"]
+        details.append(line)
+    return details
 
 
 def _now() -> datetime:

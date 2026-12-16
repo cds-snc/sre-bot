@@ -105,6 +105,26 @@ def test_a_time_zone_that_is_not_an_iana_name_is_refused(tmp_path: Path, zone: s
         load_rotation_schedules(tmp_path)
 
 
+@pytest.mark.parametrize(
+    ("overrides", "location"),
+    [
+        ({"time_zone": "Mars/Olympus_Mons"}, "time_zone"),
+        ({"rotation_start": "2026-02-02T09:00:00-05:00"}, "rotation_start"),
+        ({"surprise": 1}, "surprise"),
+    ],
+)
+def test_a_file_that_fails_validation_is_named_in_the_error(tmp_path: Path, overrides: dict[str, Any], location: str) -> None:
+    _write(tmp_path, "a.json")
+    _write(tmp_path, "b.json", **{"slack-usergroup-handle": "oncall-b", **overrides})
+
+    with pytest.raises(ValidationError) as raised:
+        load_rotation_schedules(tmp_path)
+
+    assert raised.value.title == "rotation_files/b.json"
+    assert "rotation_files/b.json" in str(raised.value)
+    assert [error["loc"] for error in raised.value.errors()] == [(location,)]
+
+
 @pytest.mark.parametrize("field", ["time_zone", "rotation_start"])
 def test_a_file_without_its_time_zone_or_start_is_refused(tmp_path: Path, field: str) -> None:
     payload = {"slack-usergroup-handle": "oncall-a", "slack-usergroup-name": "On-call A", "members": ["U1", "U2"]}
