@@ -15,7 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 from capabilities.oncall.adapters.rotations import RotationsSource, load_rotation_schedules
-from capabilities.oncall.domain import ROTATIONS, Account, OnCallPerson, ScheduleReference
+from capabilities.oncall.domain import ROTATIONS, Account, OnCallPerson, SchedulePurpose, ScheduleReference
 from contracts.operations.codes import ErrorCode
 from contracts.operations.status import OperationStatus
 
@@ -29,6 +29,7 @@ def _write(directory: Path, name: str, **overrides: Any) -> None:
         "slack-usergroup-handle": "oncall-a",
         "slack-usergroup-name": "On-call A",
         "members": ["U1", "U2"],
+        "purpose": "on_call",
         "time_zone": "UTC",
         "rotation_start": "2026-01-05T09:00:00",
     }
@@ -50,6 +51,15 @@ def test_a_minimal_file_maps_to_a_schedule_of_one_weekly_rotation(tmp_path: Path
     (rotation,) = schedule.rotations
     assert rotation.members == (_slack("U1"), _slack("U2"))
     assert rotation.weeks_per_shift == 1
+    assert schedule.purpose is SchedulePurpose.ON_CALL
+
+
+def test_a_point_of_contact_file_keeps_its_purpose(tmp_path: Path) -> None:
+    _write(tmp_path, "a.json", purpose="point_of_contact")
+
+    (schedule,) = load_rotation_schedules(tmp_path)
+
+    assert schedule.purpose is SchedulePurpose.POINT_OF_CONTACT
 
 
 def test_a_custom_file_keeps_its_shift_length_and_start(tmp_path: Path) -> None:
@@ -111,6 +121,7 @@ def test_a_time_zone_that_is_not_an_iana_name_is_refused(tmp_path: Path, zone: s
         ({"time_zone": "Mars/Olympus_Mons"}, "time_zone"),
         ({"rotation_start": "2026-02-02T09:00:00-05:00"}, "rotation_start"),
         ({"surprise": 1}, "surprise"),
+        ({"purpose": "pager"}, "purpose"),
     ],
 )
 def test_a_file_that_fails_validation_is_named_in_the_error(tmp_path: Path, overrides: dict[str, Any], location: str) -> None:
@@ -125,10 +136,10 @@ def test_a_file_that_fails_validation_is_named_in_the_error(tmp_path: Path, over
     assert [error["loc"] for error in raised.value.errors()] == [(location,)]
 
 
-@pytest.mark.parametrize("field", ["time_zone", "rotation_start"])
-def test_a_file_without_its_time_zone_or_start_is_refused(tmp_path: Path, field: str) -> None:
+@pytest.mark.parametrize("field", ["purpose", "time_zone", "rotation_start"])
+def test_a_file_without_its_purpose_time_zone_or_start_is_refused(tmp_path: Path, field: str) -> None:
     payload = {"slack-usergroup-handle": "oncall-a", "slack-usergroup-name": "On-call A", "members": ["U1", "U2"]}
-    payload |= {"time_zone": "UTC", "rotation_start": "2026-01-05T09:00:00"}
+    payload |= {"purpose": "on_call", "time_zone": "UTC", "rotation_start": "2026-01-05T09:00:00"}
     del payload[field]
     (tmp_path / "a.json").write_text(json.dumps(payload))
 
@@ -201,10 +212,24 @@ async def test_the_source_lists_the_loaded_references(tmp_path: Path) -> None:
     assert result.data == (ScheduleReference(ROTATIONS, "oncall-a"),)
 
 
-async def test_an_unknown_rotation_is_not_found() -> None:
-    source = RotationsSource(())
+async def test_the_source_answers_each_rotation_s_purpose_from_its_file(tmp_path: Path) -> None:
+    _write(tmp_path, "a.json")
+    _write(tmp_path, "b.json", **{"slack-usergroup-handle": "oncall-b", "purpose": "point_of_contact"})
+    source = RotationsSource(load_rotation_schedules(tmp_path))
 
-    result = await source.on_call_now(ScheduleReference(ROTATIONS, "nope"))
+    on_call = await source.schedule_purpose(ScheduleReference(ROTATIONS, "oncall-a"))
+    contact = await source.schedule_purpose(ScheduleReference(ROTATIONS, "oncall-b"))
+
+    assert on_call.data is SchedulePurpose.ON_CALL
+    assert contact.data is SchedulePurpose.POINT_OF_CONTACT
+
+
+@pytest.mark.parametrize("call", ["on_call_now", "schedule_purpose"])
+async def test_an_unknown_rotation_is_not_found(call: str) -> None:
+    source = RotationsSource(())
+    reference = ScheduleReference(ROTATIONS, "nope")
+
+    result = await (source.on_call_now(reference) if call == "on_call_now" else source.schedule_purpose(reference))
 
     assert result.status is OperationStatus.NOT_FOUND
     assert result.error_code == ErrorCode.NOT_FOUND
@@ -213,5 +238,5 @@ async def test_an_unknown_rotation_is_not_found() -> None:
 def test_the_packaged_default_directory_loads_the_rotation_files_shipped_with_the_capability() -> None:
     schedules = load_rotation_schedules()
 
-    references = [schedule.reference for schedule in schedules]
-    assert ScheduleReference(ROTATIONS, "cl-atc-website") in references
+    purposes = {schedule.reference: schedule.purpose for schedule in schedules}
+    assert purposes[ScheduleReference(ROTATIONS, "cl-atc-website")] is SchedulePurpose.POINT_OF_CONTACT

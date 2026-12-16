@@ -19,7 +19,16 @@ import pytest
 from capabilities.ai_writing.adapters.in_memory import InMemoryAIWriter
 from capabilities.oncall import providers as oncall_providers
 from capabilities.oncall.adapters.in_memory import InMemoryOnCallLookup
-from capabilities.oncall.api import ROTATIONS, Account, OnCallPerson, Rotation, Schedule, ScheduleReference, Shift
+from capabilities.oncall.api import (
+    ROTATIONS,
+    Account,
+    OnCallPerson,
+    Rotation,
+    Schedule,
+    SchedulePurpose,
+    ScheduleReference,
+    Shift,
+)
 from contracts.operations import OperationResult, OperationStatus
 from features.incident.postmortem.domain import DraftedDocument
 from features.incident.postmortem.service import report as incident_report_service
@@ -254,7 +263,7 @@ class FakeUserRotationsService(InMemoryOnCallLookup):
         if shifts is not None:
             reference = ScheduleReference(ROTATIONS, "sre-oncall")
             rotation = Rotation("SRE on-call", tuple(shift.person for shift in shifts), 1, shifts[0].start)
-            schedules[reference] = Schedule(reference, "SRE on-call", (rotation,), tuple(shifts))
+            schedules[reference] = Schedule(reference, "SRE on-call", (rotation,), tuple(shifts), purpose=SchedulePurpose.ON_CALL)
         super().__init__(schedules=schedules)
         self.handles: list[str] = []
 

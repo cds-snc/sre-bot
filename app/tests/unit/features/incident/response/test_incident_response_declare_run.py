@@ -48,7 +48,16 @@ import pytest
 from structlog.testing import capture_logs
 
 from capabilities.oncall.adapters.in_memory import InMemoryOnCallLookup
-from capabilities.oncall.api import OPSGENIE, Account, OnCallPerson, ScheduleReference
+from capabilities.oncall.api import (
+    OPSGENIE,
+    ROTATIONS,
+    Account,
+    OnCallPerson,
+    Rotation,
+    Schedule,
+    SchedulePurpose,
+    ScheduleReference,
+)
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
@@ -97,8 +106,11 @@ DECLARER = "U0DECLARER"
 KEY = "slack:T0SLACK:V0VIEW"
 PLACEMENT = ReportPlacement(system=WorkplaceSystem.GOOGLE, tenant=GOOGLE_TENANT, vendor_id="F0PAYMENTS", label="Payments")
 NOTIFY = ReportPlacement(system=WorkplaceSystem.GOOGLE, tenant=GOOGLE_TENANT, vendor_id="F0NOTIFY", label="Notify")
+WEBSITE = ReportPlacement(system=WorkplaceSystem.GOOGLE, tenant=GOOGLE_TENANT, vendor_id="F0WEBSITE", label="Website")
 SCHEDULE = ScheduleReference(system=OPSGENIE, id="sched-payments")
 NOTIFY_SCHEDULE = ScheduleReference(system=OPSGENIE, id="sched-notify")
+WEBSITE_ROTATION = ScheduleReference(system=ROTATIONS, id="cl-atc-website")
+ROTATION_PERSON = OnCallPerson(email=None, account=Account(platform="slack", tenant=SLACK_TENANT, account_id="U0ATC"))
 ANNOUNCEMENTS = "C0ANNOUNCE"
 ALERT = MessageReference(
     system=WorkplaceSystem.SLACK,
@@ -242,7 +254,9 @@ def _world(
         video_calls=video_calls if video_calls is not None else InMemoryVideoCall(),
         projection=projection if projection is not None else InMemoryIncidentListProjection(),
         claims=ThreadedClaims(InMemoryConditionalWriteStore(record_ttl_seconds=3600, in_progress_ttl_seconds=300)),
-        schedules=InMemoryPlacementScheduleLookup({"F0PAYMENTS": SCHEDULE, "F0NOTIFY": NOTIFY_SCHEDULE}),
+        schedules=InMemoryPlacementScheduleLookup(
+            {"F0PAYMENTS": SCHEDULE, "F0NOTIFY": NOTIFY_SCHEDULE, "F0WEBSITE": WEBSITE_ROTATION}
+        ),
         oncall=oncall
         if oncall is not None
         else InMemoryOnCallLookup(
@@ -413,6 +427,66 @@ async def test_without_an_on_call_answer_nobody_on_call_is_invited_and_the_chann
     assert world.conversations.invited_to(channel) == (DECLARER,)
     assert "nobody on call invited" in world.conversations.posts_in(channel)
     assert declared.on_call.outcome is not StageOutcome.DONE
+
+
+class CountingOnCall(InMemoryOnCallLookup):
+    """The in-memory lookup, recording each reference ``on_call_now`` is asked for."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.asked: list[ScheduleReference] = []
+
+    async def on_call_now(
+        self, reference: ScheduleReference, *, rotation: str | None = None
+    ) -> OperationResult[tuple[OnCallPerson, ...]]:
+        self.asked.append(reference)
+        return await super().on_call_now(reference, rotation=rotation)
+
+
+def _website_rotation(purpose: SchedulePurpose | None) -> CountingOnCall:
+    """The website rotation with its week's person; ``None`` leaves its schedule unseeded, so its purpose is not found."""
+    rotation = Rotation("CanadaLogin Website ATC", (ROTATION_PERSON,), 1, AT)
+    schedules = {} if purpose is None else {WEBSITE_ROTATION: Schedule(WEBSITE_ROTATION, "ATC", (rotation,), (), purpose=purpose)}
+    return CountingOnCall(people={WEBSITE_ROTATION: (ROTATION_PERSON,)}, schedules=schedules)
+
+
+@pytest.mark.parametrize(
+    ("purpose", "reason"),
+    [
+        pytest.param(SchedulePurpose.POINT_OF_CONTACT, "not_on_call_purpose", id="point-of-contact"),
+        pytest.param(None, None, id="purpose-unknown"),
+    ],
+)
+async def test_a_schedule_not_answered_as_on_call_invites_nobody_from_it_and_the_declare_completes(
+    purpose: SchedulePurpose | None, reason: str | None
+) -> None:
+    oncall = _website_rotation(purpose)
+    world = _world(oncall=oncall)
+
+    with capture_logs() as events:
+        declared = await _declare(world, _request(placement=WEBSITE))
+
+    channel = _channel(declared)
+    assert world.conversations.invited_to(channel) == (DECLARER,)
+    assert "nobody on call invited" in world.conversations.posts_in(channel)
+    assert oncall.asked == []
+    assert declared.on_call.outcome is not StageOutcome.DONE
+    assert declared.on_call.reason == reason
+    assert declared.messages.outcome is StageOutcome.DONE
+    if purpose is not None:
+        skipped = [event for event in events if event["event"] == "incident_declare_on_call_skipped"]
+        assert [(event["schedule_id"], event["purpose"]) for event in skipped] == [("cl-atc-website", "point_of_contact")]
+
+
+async def test_a_rotation_answered_as_on_call_invites_its_person() -> None:
+    oncall = _website_rotation(SchedulePurpose.ON_CALL)
+    world = _world(oncall=oncall)
+
+    declared = await _declare(world, _request(placement=WEBSITE))
+
+    assert world.conversations.invited_to(_channel(declared)) == (DECLARER, "U0ATC")
+    assert oncall.asked == [WEBSITE_ROTATION]
+    assert declared.on_call.outcome is StageOutcome.DONE
 
 
 async def test_a_severity_and_a_source_alert_are_posted_and_the_alert_bookmarked() -> None:

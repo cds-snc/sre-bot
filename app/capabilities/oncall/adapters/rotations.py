@@ -3,7 +3,8 @@
 ``RotationFile`` is the untrusted-file boundary (the keys of the existing rotation files,
 ``slack-usergroup-*`` aliases included, are kept so the files move unchanged); it maps to the
 neutral ``Schedule``. Each member is a platform account, ``Account("slack", None, <member id>)``.
-A file names its IANA ``time_zone`` and its ``rotation_start`` as local time in that zone (as
+A file names its ``purpose`` (``on_call``, or ``point_of_contact``, never invited as on-call), its
+IANA ``time_zone`` and its ``rotation_start`` as local time in that zone (as
 RFC 5545 pairs a local DTSTART with a TZID), so shifts start at that local time year-round.
 ``load_rotation_schedules`` fails at load on an invalid file, naming it, so a bad file stops boot
 instead of surfacing at the first lookup.
@@ -12,6 +13,7 @@ instead of surfacing at the first lookup.
 import json
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from importlib.resources import files
 from importlib.resources.abc import Traversable
@@ -27,6 +29,7 @@ from capabilities.oncall.domain import (
     OnCallPerson,
     Rotation,
     Schedule,
+    SchedulePurpose,
     ScheduleReference,
     shift_windows,
     whos_on,
@@ -51,6 +54,7 @@ class RotationFile(BaseModel):
     members: list[str] = Field(min_length=1, description="Slack user ids, in shift order.")
     rotation_type: Literal["weekly"] = "weekly"
     weeks_per_shift: int = Field(default=1, ge=1, description="Weeks each member stays on call.")
+    purpose: SchedulePurpose = Field(description="on_call, or point_of_contact (never invited as on-call).")
     time_zone: str = Field(description="IANA time zone the rotation's shifts start in, such as America/Toronto.")
     rotation_start: datetime = Field(description="Start of the first shift, local time in time_zone, without a UTC offset.")
 
@@ -92,7 +96,7 @@ class RotationFile(BaseModel):
             weeks_per_shift=self.weeks_per_shift,
             start=self.rotation_start.replace(tzinfo=ZoneInfo(self.time_zone)),
         )
-        return Schedule(ScheduleReference(ROTATIONS, self.handle), self.name, (rotation,), ())
+        return Schedule(ScheduleReference(ROTATIONS, self.handle), self.name, (rotation,), (), purpose=self.purpose)
 
 
 def load_rotation_schedules(directory: Traversable | None = None) -> tuple[Schedule, ...]:
@@ -164,7 +168,14 @@ class RotationsSource(ScheduleSource):
         if schedule is None:
             return _not_found(reference)
         shifts = shift_windows(schedule.rotations[0], self._clock(), horizon_weeks)
-        return OperationResult.success(Schedule(schedule.reference, schedule.name, schedule.rotations, shifts))
+        return OperationResult.success(replace(schedule, shifts=shifts))
+
+    async def schedule_purpose(self, reference: ScheduleReference) -> OperationResult[SchedulePurpose]:
+        """Return the purpose the rotation's file states."""
+        schedule = self._schedules.get(reference.id)
+        if schedule is None:
+            return _not_found(reference)
+        return OperationResult.success(schedule.purpose)
 
     async def list_schedules(self) -> OperationResult[tuple[ScheduleReference, ...]]:
         """Return the reference of every loaded rotation."""

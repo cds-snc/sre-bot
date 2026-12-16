@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-12-15T23:55:00Z'
+updated_date: '2026-12-16T15:15:00Z'
 labels:
   - incident
 milestone: m-7
@@ -48,6 +48,8 @@ The bot must run standalone: its product catalogue's default source is a product
 2026-12-08 (Lane B, TASK-37.6.1.1 plan v1, human-approved, Q4): a webhook instance's owner team is a non-person identifier string until the catalogue provides team identifiers; once this task or TASK-165.6 (doc-15 D33) does, webhook owners are re-keyed onto them.
 
 2026-12-16 (human, TASK-221.2 plan v2 OQ1 (c)): product contacts. oncall.md (purpose paragraph) and incident-management.md (2026-12-16 Changes line) record that a point_of_contact rotation reaches an incident only as a contact this catalogue lists for the incident's product, invited within its coverage hours and never paged, generalising the Notify management invite (AC #8). AC #9 added. Coverage hours come from TASK-221.3's capability check. Scenarios for the plan: a large product with several specialist rotations; a contact outside coverage at declare; a contact shared by several products; the CanadaLogin product (its website ATC is listed only on the website product or asset, TASK-165.6, never on CanadaLogin, TASK-221 AC #4). May be split into a subtask at planning.
+
+2026-12-16 (TASK-221.3 plan v2, human H137): product contacts read a point_of_contact rotation through capabilities.oncall.api only: schedule_purpose (TASK-221.3.1), then on_call_now (covered now: empty outside coverage hours) and coverage_resumes for the announcement's 'when coverage resumes' (TASK-221.3.2). No separate on-duty call.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

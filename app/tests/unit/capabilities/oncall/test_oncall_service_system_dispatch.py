@@ -6,7 +6,7 @@ are on which source answered, the results passed through unchanged and the unkno
 
 import pytest
 
-from capabilities.oncall.domain import OnCallPerson, Schedule, ScheduleReference
+from capabilities.oncall.domain import OnCallPerson, Schedule, SchedulePurpose, ScheduleReference
 from capabilities.oncall.interfaces import ScheduleSource
 from capabilities.oncall.service import OnCallService
 from contracts.operations.codes import ErrorCode
@@ -37,6 +37,11 @@ class _Source(ScheduleSource):
 
     async def get_schedule(self, reference: ScheduleReference, *, horizon_weeks: int = 12) -> OperationResult[Schedule]:
         return OperationResult.permanent_error(f"{self.email}:{horizon_weeks}", ErrorCode.UNSUPPORTED_OPERATION)
+
+    async def schedule_purpose(self, reference: ScheduleReference) -> OperationResult[SchedulePurpose]:
+        self.asked.append((reference, "purpose"))
+        purpose = SchedulePurpose.ON_CALL if self.email.startswith("a") else SchedulePurpose.POINT_OF_CONTACT
+        return OperationResult.success(purpose)
 
     async def list_schedules(self) -> OperationResult[tuple[ScheduleReference, ...]]:
         return OperationResult.success((ScheduleReference("a", self.email),))
@@ -69,7 +74,19 @@ async def test_get_schedule_and_list_schedules_route_by_system() -> None:
     assert listed.data == (ScheduleReference("a", "a@example.org"),)
 
 
-@pytest.mark.parametrize("call", ["on_call_now", "get_schedule", "list_schedules"])
+async def test_schedule_purpose_routes_by_system() -> None:
+    a, b = _Source("a@example.org"), _Source("b@example.org")
+    service = _service(a, b)
+
+    first = await service.schedule_purpose(ScheduleReference("a", "s1"))
+    second = await service.schedule_purpose(ScheduleReference("b", "s2"))
+
+    assert (first.data, second.data) == (SchedulePurpose.ON_CALL, SchedulePurpose.POINT_OF_CONTACT)
+    assert a.asked == [(ScheduleReference("a", "s1"), "purpose")]
+    assert b.asked == [(ScheduleReference("b", "s2"), "purpose")]
+
+
+@pytest.mark.parametrize("call", ["on_call_now", "get_schedule", "schedule_purpose", "list_schedules"])
 async def test_an_unknown_system_is_a_permanent_adapter_not_found(call: str) -> None:
     service = _service(_Source("a@example.org"), _Source("b@example.org"))
 
@@ -77,6 +94,8 @@ async def test_an_unknown_system_is_a_permanent_adapter_not_found(call: str) -> 
         result = await service.on_call_now(ScheduleReference("zzz", "s"))
     elif call == "get_schedule":
         result = await service.get_schedule(ScheduleReference("zzz", "s"))
+    elif call == "schedule_purpose":
+        result = await service.schedule_purpose(ScheduleReference("zzz", "s"))
     else:
         result = await service.list_schedules("zzz")
 
