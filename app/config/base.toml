@@ -379,8 +379,11 @@ api_page_size_max = 200
 # The incident card (decisions/incident-management.md): on, a declare posts and pins one card in
 # place of its separate posts; an environment turns it on in its own file. After a post whose
 # answer was lost, the bot reads this many newest messages for its own card before posting again.
+# After a change, each card is rendered from the record and the record read again, at most
+# card_refresh_attempts times, until the card shows the newest record.
 card_enabled = false
 card_lookup_messages = 50
+card_refresh_attempts = 3
 
 [incident_postmortem]
 # Non-public: set from the environment as INCIDENT_POSTMORTEM__CALENDAR_ID.

@@ -17,12 +17,13 @@ A map is transient: it changes every session and is never committed. Edit it in 
 
 ## Decide at program scope
 
-Every plan decision is judged against the whole map, not the single task: a choice that fits one task is wrong if a later row reverts it. When a question or gap comes up:
+Every plan decision is judged against the whole map, not the single task: a choice that fits one task is wrong if a later row reverts it. The assessment comes first, before any option or recommendation is written, so the first decision list handed to the human is already assessed: never a task-only list challenged afterwards. This holds for plan questions and for the implementation decisions listed before TDD alike. The procedure and sources are in [implementation-planning](../implementation-planning/SKILL.md#program-scope-assessment-before-any-decision) (all ADRs, every open backlog doc except doc-1 and doc-2, prior and upcoming tasks in both lanes, parallel survey subagents). For each decision:
 
-1. Assess it against the current ADRs (`decisions/`) and the map's entire scope. Is there an ADR addressing it, or a gap?
+1. Assess it against the current ADRs (`decisions/`) and the map's entire scope. Is there an ADR addressing it, a gap, or a conflict?
 2. Is an upcoming task already addressing it? Name the task and row.
 3. If there is a gap, research current industry and modern-framework practice online (cite sources), propose the fix to the decision, and propose the scope changes to the affected tasks.
 4. If the question or a new use case touches a domain entity, apply [domain-model-evolution](../domain-model-evolution/SKILL.md) with domain-relevant scenarios before choosing. Raise a model pivot at the planning checkpoint, not mid-implementation.
+5. Present each decision with those answers (ADR status with `file:line`, prior, upcoming, cited practice, scope changes) and a recommendation, then stop: the human validates every recommendation.
 
 Production stays up throughout. Prefer expand/migrate/contract ordering, flags default off, and changes one `git revert` undoes. State the blast radius of a merge, since merging to `main` deploys (terraform applies on push).
 

@@ -44,10 +44,15 @@ from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from features.incident.common.vocabulary import IncidentStatus
 from features.incident.core.api import translate as t
 from features.incident.response import providers
-from features.incident.response.entrypoints.scope import incident_scope, language_policy, shared_languages
+from features.incident.response.entrypoints.scope import (
+    incident_card_scope,
+    language_policy,
+    shared_languages,
+)
 from features.incident.response.entrypoints.slack_archive import register_archive
 from features.incident.response.entrypoints.slack_capture import register_capture
-from features.incident.response.entrypoints.slack_card import register_card
+from features.incident.response.entrypoints.slack_card import SlackCardRenderer, register_card
+from features.incident.response.entrypoints.slack_card_actions import register_card_actions
 from features.incident.response.entrypoints.slack_declare import register_declare
 from features.incident.response.entrypoints.slack_nudge import register_stale_notice
 from features.incident.response.entrypoints.slack_roles import register_roles
@@ -118,6 +123,7 @@ def register(registrar: SlackCommandRegistrar) -> None:
     register_capture(registrar, scopes)
     register_stale_notice(registrar, scopes)
     register_card(registrar)
+    register_card_actions(registrar, scopes)
     register_summary(registrar, scopes)
 
 
@@ -163,7 +169,7 @@ def handle_status_update_command(payload: CommandPayload, scopes: ServiceScopeOp
     status = IncidentStatus(text)
     user = f"<@{payload.user_id}>"
 
-    with incident_scope(scopes, payload.channel_id) as (incidents, conversation):
+    with incident_card_scope(scopes, payload.channel_id, SlackCardRenderer()) as (incidents, conversation, cards):
         notice = MultilingualText.of(
             shared_languages(policy, conversation), lambda language: _t("notice", language, user=user, status=status.value)
         )
@@ -177,6 +183,7 @@ def handle_status_update_command(payload: CommandPayload, scopes: ServiceScopeOp
                 status,
                 at=datetime.now(UTC),
                 notice=notice,
+                cards=cards,
             )
         )
     if not result.is_success or result.data is None:

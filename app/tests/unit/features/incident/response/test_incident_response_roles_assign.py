@@ -24,9 +24,11 @@ from features.incident.core.adapters.in_memory import (
     InMemoryLegacyRolesReader,
 )
 from features.incident.core.api import Incident, ReportReference
+from features.incident.response.service.card import CardProjector
 from features.incident.response.service.roles import RolesChange, assign_roles
 from features.incident.response.service.status import StageOutcome
 from tests.factories.incident import GOOGLE_TENANT, incident_on, slack_conversation
+from tests.factories.incident_card import bind_with_card, card_projector
 
 pytestmark = pytest.mark.unit
 
@@ -59,9 +61,17 @@ class _Ports:
         self.conversations.seed_purpose(slack_conversation(CHANNEL_ID), "Checkout outage")
         self.legacy = InMemoryLegacyRolesReader()
 
-    async def assign(self, roles: dict[IncidentRole, str | None]) -> OperationResult[RolesChange]:
+    async def assign(
+        self, roles: dict[IncidentRole, str | None], *, cards: CardProjector | None = None
+    ) -> OperationResult[RolesChange]:
         return await assign_roles(
-            self.incidents, self.conversations, self.legacy, slack_conversation(CHANNEL_ID), roles, announce=_announce
+            self.incidents,
+            self.conversations,
+            self.legacy,
+            slack_conversation(CHANNEL_ID),
+            roles,
+            announce=_announce,
+            cards=cards,
         )
 
     async def stored(self) -> Incident:
@@ -238,3 +248,14 @@ async def test_a_failed_writability_check_is_reported_for_both_followers() -> No
 
     assert (change.announcements.outcome, change.purpose.outcome) == (StageOutcome.FAILED, StageOutcome.FAILED)
     assert change.announcements.error_code == "channel_not_found"
+
+
+async def test_with_a_card_the_card_is_refreshed_and_each_announcement_replies_in_its_thread() -> None:
+    ports = _Ports()
+    card = await bind_with_card(ports.incidents, ports.conversations, CHANNEL_ID, INCIDENT_ID)
+
+    change = _changed(await ports.assign({IC: "U1", OL: "U2"}, cards=card_projector(ports.incidents, ports.conversations)))
+
+    assert ports.conversations.replies_to(card) == ("<@U1> is incident_commander", "<@U2> is operations_lead")
+    assert change.card.outcome is StageOutcome.DONE
+    assert ports.purpose() == "Checkout outage \nIC: <@U1> / OL: <@U2>"

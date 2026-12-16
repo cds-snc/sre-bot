@@ -162,3 +162,17 @@ def test_the_postmortem_meeting_link_is_labelled_in_the_locale() -> None:
 
     [links] = [block for block in view["blocks"] if "fields" in block][:1]
     assert links["fields"][-1]["text"] == "<https://calendar.example/e|:calendar: Réunion de rétro>"
+
+
+@pytest.mark.parametrize("locale", ["en-US", "fr-FR"])
+def test_every_modal_text_fits_slacks_24_character_limit(locale: str) -> None:
+    """Slack refuses a modal whose title, submit or close text passes 24 characters (views.open answers invalid_arguments)."""
+    views = [build_show_view(INCIDENT, {}, report_link=None, call_link=None, locale=locale, channel_id="C0INCIDENT")]
+    views += [
+        build_field_view(INCIDENT, field, locale=locale, channel_id="C0INCIDENT", offered_severities=list(Severity))
+        for field in Field
+    ]
+
+    texts = [view[key]["text"] for view in views for key in ("title", "submit", "close") if key in view]
+
+    assert [text for text in texts if len(text) > 24] == []

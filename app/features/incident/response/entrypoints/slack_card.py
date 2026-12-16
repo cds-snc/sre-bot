@@ -2,10 +2,14 @@
 
 ``SlackCardRenderer`` lays an ``IncidentCard`` out (decisions/incident-management.md,
 the incident card): the title as the header, the severity as the warning section
-when rated, the status and the set roles as fields, the source alert, link buttons
-for the video call and the report, and a context line pointing to
-``/sre incident help``. Bot-written labels carry every language of the conversation
-in order, joined by " / " when they fit (``slack_labels.capped_label``); lines carry
+when rated, the status and the set roles as fields, the source alert, then one row of
+buttons: links to the video call and the report, Roles, Status and Severity (left out
+once the incident is closed) and Details / Détails, and a context line pointing to
+``/sre incident help``. The control buttons carry the incident's id as their value and no
+style (Slack keeps primary for one confirming action per set); their listeners are in
+``slack_card_actions.py``. Bot-written labels carry every language of the conversation
+in order, joined by " / " when they fit (``slack_labels.capped_label``), the severity
+line included (its level once, in the first language's punctuation); other lines carry
 one line per language; what people wrote (the title) and links appear once
 (decisions/languages.md). The notification text is the title.
 
@@ -28,6 +32,18 @@ CARD_DOMAIN = "incident_response.card"
 ROLE_LABEL_DOMAIN = "incident_response.roles.label"
 CARD_REPORT_ACTION_ID = "incident.response.card.report"
 CARD_MEET_ACTION_ID = "incident.response.card.meet"
+CARD_ROLES_ACTION_ID = "incident.response.card.roles"
+CARD_STATUS_ACTION_ID = "incident.response.card.status"
+CARD_SEVERITY_ACTION_ID = "incident.response.card.severity"
+CARD_DETAILS_ACTION_ID = "incident.response.card.details"
+
+# The control buttons in their order, each with its label's catalogue key; the last stays on a closed card.
+_CHANGE_BUTTONS = (
+    (CARD_ROLES_ACTION_ID, "roles"),
+    (CARD_STATUS_ACTION_ID, "status"),
+    (CARD_SEVERITY_ACTION_ID, "severity_label"),
+)
+_DETAILS_BUTTON = (CARD_DETAILS_ACTION_ID, "details")
 
 # Slack's limit on a header block's text (Block Kit reference).
 SLACK_HEADER_CAP = 150
@@ -43,14 +59,11 @@ class SlackCardRenderer:
         """Lay ``card`` out with its labels in ``languages``, in order."""
         blocks: list[Mapping[str, object]] = [_header(card.title)]
         if card.severity is not None:
-            severity = severity_label(card.severity)
-            blocks.append(_section(_lines(languages, "severity", severity=severity)))
+            blocks.append(_section(_severity_line(severity_label(card.severity), languages)))
         blocks.append({"type": "section", "fields": _fields(card, languages)})
         if card.source_alert is not None:
             blocks.append(_section(_source_alert(card.source_alert, languages)))
-        buttons = _link_buttons(card, languages)
-        if buttons:
-            blocks.append({"type": "actions", "elements": buttons})
+        blocks.append({"type": "actions", "elements": [*_link_buttons(card, languages), *_control_buttons(card, languages)]})
         blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": _lines(languages, "help")}]})
         return RenderedCard(text=card.title, blocks=tuple(blocks))
 
@@ -108,6 +121,26 @@ def _link_buttons(card: IncidentCard, languages: Sequence[str]) -> list[dict[str
         for action_id, key, url in links
         if url
     ]
+
+
+def _control_buttons(card: IncidentCard, languages: Sequence[str]) -> list[dict[str, object]]:
+    controls = (*_CHANGE_BUTTONS, _DETAILS_BUTTON) if card.status.is_open else (_DETAILS_BUTTON,)
+    return [
+        {
+            "type": "button",
+            "action_id": action_id,
+            "text": {"type": "plain_text", "text": _label(languages, f"{CARD_DOMAIN}.{key}", cap=SLACK_BUTTON_CAP)},
+            "value": card.incident_id,
+        }
+        for action_id, key in controls
+    ]
+
+
+def _severity_line(severity: str, languages: Sequence[str]) -> str:
+    """One warning line: the label in every language, the level once, in the first language's punctuation."""
+    label = _label(languages, f"{CARD_DOMAIN}.severity_label", cap=SLACK_FIELD_CAP)
+    full_key = f"{CARD_DOMAIN}.severity"
+    return t(full_key, languages[0], full_key, label=label, severity=severity)
 
 
 def _label(languages: Sequence[str], full_key: str, *, cap: int) -> str:

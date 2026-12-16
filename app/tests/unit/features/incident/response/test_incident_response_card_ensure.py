@@ -119,6 +119,7 @@ class World:
             renderer=Renderer(),
             languages=Languages(),
             lookup_messages=50,
+            refresh_attempts=3,
         )
 
 

@@ -133,6 +133,16 @@ class SlackWebReply:
             return OperationResult.permanent_error("Slack chat_getPermalink returned no permalink")
         return OperationResult.success(data=link)
 
+    def user_locale(self, *, user_id: str) -> OperationResult[str]:
+        """Return the locale Slack names for a user, as Slack names it."""
+        response = self._request("users_info", lambda client: client.users_info(user=user_id, include_locale=True))
+        if not response.is_success:
+            return _carry_error(response)
+        locale = _user_locale(response.data)
+        if locale is None:
+            return OperationResult.permanent_error("Slack users_info named no locale")
+        return OperationResult.success(data=locale)
+
     def _call(self, method: str, call: Callable[[WebClient], object]) -> OperationResult[None]:
         """Run one Web API call whose response is not needed."""
         result = self._request(method, call)
@@ -182,6 +192,15 @@ def _field(response: Any, name: str) -> str | None:
     except KeyError, TypeError:
         return None
     return value if isinstance(value, str) and value else None
+
+
+def _user_locale(response: Any) -> str | None:
+    """Read ``user.locale`` from a Slack ``users.info`` response, or ``None`` when absent."""
+    try:
+        locale = response["user"]["locale"]
+    except KeyError, TypeError:
+        return None
+    return locale if isinstance(locale, str) and locale else None
 
 
 def _view_id(response: Any) -> str | None:

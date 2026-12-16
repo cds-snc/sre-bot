@@ -22,7 +22,10 @@ architecture-stage handoff.
 
 1. `backlog task view <id> --plain`, then `backlog instructions task-execution`.
 2. Read every file in the task's `references:` frontmatter (ADRs under `decisions/`)
-   and any linked GitHub issues.
+   and any linked GitHub issues, then run the
+   [program-scope assessment](../implementation-planning/SKILL.md#program-scope-assessment-before-any-decision)
+   before drafting any option: all ADRs, open backlog docs, prior and upcoming tasks,
+   cited practice for gaps and conflicts.
 3. Research the codebase — run the searches the task implies (`rg`), read the
    affected files, and enumerate exact call sites as `path:line`. Include
    `terraform/`, `.github/workflows/` and `bin/` when config or environment
@@ -42,6 +45,8 @@ architecture-stage handoff.
 
 ## Plan Must Contain
 
+- The program-scope assessment of every decision (ADR status, prior, upcoming,
+  practice with sources, scope changes), per implementation-planning.
 - Ordered steps naming exact files and what changes in each.
 - AC → step → test traceability, in both directions.
 - Test matrix: happy path, boundary, failure, and where relevant
@@ -67,4 +72,5 @@ architecture-stage handoff.
 
 Task restated (id, title, ACs) · references consulted · enumerated call sites ·
 size estimate and gate verdict · decomposition performed (if any) with the CLI
-commands run · the plan as written · AC changes · open questions for the reviewer.
+commands run · the plan as written · AC changes · open questions for the reviewer,
+each with its program-scope assessment and a recommendation.
