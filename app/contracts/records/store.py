@@ -284,6 +284,11 @@ class RecordStore(Protocol):
     removing an attribute takes the item out of the index. Index reads may be
     eventually consistent and index keys are not unique.
 
+    Read consistency: ``get`` and a query on the table's own key are strongly
+    consistent as of their start, so every write completed before them is
+    included and a re-read after a write sees it; only an index query may lag
+    (decisions/cloud-portability.md contract 4).
+
     ``update`` changes one existing item atomically and never creates one:
 
     - every change in the call applies together, or none does;

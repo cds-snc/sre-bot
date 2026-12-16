@@ -173,6 +173,15 @@ class TestDynamoDBRecordStoreGet:
         key = dynamo.get_item.call_args[1]["Key"]
         assert key == {"pk": {"S": "abc"}}
 
+    def test_get_reads_strongly_consistent(self):
+        """A point read asks DynamoDB for the latest committed item, so a re-read after a write sees that write."""
+        service, dynamo = _make_service()
+        dynamo.get_item.return_value = {"Item": {"pk": {"S": "abc"}}}
+
+        service.get(TABLE, {"pk": "abc"})
+
+        assert dynamo.get_item.call_args[1]["ConsistentRead"] is True
+
     def test_get_propagates_dynamo_error(self):
         service, dynamo = _make_service()
         dynamo.get_item.side_effect = ClientError(
@@ -242,6 +251,24 @@ class TestDynamoDBRecordStoreQuery:
         kwargs = paginator.paginate.call_args[1]
         assert kwargs["IndexName"] == "user-timestamp-index"
         assert kwargs["ExpressionAttributeNames"] == {"#pk": "user", "#sk": "timestamp"}
+
+    def test_table_query_reads_strongly_consistent(self):
+        """A query on the table's own key asks for the latest committed items."""
+        service, dynamo = _make_service()
+        paginator = self._paginator(dynamo, [{"Items": []}])
+
+        service.query(TABLE, RecordQuery(partition="abc"))
+
+        assert paginator.paginate.call_args[1]["ConsistentRead"] is True
+
+    def test_index_query_does_not_ask_for_a_consistent_read(self):
+        """A global secondary index has no strongly consistent read: DynamoDB refuses one, so none is asked."""
+        service, dynamo = _make_service()
+        paginator = self._paginator(dynamo, [{"Items": []}])
+
+        service.query(TABLE, RecordQuery(partition="alice", index="by_user"))
+
+        assert "ConsistentRead" not in paginator.paginate.call_args[1]
 
     def test_descending_order_and_limit(self):
         service, dynamo = _make_service()
