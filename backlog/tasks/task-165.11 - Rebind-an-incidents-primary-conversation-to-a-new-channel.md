@@ -4,7 +4,7 @@ title: Rebind an incident's primary conversation to a new channel
 status: To Do
 assignee: []
 created_date: '2026-11-17T15:29:00Z'
-updated_date: '2026-12-15T23:44:00Z'
+updated_date: '2026-12-16T17:39:00Z'
 labels:
   - incident
   - features
@@ -28,6 +28,7 @@ Moves an incident's primary conversation to a new channel when the old one is lo
 - [ ] #2 A new channel is created through the shared I1-I5 conversation loop (TASK-145.7.9, response/service/conversation.py), never a second copy of it (tested)
 - [ ] #3 Runs after TASK-145.13 retires channel_id and by_channel, so the move writes one conversation copy
 - [ ] #4 If the rebind proceeds (use case confirmed at pickup), the old binding's incident card (TASK-208) is rendered final ('moved to <new conversation>') before that binding is archived, and the new primary binding gets a card through CardProjector.ensure
+- [ ] #5 After the old binding is archived, its final card is rendered once more, so a card refresh already in flight cannot overwrite the final rendering (TASK-208.3 decision 7)
 <!-- AC:END -->
 
 ## Implementation Notes

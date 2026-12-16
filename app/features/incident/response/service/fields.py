@@ -18,7 +18,9 @@ converts the conversation, which only a person can do: the caller's reminder is
 posted while it is public. The notice goes to the record's
 conversation only when it is writable; a failed list write or a failed or skipped
 notice is reported and never rolls the record back. Repeating a value writes no
-change and posts the notice again.
+change and posts the notice again. When the incident has a card, it is rebuilt from the
+record before the notice, which replies in its thread; the reminder asks people in the
+conversation to act, so it is always posted on its own (decisions/incident-coordination.md).
 """
 
 from collections.abc import Collection
@@ -40,7 +42,15 @@ from features.incident.core.api import (
     check_incident_role,
     find_incident_for_conversation,
 )
-from features.incident.response.service.status import StageOutcome, StageResult, channel_stage, stage_result
+from features.incident.response.service.card import CardProjector
+from features.incident.response.service.status import (
+    NO_CARD,
+    StageOutcome,
+    StageResult,
+    card_stage,
+    channel_stage,
+    stage_result,
+)
 
 logger = structlog.get_logger()
 
@@ -56,6 +66,7 @@ class FieldsChange:
     previous: Incident
     projection: StageResult
     channel: StageResult
+    card: StageResult = NO_CARD
 
 
 async def update_fields(
@@ -70,6 +81,7 @@ async def update_fields(
     notice: str | MultilingualText,
     security_flag_change_roles: Collection[IncidentRole],
     public_reminder: str | MultilingualText | None = None,
+    cards: CardProjector | None = None,
 ) -> OperationResult[FieldsChange]:
     """Write ``changes`` to the conversation's incident, then its list row on a time change, then post ``notice``.
 
@@ -85,6 +97,7 @@ async def update_fields(
         security_flag_change_roles: The incident roles that may turn the security flag off; at least one.
         public_reminder: The text posted when the change turns the security flag on while the conversation is
             public; ``None`` posts none.
+        cards: Refreshes the incident's cards; ``None`` posts the notice on its own.
 
     Returns:
         The committed change with the list's and the notice's outcomes; the
@@ -130,18 +143,26 @@ async def update_fields(
         if _LISTED_FIELDS & changes.named().keys()
         else StageResult(StageOutcome.SKIPPED, reason="not_listed")
     )
+    card, card_message = await card_stage(cards, written.data)
     change = FieldsChange(
         incident=written.data,
         previous=found.data,
         projection=listed,
-        channel=await channel_stage(conversations, written.data, notice),
+        channel=await channel_stage(conversations, written.data, notice, thread=card_message),
+        card=card,
     )
     reminded = (
         await _remind(conversations, written.data, public_reminder)
         if flag_changes and flag is True and public_reminder is not None
         else StageResult(StageOutcome.SKIPPED, reason="not_needed")
     )
-    for name, stage in (("projection", change.projection), ("channel", change.channel), ("public_reminder", reminded)):
+    stages = (
+        ("projection", change.projection),
+        ("card", change.card),
+        ("channel", change.channel),
+        ("public_reminder", reminded),
+    )
+    for name, stage in stages:
         if stage.outcome is StageOutcome.FAILED:
             log.warning(
                 "incident_fields_stage_failed",
@@ -149,7 +170,12 @@ async def update_fields(
                 operation_status=stage.status.value if stage.status else None,
                 error_code=stage.error_code,
             )
-    log.info("incident_fields_updated", projection=change.projection.outcome.value, channel=change.channel.outcome.value)
+    log.info(
+        "incident_fields_updated",
+        projection=change.projection.outcome.value,
+        card=change.card.outcome.value,
+        channel=change.channel.outcome.value,
+    )
     return OperationResult.success(change)
 
 

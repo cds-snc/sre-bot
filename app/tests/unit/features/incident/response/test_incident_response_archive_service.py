@@ -33,8 +33,10 @@ from features.incident.core.adapters.in_memory import (
 from features.incident.core.api import ConversationReference, Incident, ReportReference
 from features.incident.response.interfaces import ArchivedEvent
 from features.incident.response.service.archive import Archive, archive_incident
+from features.incident.response.service.card import CardProjector
 from features.incident.response.service.status import StageOutcome
 from tests.factories.incident import GOOGLE_TENANT, incident_on, slack_conversation
+from tests.factories.incident_card import bind_with_card, card_projector
 
 pytestmark = pytest.mark.unit
 
@@ -76,7 +78,9 @@ class _Ports:
         assert created.data is not None
         return cls(reports, created.data, conversations or InMemoryIncidentConversation(open_ids=[CHANNEL_ID]))
 
-    async def archive(self, conversation: ConversationReference | None = None) -> OperationResult[Archive]:
+    async def archive(
+        self, conversation: ConversationReference | None = None, *, cards: CardProjector | None = None
+    ) -> OperationResult[Archive]:
         return await archive_incident(
             self.incidents,
             self.reports,
@@ -88,6 +92,7 @@ class _Ports:
             at=AT,
             status_notice=STATUS_NOTICE,
             archived_notice=ARCHIVED_NOTICE,
+            cards=cards,
         )
 
     async def stored_status(self) -> IncidentStatus:
@@ -231,3 +236,25 @@ async def test_archiving_a_closed_incident_reruns_the_followers_and_archives() -
     assert ports.posts() == (STATUS_NOTICE, ARCHIVED_NOTICE)
     assert ports.archived()
     assert len(ports.events.sent) == 1
+
+
+async def test_with_a_card_the_card_shows_closed_before_the_channel_is_archived() -> None:
+    """Slack refuses edits in an archived channel, so a card showing Closed was edited before the archive."""
+    ports = await _Ports.seeded()
+    card = await bind_with_card(ports.incidents, ports.conversations, CHANNEL_ID, INCIDENT_ID)
+
+    done = _done(await ports.archive(cards=card_projector(ports.incidents, ports.conversations)))
+
+    assert ports.conversations.message(card).text == "Incident inc-1 | Closed"
+    assert done.archive.outcome is StageOutcome.DONE
+    assert done.change.card.outcome is StageOutcome.DONE
+
+
+async def test_with_a_card_the_status_and_archived_notices_reply_in_its_thread() -> None:
+    ports = await _Ports.seeded()
+    card = await bind_with_card(ports.incidents, ports.conversations, CHANNEL_ID, INCIDENT_ID)
+
+    _done(await ports.archive(cards=card_projector(ports.incidents, ports.conversations)))
+
+    assert ports.conversations.replies_to(card) == (STATUS_NOTICE, ARCHIVED_NOTICE)
+    assert ports.posts() == ("Incident inc-1 | Open", STATUS_NOTICE, ARCHIVED_NOTICE)

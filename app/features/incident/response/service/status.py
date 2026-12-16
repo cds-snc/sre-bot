@@ -7,12 +7,15 @@ status field (entrypoints/slack_show.py) call it.
 The record write is the commit point (decisions/incident-management.md): a
 refused command check or a failed record write returns that failure and writes
 nothing else. The followers (the report's status line, the list row's status
-cell, the notice in the record's conversation) run in that order after it; each
+cell, the incident card, the notice in the record's conversation) run in that order after it; each
 failure is logged and reported in its stage and never rolls the record back,
 and the next followers still run. Repeating a status writes no record change and
 reruns every follower, which is how a failed follower is repaired. The notice
 goes to the record's conversation, only when it is writable, so an archived
-channel never blocks the record.
+channel never blocks the record. When the incident has a card, it is rebuilt from the
+record first (``CardProjector.refresh``) and the notice replies in its thread; without
+one, or when the card could not be refreshed or posted again, the notice is posted on
+its own (decisions/incident-management.md, the incident card).
 """
 
 from dataclasses import dataclass
@@ -32,9 +35,11 @@ from features.incident.core.api import (
     IncidentListProjection,
     IncidentReport,
     IncidentStore,
+    MessageReference,
     conversation_is_writable,
     find_incident_for_conversation,
 )
+from features.incident.response.service.card import CardProjector
 
 logger = structlog.get_logger()
 
@@ -57,18 +62,25 @@ class StageResult:
     reason: str | None = None
 
 
+_DONE = StageResult(StageOutcome.DONE)
+NO_CARD = StageResult(StageOutcome.SKIPPED, reason="no_card")
+"""The card stage of a change whose incident has no card to refresh."""
+
+
 @dataclass(frozen=True)
 class StatusChange:
-    """A committed status change: the incident as written, its previous status and each follower's outcome."""
+    """A committed status change: the incident as written, its previous status and each follower's outcome.
+
+    ``card_message`` is the incident card the notice replied under; ``None`` when it was posted on its own.
+    """
 
     incident: Incident
     previous: IncidentStatus
     report: StageResult
     projection: StageResult
     channel: StageResult
-
-
-_DONE = StageResult(StageOutcome.DONE)
+    card: StageResult = NO_CARD
+    card_message: MessageReference | None = None
 
 
 async def change_status(
@@ -81,6 +93,7 @@ async def change_status(
     *,
     at: datetime,
     notice: str | MultilingualText,
+    cards: CardProjector | None = None,
 ) -> OperationResult[StatusChange]:
     """Set the status of the conversation's incident, then fan it out to the report, the list and the channel.
 
@@ -93,6 +106,7 @@ async def change_status(
         status: The new status.
         at: When the change is made; the opened time when it reopens the incident.
         notice: The text posted to the record's conversation, rendered by the caller.
+        cards: Refreshes the incident's cards; ``None`` posts the notice on its own.
 
     Returns:
         The committed change with each follower's outcome; the command check's
@@ -117,14 +131,20 @@ async def change_status(
         )
     incident = written.data
 
+    report = await _report_stage(reports, incident, status)
+    listed = stage_result(await projection.update_status(incident, status))
+    card, card_message = await card_stage(cards, incident)
     change = StatusChange(
         incident=incident,
         previous=previous,
-        report=await _report_stage(reports, incident, status),
-        projection=stage_result(await projection.update_status(incident, status)),
-        channel=await channel_stage(conversations, incident, notice),
+        report=report,
+        projection=listed,
+        channel=await channel_stage(conversations, incident, notice, thread=card_message),
+        card=card,
+        card_message=card_message,
     )
-    for name, stage in (("report", change.report), ("projection", change.projection), ("channel", change.channel)):
+    stages = (("report", change.report), ("projection", change.projection), ("card", change.card), ("channel", change.channel))
+    for name, stage in stages:
         if stage.outcome is StageOutcome.FAILED:
             log.warning(
                 "incident_status_stage_failed",
@@ -136,6 +156,7 @@ async def change_status(
         "incident_status_changed",
         report=change.report.outcome.value,
         projection=change.projection.outcome.value,
+        card=change.card.outcome.value,
         channel=change.channel.outcome.value,
     )
     return OperationResult.success(change)
@@ -147,14 +168,57 @@ async def _report_stage(reports: IncidentReport, incident: Incident, status: Inc
     return stage_result(await reports.set_status_text(incident.report, status))
 
 
-async def channel_stage(conversations: IncidentConversation, incident: Incident, notice: str | MultilingualText) -> StageResult:
-    """Post ``notice`` to the record's conversation when it is writable; skipped otherwise, never blocking the record."""
+async def card_stage(cards: CardProjector | None, incident: Incident) -> tuple[StageResult, MessageReference | None]:
+    """Rebuild the incident's cards from ``incident``; return the outcome and the card a notice replies under."""
+    if cards is None:
+        return NO_CARD, None
+    refreshed = await cards.refresh(incident)
+    if not refreshed.is_success:
+        return stage_result(refreshed), None
+    if refreshed.data is None:
+        return NO_CARD, None
+    return _DONE, refreshed.data
+
+
+async def channel_stage(
+    conversations: IncidentConversation,
+    incident: Incident,
+    notice: str | MultilingualText,
+    *,
+    thread: MessageReference | None = None,
+) -> StageResult:
+    """Post ``notice`` to the record's conversation when it is writable; skipped otherwise, never blocking the record.
+
+    ``thread`` is the incident card the notice replies under; a card in another conversation is not replied to.
+    """
     writable = await conversation_is_writable(conversations, incident.conversation)
     if not writable.is_success:
         return stage_result(writable)
     if not writable.data or incident.conversation is None:
         return StageResult(StageOutcome.SKIPPED, reason="not_writable")
-    return stage_result(await conversations.post(incident.conversation, notice))
+    return stage_result(await post_notice(conversations, incident.conversation, notice, thread=thread))
+
+
+async def post_notice(
+    conversations: IncidentConversation,
+    conversation: ConversationReference,
+    notice: str | MultilingualText,
+    *,
+    thread: MessageReference | None,
+) -> OperationResult[MessageReference]:
+    """Post ``notice`` in ``conversation``, as a reply under ``thread`` when that card is in the same conversation."""
+    card = thread_in(conversation, thread)
+    if card is None:
+        return await conversations.post(conversation, notice)
+    return await conversations.post(conversation, notice, thread=card)
+
+
+def thread_in(conversation: ConversationReference, card: MessageReference | None) -> MessageReference | None:
+    """``card`` when it is a message in ``conversation``, else ``None``: a reply stays in the conversation posted to."""
+    if card is None:
+        return None
+    same = (card.system, card.tenant, card.conversation_id) == (conversation.system, conversation.tenant, conversation.vendor_id)
+    return card if same else None
 
 
 def stage_result[T](result: OperationResult[T]) -> StageResult:

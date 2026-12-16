@@ -4,7 +4,7 @@ title: 'Incident card: Roles, Update and Details / Détails buttons (dark)'
 status: To Do
 assignee: []
 created_date: '2026-12-15T23:44:00Z'
-updated_date: '2026-12-16T15:43:00Z'
+updated_date: '2026-12-16T17:39:00Z'
 labels:
   - incident
   - features
@@ -28,6 +28,7 @@ Slice 4 of TASK-208 (plan v3, D8). Action handlers registered at startup with id
 - [ ] #2 Roles and Update open the existing modals in the clicker's language, with the same checks as their commands
 - [ ] #3 Each action id is registered once at startup (a duplicate aborts boot)
 - [ ] #4 ruff, the make checks, mypy and pytest tests --ignore=tests/smoke pass, output in the notes
+- [ ] #5 A closed incident's card shows no Roles or Update buttons (its link and Details buttons stay)
 <!-- AC:END -->
 
 ## Comments

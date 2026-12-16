@@ -28,7 +28,12 @@ from contracts.slack.registrar import SlackCommandRegistrar
 from features.incident.common.vocabulary import IncidentStatus
 from features.incident.core.api import translate as t
 from features.incident.response import providers
-from features.incident.response.entrypoints.scope import incident_scope, language_policy, shared_languages
+from features.incident.response.entrypoints.scope import (
+    incident_card_scope,
+    language_policy,
+    shared_languages,
+)
+from features.incident.response.entrypoints.slack_card import SlackCardRenderer
 from features.incident.response.service.archive import Archive, archive_incident
 from features.incident.response.service.status import StageOutcome
 
@@ -137,7 +142,7 @@ def handle_archive_press(
 def _archive(scopes: ServiceScopeOpener, channel_id: str, user_id: str, policy: LanguagePolicy) -> OperationResult[Archive]:
     """Close and archive; the channel notices are in the channel's shared languages."""
     user = f"<@{user_id}>"
-    with incident_scope(scopes, channel_id) as (incidents, conversation):
+    with incident_card_scope(scopes, channel_id, SlackCardRenderer()) as (incidents, conversation, cards):
         languages = shared_languages(policy, conversation)
         return asyncio.run(
             archive_incident(
@@ -154,6 +159,7 @@ def _archive(scopes: ServiceScopeOpener, channel_id: str, user_id: str, policy: 
                     lambda locale: _t("notice", locale, domain=STATUS_DOMAIN, user=user, status=IncidentStatus.CLOSED.value),
                 ),
                 archived_notice=MultilingualText.of(languages, lambda locale: _t("notice", locale, user=user)),
+                cards=cards,
             )
         )
 
