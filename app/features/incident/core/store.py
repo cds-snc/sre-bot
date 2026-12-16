@@ -54,10 +54,13 @@ from contracts.records import (
 from contracts.workplace import WorkplaceSystem
 from features.incident.common.vocabulary import IncidentRole, IncidentStatus
 from features.incident.core.adapters.binding_items import (
+    CARD_ATTRIBUTE,
     CONVERSATION_ATTRIBUTE,
     UnknownBindingKindError,
     UnreadableBindingItemError,
     binding_item,
+    binding_key,
+    card_item,
     parse_binding_item,
 )
 from features.incident.core.adapters.binding_items import (
@@ -109,6 +112,7 @@ from features.incident.core.domain import (
     Incident,
     IncidentBinding,
     IncidentChanges,
+    MessageReference,
     PostmortemMeetingReference,
     ReferenceKind,
     ReportReference,
@@ -119,6 +123,7 @@ from features.incident.core.domain import (
     TimelineEntry,
     TimelineEntryKind,
     VideoCallReference,
+    card_belongs_to,
 )
 
 logger = structlog.get_logger()
@@ -364,6 +369,31 @@ class IncidentStore(Protocol):
 
         Raises:
             ValueError: ``binding`` belongs to another incident or is archived.
+        """
+        ...
+
+    async def list_bindings(self, incident_id: str) -> OperationResult[Sequence[IncidentBinding]]:
+        """Return every binding of the incident, archived ones included; none for an incident worked only through the API.
+
+        A binding of an unknown kind is skipped and logged; an unreadable one of a
+        known kind is ``INCIDENT_RECORD_UNREADABLE``. A blank id is ``NOT_AN_INCIDENT``.
+        """
+        ...
+
+    async def set_binding_card(
+        self, binding: IncidentBinding, card: MessageReference, *, expected_message_id: str | None
+    ) -> OperationResult[IncidentBinding]:
+        """Record ``card`` as the incident card of ``binding``'s conversation, only while the stored card is the expected one.
+
+        A compare-and-set: the write applies while the stored card names
+        ``expected_message_id``, or is absent when that is ``None``, and the
+        binding is not archived. When it does not apply, a binding that already
+        holds ``card`` (the caller's own write, retried) is a success; anything
+        else is PERMANENT_ERROR with ``INCIDENT_RECORD_CONFLICT`` and nothing is
+        written. A binding that is not stored is NOT_FOUND with ``NOT_AN_INCIDENT``.
+
+        Raises:
+            ValueError: ``card`` is not a message in ``binding``'s conversation.
         """
         ...
 
@@ -726,6 +756,68 @@ class _RecordIncidentStoreCalls:
             return reread
         return self._conflict(incident_id, operation=operation)
 
+    def list_bindings(self, incident_id: str) -> OperationResult[Sequence[IncidentBinding]]:
+        """Query the bindings table's partition of the incident; see ``IncidentStore.list_bindings``."""
+        if not incident_id.strip():
+            return not_an_incident()
+        result = self._records.query(self._bindings, RecordQuery(partition=incident_id))
+        if not result.is_success:
+            return self._failed(result, operation="list_bindings", table=self._bindings)
+        bindings: list[IncidentBinding] = []
+        for row in result.data or []:
+            try:
+                bindings.append(parse_binding_item(row))
+            except UnknownBindingKindError as unknown:
+                logger.warning("incident_binding_unknown_kind", incident_id=unknown.incident_id, kind=unknown.kind)
+            except UnreadableBindingItemError as unreadable:
+                logger.warning("incident_binding_unreadable", incident_id=unreadable.incident_id, field=unreadable.field)
+                return incident_record_unreadable()
+        return OperationResult.success(data=tuple(bindings))
+
+    def set_binding_card(
+        self, binding: IncidentBinding, card: MessageReference, *, expected_message_id: str | None
+    ) -> OperationResult[IncidentBinding]:
+        """Write the card map in one update guarded on the stored message id and an active binding.
+
+        Raises:
+            ValueError: see ``IncidentStore.set_binding_card``.
+        """
+        validate_binding_card(binding, card)
+        operation = "set_binding_card"
+        key = {
+            BINDING_PARTITION_ATTRIBUTE: binding.incident_id,
+            BINDING_SORT_ATTRIBUTE: binding_key(binding.kind, binding.system, binding.tenant, binding.vendor_id),
+        }
+        result = self._records.update(
+            self._bindings,
+            key,
+            [SetAttribute(CARD_ATTRIBUTE, card_item(card))],
+            expected={AttributePath(CARD_ATTRIBUTE, "message_id"): expected_message_id, "archived_at": None},
+        )
+        if result.status is OperationStatus.NOT_FOUND and result.error_code is None:
+            return no_such_binding()
+        if not result.is_success:
+            return self._failed(result, operation=operation, table=self._bindings)
+        if result.data is None:
+            reread = self._records.get(self._bindings, key)
+            if not reread.is_success:
+                return self._failed(reread, operation=operation, table=self._bindings)
+            if reread.data is None:
+                return no_such_binding()
+            stored = self._parse_binding(reread.data)
+            if stored is None or stored.archived_at is not None or stored.card != card:
+                return self._conflict(binding.incident_id, operation=operation)
+            return OperationResult.success(data=stored)
+        written = self._parse_binding(result.data)
+        return OperationResult.success(data=written) if written is not None else incident_record_unreadable()
+
+    def _parse_binding(self, item: Mapping[str, Any]) -> IncidentBinding | None:
+        try:
+            return parse_binding_item(item)
+        except UnknownBindingKindError, UnreadableBindingItemError:
+            logger.warning("incident_binding_unreadable", incident_id=item.get(BINDING_PARTITION_ATTRIBUTE), field="card_write")
+            return None
+
     def set_reference(self, incident_id: str, kind: ReferenceKind, reference: ResourceReference) -> OperationResult[Incident]:
         """Set the reference map in one update guarded on ``record_version``.
 
@@ -1043,6 +1135,16 @@ class RecordIncidentStore(IncidentStore):
         """Bind a chat conversation to the incident."""
         return await asyncio.to_thread(self._calls.attach_conversation, incident_id, binding)
 
+    async def list_bindings(self, incident_id: str) -> OperationResult[Sequence[IncidentBinding]]:
+        """Return every binding of the incident."""
+        return await asyncio.to_thread(self._calls.list_bindings, incident_id)
+
+    async def set_binding_card(
+        self, binding: IncidentBinding, card: MessageReference, *, expected_message_id: str | None
+    ) -> OperationResult[IncidentBinding]:
+        """Record the incident card of a binding's conversation while the stored one is the expected one."""
+        return await asyncio.to_thread(self._calls.set_binding_card, binding, card, expected_message_id=expected_message_id)
+
     async def set_reference(
         self, incident_id: str, kind: ReferenceKind, reference: ResourceReference
     ) -> OperationResult[Incident]:
@@ -1269,6 +1371,16 @@ def validate_attachment(incident_id: str, binding: IncidentBinding) -> None:
         raise ValueError("an archived binding cannot be attached")
 
 
+def validate_binding_card(binding: IncidentBinding, card: MessageReference) -> None:
+    """Refuse a card that is not a message in ``binding``'s conversation; shared by the real store and the fake.
+
+    Raises:
+        ValueError: ``card`` names another system, tenant or conversation.
+    """
+    if not card_belongs_to(binding, card):
+        raise ValueError("card must be a message in the binding's own conversation, system and tenant")
+
+
 def _same_place(stored: ConversationReference, conversation: ConversationReference) -> bool:
     """Whether two conversation references name the same conversation; the url is a hint and not compared."""
     return (stored.system, stored.tenant, stored.vendor_id) == (conversation.system, conversation.tenant, conversation.vendor_id)
@@ -1304,6 +1416,13 @@ def _refusal[T](result: OperationResult[Any]) -> OperationResult[T]:
     """Carry a refusal over to another result type; it holds no data."""
     return OperationResult.error(
         result.status, message=result.message or "", error_code=result.error_code, retry_after=result.retry_after
+    )
+
+
+def no_such_binding[T]() -> OperationResult[T]:
+    """Return the refusal for a binding that is not stored."""
+    return OperationResult.error(
+        OperationStatus.NOT_FOUND, message="No such incident binding is recorded.", error_code=ErrorCode.NOT_AN_INCIDENT
     )
 
 

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T13:43:00Z'
-updated_date: '2026-12-07T16:36:00Z'
+updated_date: '2026-12-15T23:44:00Z'
 labels:
   - incident
   - ux
@@ -37,12 +37,15 @@ Questions for the session: who may close and what confirms it (a guard against c
 - [ ] #4 Implementation tasks are created or re-cut (the response archive service, the stale nudge in TASK-145.9.2 if affected, postmortem's meeting post) and placed in the doc-11 or doc-15 queue
 - [ ] #5 Closing within a coordinated incident is designed: a parent with children still open, a child closing and its roll-up to the parent, and when each one's conversation is archived (TASK-165.5, TASK-165.3)
 - [ ] #6 Nudge cadence and snooze are decided: how often a stale or overdue notice repeats, whether and how long Ignore delays it and where that is stored, designed together with TASK-192's overdue reminders in the same conversation
+- [ ] #7 The closing flow writes the incident card's closed rendering (TASK-208) before the conversation is archived: chat.update answers is_inactive in an archived channel and the bot cannot unarchive
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-20 (human): closing a standard incident already has implications; closing a parent or a child of a coordinated incident (TASK-165) is in this session's scope (AC #5); TASK-165.5 plans against its outcome.
+
+2026-12-15 (TASK-208 plan v3, human-approved; cascade): TASK-208.3 renders the card closed before the current archive path; the redesigned closing flow keeps that order.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

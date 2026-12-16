@@ -10,19 +10,31 @@ Bindings and Stored form).
 kind this build does not declare (``UnknownBindingKindError``, skipped and
 logged, never routed) and an item of a known kind that cannot be read
 (``UnreadableBindingItemError``, which fails the lookup closed).
+
+The incident card's reference is the map attribute ``card`` (``system``,
+``tenant``, ``conversation_id``, ``message_id`` and an optional ``url``). The card
+is a projection the bot can post again, so a card map that cannot be read, or
+that names another conversation, is logged and read as no card; the binding
+itself stays readable.
 """
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
+import structlog
+
 from contracts.workplace import WorkplaceSystem
 from features.incident.core.adapters.incident_items import format_stored_time
-from features.incident.core.domain import BindingKind, IncidentBinding
+from features.incident.core.domain import BindingKind, IncidentBinding, MessageReference, card_belongs_to
+
+logger = structlog.get_logger()
 
 PARTITION_ATTRIBUTE = "incident_id"
 SORT_ATTRIBUTE = "binding_key"
 CONVERSATION_ATTRIBUTE = "conversation_id"
+CARD_ATTRIBUTE = "card"
 
 
 class UnknownBindingKindError(Exception):
@@ -67,6 +79,21 @@ def binding_item(binding: IncidentBinding) -> dict[str, Any]:
         item["url"] = binding.url
     if binding.archived_at is not None:
         item["archived_at"] = format_stored_time(binding.archived_at)
+    if binding.card is not None:
+        item[CARD_ATTRIBUTE] = card_item(binding.card)
+    return item
+
+
+def card_item(card: MessageReference) -> dict[str, Any]:
+    """Return the stored map of a card's reference; ``url`` is absent when unset."""
+    item: dict[str, Any] = {
+        "system": card.system.value,
+        "tenant": card.tenant,
+        "conversation_id": card.conversation_id,
+        "message_id": card.message_id,
+    }
+    if card.url is not None:
+        item["url"] = card.url
     return item
 
 
@@ -111,7 +138,32 @@ def parse_binding_item(item: Mapping[str, Any]) -> IncidentBinding:
         raise UnreadableBindingItemError(incident_id, "value") from None
     if item.get(SORT_ATTRIBUTE) != binding_key(kind, system, tenant, vendor_id):
         raise UnreadableBindingItemError(incident_id, SORT_ATTRIBUTE)
-    return binding
+    stored_card = item.get(CARD_ATTRIBUTE)
+    if stored_card is None:
+        return binding
+    card = _card(stored_card, binding)
+    if card is None:
+        logger.warning("incident_binding_card_unreadable", incident_id=binding.incident_id)
+        return binding
+    return replace(binding, card=card)
+
+
+def _card(stored: object, binding: IncidentBinding) -> MessageReference | None:
+    """Return the card a stored map names in ``binding``'s conversation; ``None`` when it cannot be read."""
+    if not isinstance(stored, Mapping):
+        return None
+    url = stored.get("url")
+    texts = [stored.get(name) for name in ("system", "tenant", "conversation_id", "message_id")]
+    if not all(isinstance(text, str) and text.strip() for text in texts) or not (url is None or isinstance(url, str)):
+        return None
+    system, tenant, conversation_id, message_id = (str(text) for text in texts)
+    try:
+        card = MessageReference(
+            system=WorkplaceSystem(system), tenant=tenant, conversation_id=conversation_id, message_id=message_id, url=url
+        )
+    except ValueError:
+        return None
+    return card if card_belongs_to(binding, card) else None
 
 
 def _text(item: Mapping[str, Any], field: str, incident_id: object) -> str:

@@ -16,6 +16,9 @@ from slack_sdk.web.async_client import AsyncWebClient
 
 from features.incident.core.adapters import google_calendar
 
+# The bot's own id, as auth.test answers it and as the stub stamps the bot's posts.
+BOT_ID = "B0SREBOT"
+
 
 def slack_error(code: str) -> SlackApiError:
     """Return a ``SlackApiError`` carrying ``code`` as Slack's error field."""
@@ -43,6 +46,13 @@ class StubSlack:
     until ``purposes`` holds one (a set purpose is stored there). ``members`` maps a channel id to
     the user ids ``conversations.members`` lists, ``page_size`` per page; ``users`` maps a user id to
     the ``user`` object ``users.info`` answers (any other id is ``user_not_found``).
+
+    Posted messages are kept per channel (``messages``) with the bot's ``bot_id`` (``BOT_ID``,
+    as ``auth.test`` answers it), their ``thread_ts`` and their metadata. ``chat.update`` of a
+    ts the channel does not hold is ``message_not_found`` and in an archived channel
+    ``is_inactive``; ``pins.add`` of a pinned message is ``already_pinned``, of an unknown ts
+    ``message_not_found``. ``conversations.history`` lists the channel's messages newest
+    first, ``page_size`` per page, with metadata only under ``include_all_metadata``.
     """
 
     def __init__(
@@ -87,6 +97,12 @@ class StubSlack:
         self.reads.users_lookupByEmail.side_effect = self._lookup_by_email
         self.reads.conversations_members.side_effect = self._conversation_members
         self.reads.users_info.side_effect = self._user_info
+        self.writes.chat_update.side_effect = self._update
+        self.writes.pins_add.side_effect = self._pin
+        self.reads.conversations_history.side_effect = self._history
+        self.reads.auth_test.side_effect = self._auth_test
+        self.messages: dict[str, list[dict[str, Any]]] = {}
+        self.pins: dict[str, list[str]] = {}
         self._posted = 0
 
     error = staticmethod(slack_error)
@@ -117,10 +133,60 @@ class StubSlack:
         self.purposes[channel] = purpose
         return {"ok": True}
 
-    async def _post(self, *, channel: str, text: str, **_: Any) -> dict[str, Any]:
+    async def _post(self, *, channel: str, text: str, **kwargs: Any) -> dict[str, Any]:
         self._writable(channel)
         self._posted += 1
-        return {"ok": True, "channel": channel, "ts": f"1700000000.{self._posted:06d}"}
+        ts = f"1700000000.{self._posted:06d}"
+        message: dict[str, Any] = {"type": "message", "ts": ts, "text": text, "bot_id": BOT_ID}
+        for key in ("thread_ts", "metadata", "blocks"):
+            if key in kwargs:
+                message[key] = kwargs[key]
+        self.messages.setdefault(channel, []).append(message)
+        return {"ok": True, "channel": channel, "ts": ts}
+
+    def _message(self, channel: str, ts: str) -> dict[str, Any]:
+        for message in self.messages.get(channel, []):
+            if message["ts"] == ts:
+                return message
+        raise slack_error("message_not_found")
+
+    async def _update(self, *, channel: str, ts: str, text: str, **kwargs: Any) -> dict[str, Any]:
+        state = self._check(channel)
+        if state["is_archived"]:
+            raise slack_error("is_inactive")
+        message = self._message(channel, ts)
+        message["text"] = text
+        if "blocks" in kwargs:
+            message["blocks"] = kwargs["blocks"]
+        return {"ok": True, "channel": channel, "ts": ts}
+
+    async def _pin(self, *, channel: str, timestamp: str, **_: Any) -> dict[str, Any]:
+        self._writable(channel)
+        self._message(channel, timestamp)
+        pinned = self.pins.setdefault(channel, [])
+        if timestamp in pinned:
+            raise slack_error("already_pinned")
+        pinned.append(timestamp)
+        return {"ok": True}
+
+    async def _history(
+        self, *, channel: str, cursor: str | None = None, include_all_metadata: bool = False, **_: Any
+    ) -> dict[str, Any]:
+        self._check(channel)
+        newest_first = list(reversed(self.messages.get(channel, [])))
+        start = int(cursor) if cursor else 0
+        end = start + self.page_size
+        page = [
+            message if include_all_metadata else {key: value for key, value in message.items() if key != "metadata"}
+            for message in newest_first[start:end]
+        ]
+        next_cursor = str(end) if end < len(newest_first) else ""
+        return {"ok": True, "messages": page, "has_more": bool(next_cursor), "response_metadata": {"next_cursor": next_cursor}}
+
+    async def _auth_test(self, **_: Any) -> dict[str, Any]:
+        if self.fail_with:
+            raise slack_error(self.fail_with)
+        return {"ok": True, "user_id": "U0BOTUSER", "bot_id": BOT_ID, "user": "sre-bot"}
 
     def _channel_write(self, key: str) -> Callable[..., Any]:
         async def _write(**kwargs: Any) -> dict[str, Any]:

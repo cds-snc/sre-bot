@@ -61,6 +61,7 @@ from features.incident.core.domain import (
     MeetingRequest,
     MeetingStatus,
     MessageReference,
+    MessageTag,
     ReferenceKind,
     ReportPlacement,
     ReportReference,
@@ -71,6 +72,7 @@ from features.incident.core.domain import (
     StatusUpdateState,
     TimelineEntry,
     VideoCallReference,
+    require_message_in,
 )
 from features.incident.core.store import (
     IncidentScan,
@@ -84,12 +86,14 @@ from features.incident.core.store import (
     apply_roles,
     holds,
     newest_first,
+    no_such_binding,
     no_such_incident,
     not_an_incident,
     record_conflict,
     select_active_bindings,
     severity_entry,
     validate_attachment,
+    validate_binding_card,
     validate_field_update,
     validate_new_incident,
     validate_reference,
@@ -325,6 +329,36 @@ class InMemoryIncidentStore(IncidentStore):
             stored = replace(stored, conversation=conversation)
             self._incidents[incident_id] = stored
         return OperationResult.success(data=stored)
+
+    async def list_bindings(self, incident_id: str) -> OperationResult[Sequence[IncidentBinding]]:
+        """Return every stored binding of the incident, archived ones included."""
+        if not incident_id.strip():
+            return not_an_incident()
+        return OperationResult.success(
+            data=tuple(binding for binding in self._bindings.values() if binding.incident_id == incident_id)
+        )
+
+    async def set_binding_card(
+        self, binding: IncidentBinding, card: MessageReference, *, expected_message_id: str | None
+    ) -> OperationResult[IncidentBinding]:
+        """Record the card while the stored one names ``expected_message_id`` and the binding is active.
+
+        Raises:
+            ValueError: see ``IncidentStore.set_binding_card``.
+        """
+        validate_binding_card(binding, card)
+        key = (binding.incident_id, binding.kind.value, binding.system.value, binding.tenant, binding.vendor_id)
+        stored = self._bindings.get(key)
+        if stored is None:
+            return no_such_binding()
+        stored_id = stored.card.message_id if stored.card is not None else None
+        if stored.archived_at is None and stored_id == expected_message_id:
+            stored = replace(stored, card=card)
+            self._bindings[key] = stored
+            return OperationResult.success(data=stored)
+        if stored.archived_at is None and stored.card == card:
+            return OperationResult.success(data=stored)
+        return record_conflict()
 
     async def set_reference(
         self, incident_id: str, kind: ReferenceKind, reference: ResourceReference
@@ -651,6 +685,16 @@ class SeededAccount:
     active: bool = True
 
 
+@dataclass(frozen=True)
+class StoredMessage:
+    """A message the fake holds: its text as the Slack adapter lays it out, its blocks, thread and tag."""
+
+    text: str
+    blocks: tuple[Mapping[str, object], ...]
+    thread: str | None = None
+    tag: MessageTag | None = None
+
+
 @dataclass
 class _StoredConversation:
     archived: bool
@@ -663,6 +707,8 @@ class _StoredConversation:
     canvas: str | None = None
     private: bool = False
     blocks: list[tuple[Mapping[str, object], ...]] = field(default_factory=list)
+    messages: dict[str, StoredMessage] = field(default_factory=dict)
+    pinned: list[str] = field(default_factory=list)
 
 
 class InMemoryIncidentConversation:
@@ -784,22 +830,107 @@ class InMemoryIncidentConversation:
         text: str | MultilingualText,
         *,
         blocks: Sequence[Mapping[str, object]] = (),
+        thread: MessageReference | None = None,
+        tag: MessageTag | None = None,
     ) -> OperationResult[MessageReference]:
-        """Record ``text`` as the Slack adapter lays it out, and its blocks; refused where the bot cannot write."""
+        """Record ``text`` as the Slack adapter lays it out, its blocks, thread and tag; refused where the bot cannot write."""
+        if thread is not None:
+            require_message_in(conversation, thread)
         stored = self._writable(conversation)
         if isinstance(stored, OperationResult):
             return stored
         self._posted += 1
-        stored.posts.append(text.plain_text() if isinstance(text, MultilingualText) else text)
+        plain = text.plain_text() if isinstance(text, MultilingualText) else text
+        stored.posts.append(plain)
         stored.blocks.append(tuple(blocks))
+        message_id = f"1700000000.{self._posted:06d}"
+        stored.messages[message_id] = StoredMessage(plain, tuple(blocks), thread.message_id if thread is not None else None, tag)
         return OperationResult.success(
             MessageReference(
                 system=WorkplaceSystem.SLACK,
                 tenant=conversation.tenant,
                 conversation_id=conversation.vendor_id,
-                message_id=f"1700000000.{self._posted:06d}",
+                message_id=message_id,
             )
         )
+
+    def message(self, message: MessageReference) -> StoredMessage:
+        """Return the message the fake holds under ``message``, as last posted or edited."""
+        return self._conversations[message.conversation_id].messages[message.message_id]
+
+    def pinned_in(self, conversation: ConversationReference) -> Sequence[str]:
+        """Return the ids of the messages pinned in ``conversation``, in pin order."""
+        return tuple(self._conversations[conversation.vendor_id].pinned)
+
+    async def update(
+        self,
+        message: MessageReference,
+        text: str | MultilingualText,
+        *,
+        blocks: Sequence[Mapping[str, object]] = (),
+    ) -> OperationResult[MessageReference]:
+        """Replace the held message's text and blocks, keeping its thread and tag; a message not held is not found."""
+        held = self._held(message, archived_code="is_inactive")
+        if isinstance(held, OperationResult):
+            return held
+        stored, current = held
+        plain = text.plain_text() if isinstance(text, MultilingualText) else text
+        stored.messages[message.message_id] = replace(current, text=plain, blocks=tuple(blocks))
+        return OperationResult.success(message)
+
+    async def pin(self, message: MessageReference) -> OperationResult[None]:
+        """Pin the held message; one already pinned counts as pinned."""
+        held = self._held(message, archived_code="is_archived")
+        if isinstance(held, OperationResult):
+            return held
+        stored, _ = held
+        if message.message_id not in stored.pinned:
+            stored.pinned.append(message.message_id)
+        return OperationResult.success()
+
+    async def find_own_message(
+        self, conversation: ConversationReference, tag: MessageTag, *, max_messages: int
+    ) -> OperationResult[MessageReference | None]:
+        """Return the newest held message carrying ``tag`` among the ``max_messages`` newest, or ``None``."""
+        if max_messages < 1:
+            raise ValueError("max_messages must be at least 1")
+        stored = self._known(conversation)
+        if isinstance(stored, OperationResult):
+            return stored
+        newest = list(reversed(stored.messages.items()))[:max_messages]
+        for message_id, held in newest:
+            if held.tag == tag:
+                return OperationResult.success(
+                    MessageReference(
+                        system=WorkplaceSystem.SLACK,
+                        tenant=conversation.tenant,
+                        conversation_id=conversation.vendor_id,
+                        message_id=message_id,
+                    )
+                )
+        return OperationResult.success(None)
+
+    def _held(
+        self, message: MessageReference, *, archived_code: str
+    ) -> tuple[_StoredConversation, StoredMessage] | OperationResult[Any]:
+        if message.system is not WorkplaceSystem.SLACK:
+            return OperationResult.permanent_error(
+                f"Slack cannot reach a message on {message.system.value}", ErrorCode.UNSUPPORTED_OPERATION
+            )
+        conversation = ConversationReference(system=message.system, tenant=message.tenant, vendor_id=message.conversation_id)
+        stored = self._known(conversation)
+        if isinstance(stored, OperationResult):
+            return stored
+        if stored.archived:
+            return _not_writable(archived_code)
+        if not stored.member:
+            return _not_writable("not_in_channel")
+        current = stored.messages.get(message.message_id)
+        if current is None:
+            return OperationResult.error(
+                OperationStatus.NOT_FOUND, "Slack message not found: message_not_found", "message_not_found"
+            )
+        return stored, current
 
     async def account_ids_for(
         self, conversation: ConversationReference, emails: Sequence[str]

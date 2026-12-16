@@ -1,5 +1,6 @@
 """Domain types every incident subdomain works on."""
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime
@@ -407,6 +408,30 @@ class BindingKind(StrEnum):
     CHAT_CONVERSATION = "chat_conversation"
 
 
+_TAG_KIND = re.compile(r"[A-Za-z0-9_-]+")
+
+
+@dataclass(frozen=True)
+class MessageTag:
+    """What the bot marks one of its own messages with, so it can find the message again.
+
+    A platform carries it as message metadata (Slack: the event type and a flat
+    payload), never as text people read.
+
+    Attributes:
+        kind: What the message is (``incident_card``): letters, digits, ``_`` and ``-``.
+        incident_id: The incident the message belongs to.
+    """
+
+    kind: str
+    incident_id: str
+
+    def __post_init__(self) -> None:
+        if not _TAG_KIND.fullmatch(self.kind):
+            raise ValueError(f"kind must be letters, digits, '_' or '-', got {self.kind!r}")
+        _require_text(self, "incident_id")
+
+
 @dataclass(frozen=True)
 class IncidentBinding:
     """One place responders work an incident, a child record of the incident.
@@ -425,6 +450,8 @@ class IncidentBinding:
         bound_at: When it was bound, timezone-aware.
         url: A link to the place, a hint only.
         archived_at: When the place was replaced, timezone-aware; ``None`` while active.
+        card: The incident card the bot keeps current in this place (decisions/incident-management.md,
+            the incident card), a message in the same conversation; ``None`` while none is posted.
     """
 
     incident_id: str
@@ -437,6 +464,7 @@ class IncidentBinding:
     bound_at: datetime
     url: str | None = None
     archived_at: datetime | None = None
+    card: MessageReference | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, BindingKind):
@@ -447,6 +475,27 @@ class IncidentBinding:
             if "#" in getattr(self, name):
                 raise ValueError(f"{name} must not contain '#', which separates the parts of the binding key")
         _require_aware(self, "bound_at", "archived_at")
+        if self.card is not None and not card_belongs_to(self, self.card):
+            raise ValueError("card must be a message in the binding's own conversation, system and tenant")
+
+
+def require_message_in(conversation: ConversationReference, message: MessageReference) -> None:
+    """Refuse ``message`` when it is not in ``conversation``; shared by every ``IncidentConversation``.
+
+    Raises:
+        ValueError: ``message`` names another system, tenant or conversation.
+    """
+    if (message.system, message.tenant, message.conversation_id) != (
+        conversation.system,
+        conversation.tenant,
+        conversation.vendor_id,
+    ):
+        raise ValueError("thread must be a message in the conversation posted to")
+
+
+def card_belongs_to(binding: IncidentBinding, card: MessageReference) -> bool:
+    """Whether ``card`` is a message in the conversation ``binding`` names."""
+    return (card.system, card.tenant, card.conversation_id) == (binding.system, binding.tenant, binding.vendor_id)
 
 
 class TimelineEntryKind(StrEnum):

@@ -129,6 +129,8 @@ class SlackSettings(ConfigurationSlice):
     not_writable_errors: list[str] = Field(
         default=[
             "is_archived",
+            # chat.update's answer in a frozen or archived channel.
+            "is_inactive",
             "not_in_channel",
             "restricted_action",
             "restricted_action_read_only_channel",
