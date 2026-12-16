@@ -132,8 +132,9 @@ resource "aws_dynamodb_table" "sre_bot_webhook_inbox" {
 }
 
 # Managed content: every version of every managed kind's items (decisions/managed-content.md).
-# item_key is '<kind>#<scope>#<item id>' and version_key 'v#<zero-padded n>': a write creates the
-# next version only if it is absent, so of two concurrent writers one stores and the other is told,
+# item_key is '<kind>#<scope>#<item id>' and version_key 'v#' plus the version number in six digits
+# ('v#000001'), so keys sort in version order up to 999999, past which a write is refused; a write
+# creates the next version only if it is absent, so of two concurrent writers one stores and the other is told,
 # and the latest version is a descending read. Versions are never updated in place; a deletion is
 # a tombstone version. A kind with a time-based expiry (declared time off) sets expires_at (epoch
 # seconds) on each version. Kinds keep versions longer than 35 days, so it is backed up.

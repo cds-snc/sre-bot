@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T16:25:00Z'
+updated_date: '2026-12-16T17:27:00Z'
 labels:
   - content
 milestone: m-7
@@ -31,4 +32,5 @@ WHY. managed-content.md: every managed kind is written through one service that 
 - [ ] #2 A write refused by the model, the set check or the permission stores nothing and is audited (a permission refusal is the authorizer's decision event); an applied write appends a version and an AU-3 audit event; a failed audit write keeps the write and logs ERROR
 - [ ] #3 Restore appends a copy of an old version and a deletion is restorable; export writes the latest items in the kind's provisioned shape
 - [ ] #4 Gates: ruff, targeted tests, make checks (import contracts, settings ownership, package shape, test seams, fake coverage), mypy (no new errors in touched files), full pytest
+- [ ] #5 A version key is v# and six digits (v#000001); a write that would pass version 999999 is refused and stores nothing (decisions/managed-content.md)
 <!-- AC:END -->

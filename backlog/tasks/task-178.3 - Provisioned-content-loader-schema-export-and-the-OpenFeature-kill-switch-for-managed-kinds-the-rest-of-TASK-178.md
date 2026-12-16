@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T16:25:00Z'
-updated_date: '2026-12-16T16:27:00Z'
+updated_date: '2026-12-16T17:27:00Z'
 labels:
   - content
 milestone: m-7
@@ -14,6 +14,7 @@ dependencies:
   - TASK-145
   - TASK-165.4
   - TASK-167
+  - TASK-178.2
 references:
   - decisions/provisioned-content.md
   - decisions/organisation-content.md
