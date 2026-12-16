@@ -4,7 +4,7 @@ title: 'Records contract: point reads and table queries are strongly consistent'
 status: Done
 assignee: []
 created_date: '2026-12-16T17:10:00Z'
-updated_date: '2026-12-16T17:27:00Z'
+updated_date: '2026-12-16T17:56:00Z'
 labels:
   - platform
   - records
@@ -25,7 +25,7 @@ The records contract (app/contracts/records/store.py, decisions/cloud-portabilit
 - [x] #1 RecordStore's docstring states that get and a table query are strongly consistent as of their start and that an index query may be eventually consistent
 - [x] #2 The DynamoDB adapter sends ConsistentRead=True on get_item and on a Query without an index, and never on an index Query (test)
 - [x] #3 decisions/cloud-portability.md contract 4 states the read consistency rule with its sources and a dated Changes line
-- [x] #4 ruff, the make checks, mypy and the targeted tests pass, output in the notes
+- [x] #4 ruff, the make checks and the targeted tests pass; mypy adds no error to the baseline (28 errors in 8 files, all in infrastructure/i18n and legacy modules/, which CI does not type-check); output in the notes
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -38,6 +38,8 @@ The records contract (app/contracts/records/store.py, decisions/cloud-portabilit
 
 <!-- SECTION:NOTES:BEGIN -->
 AC #1: RecordStore docstring (contracts/records/store.py) gains the read consistency paragraph. AC #2: infrastructure/records/service.py get_item(ConsistentRead=True); a Query without an index sets ConsistentRead=True, an index Query never does (a GSI refuses it). Tests: test_get_reads_strongly_consistent, test_table_query_reads_strongly_consistent, test_index_query_does_not_ask_for_a_consistent_read (failed first, then pass). The in-memory store already reads its latest state, unchanged. AC #3: cloud-portability.md contract 4 'Read consistency' paragraph with sources read 2026-12-16 and the 2026-12-16 Changes line; Lane A line in doc-11's open decisions first (Lane B, row 18.L14 TASK-208.3, 2026-12-16). AC #4 evidence (2026-12-16, from app/, uv run --no-sync): ruff check . -> All checks passed!; pytest tests/unit/infrastructure/records tests/unit/features/incident/core -> 2109 passed; lint-imports -> Contracts: 20 kept, 0 broken; check_settings_key_ownership OK; check_package_shape OK (2 baselined); check_test_seams OK (35 + 3 baselined); check_task_references OK (88 baselined); mypy . (under flock) -> Found 28 errors in 8 files, all pre-existing and unrelated (infrastructure/i18n/resolvers.py 4, infrastructure/i18n/service.py 11, modules/role/role.py 1, modules/webhooks/* 12), none in a file this task changes. Full pytest runs in CI. Blast radius on merge: every table get and table query of every feature reads the latest committed write at twice the read units (all tables PAY_PER_REQUEST); one revert undoes it. Webhooks: the change reaches the webhooks' record reads too, so it should merge before the webhooks holiday pause (2026-12-18), or wait until 2027-01-12. No change notice: callers gain a stronger guarantee and nothing to act on.
+
+mypy baseline (Copilot review on #2026): AC #4 now names the verification done. The 28 errors in 8 files are on main as they are here: the venv matches the lock (uv sync --locked --dry-run: Would make no changes), CI runs no mypy, and 13 Done tasks (TASK-207.1, 207.3, 145.10.4.2, 131.2.1, 37.6.1.2.1 among them) record the same 'Found 28 errors in 8 files'. They are pre-existing and unrelated, left for their own task (CLAUDE.md: called out, not fixed opportunistically).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
