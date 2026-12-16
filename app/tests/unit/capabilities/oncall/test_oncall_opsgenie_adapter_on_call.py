@@ -15,7 +15,7 @@ import pytest
 from pydantic import SecretStr
 
 from capabilities.oncall.adapters.opsgenie import OpsgenieSource
-from capabilities.oncall.domain import OPSGENIE, OnCallPerson, ScheduleReference
+from capabilities.oncall.domain import OPSGENIE, OnCallPerson, SchedulePurpose, ScheduleReference
 from contracts.operations.codes import ErrorCode
 from contracts.operations.status import OperationStatus
 from integrations.opsgenie.settings import OpsGenieSettings, OpsGenieTenant
@@ -208,6 +208,17 @@ async def test_get_schedule_is_unsupported() -> None:
 
     assert result.status is OperationStatus.PERMANENT_ERROR
     assert result.error_code == ErrorCode.UNSUPPORTED_OPERATION
+    assert edge.requests == []
+
+
+@pytest.mark.parametrize("configured", [True, False], ids=["configured", "no-tenant"])
+async def test_schedule_purpose_is_on_call_without_a_request(configured: bool) -> None:
+    edge = _answering({})
+
+    result = await _source(edge, configured=configured).schedule_purpose(REFERENCE)
+
+    assert result.status is OperationStatus.SUCCESS
+    assert result.data is SchedulePurpose.ON_CALL
     assert edge.requests == []
 
 

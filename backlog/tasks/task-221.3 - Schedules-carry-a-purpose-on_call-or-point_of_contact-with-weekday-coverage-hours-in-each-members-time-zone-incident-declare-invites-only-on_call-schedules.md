@@ -7,7 +7,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-15T21:49:00Z'
-updated_date: '2026-12-16T15:24:00Z'
+updated_date: '2026-12-16T15:35:00Z'
 labels:
   - oncall
   - capabilities
@@ -322,4 +322,6 @@ Handbook and the website's ATC-ROTATION.md are their owners' content: no edit he
 2026-12-16 (human): the ATC group handle is cl-atc-website (was canadalogin-website-atc), following the cl-oncall-<role> handles of the Opsgenie mappings; renamed in TASK-221.2's PR (rotation file cl-atc-website.json). Read the old handle in this task's description as the new one.
 
 2026-12-16 (human, H137): plan v2 approved, all as recommended, G1-G3 included. AC #3 reworded (projects both purposes; in a coverage gap the group keeps its person, since Slack cannot empty a usergroup) and AC #4 reworded (the reader's own zone through Slack date tokens, replacing a configured team zone). Canadian provinces changed time-zone rules in 2026, not all alike (tzdata 2026e: America/Edmonton and Yellowknife UTC-6 all year): offsets only from ZoneInfo, tests derive from it. Subtasks TASK-221.3.1 and TASK-221.3.2 created; TASK-83.18 created for a person's working time zone.
+
+2026-12-16 (TASK-221.3.1 review, human): the fail-closed rule's logging is settled as in TASK-221.3.1's notes: a point_of_contact skip is INFO incident_declare_on_call_skipped; a failed purpose read is WARNING incident_declare_on_call_failed (observability.md levels; same event as a failed on_call_now). TASK-221.3.2 removes the oncall.md Migration line tolerating on_call_now without coverage.
 <!-- SECTION:NOTES:END -->

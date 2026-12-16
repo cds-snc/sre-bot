@@ -21,7 +21,7 @@ scope: Who is on call or on point-of-contact duty, where schedules come from, ho
 
 **Purpose and coverage belong to the roster, and each source answers them.** Purpose, coverage hours and members' zones are fields of the roster's model: the rotation file now, a managed record once rosters are managed content ([organisation-content.md](organisation-content.md), [managed-content.md](managed-content.md)), where changing a purpose is a permission-checked, audited write. A roster without a valid purpose fails validation. A `ScheduleReference` stays a system and an id, so whoever edits a reference cannot make a schedule look like on-call; consumers ask `schedule_purpose(reference)`, and incident declare asks it before `on_call_now` and invites nobody unless the answer is a successful `on_call`. A vendor on-call source (Opsgenie, any successor) answers `on_call` for every schedule without a call; a vendor that hosts a point-of-contact schedule needs a provisioned mapping naming its purpose before declare reads it.
 
-**"On call now" means covered now.** Outside a rotation's coverage hours `on_call_now` is empty, not an error, and `coverage_resumes` says when coverage starts again, as PagerDuty's restrictions "create coverage gaps in a schedule when no one is on call" ([PagerDuty schedule basics](https://support.pagerduty.com/main/docs/schedule-basics)). Every consumer reads one meaning: a business-hours on-call rotation invites nobody at night and says so. The usergroup sync writes nothing in a gap and keeps the group's last person, since Slack cannot empty a usergroup (`usergroups.users.update` answers `no_users_provided`, [Slack usergroups.users.update](https://docs.slack.dev/reference/methods/usergroups.users.update)); the group changes when the next person is first covered.
+**"On call now" means covered now.** Outside a rotation's coverage hours `on_call_now` is empty, not an error, and `coverage_resumes` says when coverage starts again, as PagerDuty's restrictions "create coverage gaps in a schedule when no one is on call" ([PagerDuty schedule basics](https://docs.pagerduty.com/incident-management/schedules/schedule-basics), legacy schedules). Every consumer reads one meaning: a business-hours on-call rotation invites nobody at night and says so. The usergroup sync writes nothing in a gap and keeps the group's last person, since Slack cannot empty a usergroup (`usergroups.users.update` answers `no_users_provided`, [Slack usergroups.users.update](https://docs.slack.dev/reference/methods/usergroups.users.update)); the group changes when the next person is first covered.
 
 **A self-managed rotation names its zone.** Each rotation file names an IANA `time_zone` and its `rotation_start` as local time in that zone, both required and checked at boot, as RFC 5545 pairs a local start with a TZID ([RFC 5545 §3.3.5](https://www.rfc-editor.org/rfc/rfc5545)) and as Opsgenie and GoAlert require a schedule's zone. Every shift starts at that local time across daylight saving; a local start missing on a given day takes the offset before the gap and a repeated one its first occurrence. An instant is placed by its absolute time.
 
@@ -51,11 +51,12 @@ scope: Who is on call or on point-of-contact duty, where schedules come from, ho
 
 ## Migration
 
-Tickets: TASK-146 (the capability, `oncall_sync` over it, incident declare through it), after TASK-25.6 (Opsgenie client) and TASK-114 (the capabilities directory and shape check). TASK-123 and TASK-124.2 are superseded by it.
+Tickets: TASK-146 (the capability, `oncall_sync` over it, incident declare through it), after TASK-25.6 (Opsgenie client) and TASK-114 (the capabilities directory and shape check). TASK-123 and TASK-124.2 are superseded by it. TASK-221 (purpose, coverage hours, overrides, declared time off and the CanadaLogin website ATC cutover).
 
 Tolerated until then:
 - `packages/oncall_sync` holding its own Opsgenie adapter and `ports.py` (TASK-146.2);
 - the product catalog holding an Opsgenie-specific schedule value and the legacy declare flow calling Opsgenie directly.
+- a self-managed `on_call_now` answering the week's assignee at every hour, with no coverage hours, no member zones and no `coverage_resumes`, so the usergroup sync logs a WARNING rather than an INFO gap (TASK-221).
 
 **Changes:**
 - 2026-10-09: Accepted (TASK-146). On-call is a capability with two schedule sources; rotations are a source, not a capability; Opsgenie's end is a one-adapter change.

@@ -7,7 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T15:15:00Z'
-updated_date: '2026-12-16T15:15:00Z'
+updated_date: '2026-12-16T15:35:00Z'
 labels:
   - oncall
   - capabilities
@@ -32,6 +32,7 @@ WHY. A shift covers the whole week, so the capability cannot tell that the Canad
 - [ ] #4 /sre rotations view shows each shift's coverage hours in the member's zone with its abbreviation and, for a reader in another zone, the same window as Slack date tokens; offsets only from ZoneInfo, tests derive from it
 - [ ] #5 The view's strings come from the capability's EN/FR catalogue in the opener's locale; decisions/i18n.md records the rule for times shown to a reader (G2)
 - [ ] #6 Gates: ruff, targeted tests, make checks, mypy (no new errors in touched files), full pytest
+- [ ] #7 decisions/oncall.md's Migration no longer tolerates a self-managed on_call_now without coverage hours, member zones or coverage_resumes
 <!-- AC:END -->
 
 ## Implementation Plan

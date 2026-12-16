@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-16T15:14:00Z'
-updated_date: '2026-12-16T15:24:00Z'
+updated_date: '2026-12-16T15:35:00Z'
 labels:
   - oncall
   - capabilities
@@ -71,6 +71,8 @@ Tests (failing first):
 
 <!-- SECTION:NOTES:BEGIN -->
 Built on main 52dad65b (after #2020 and #2021) in clone /home/vscode/clones/oc22131impl-150909. Deviation from plan step 5: the in-memory fake takes a rotation's purpose from its seeded schedule instead of a separate purposes mapping (Opsgenie answers on_call), so the fake cannot disagree with the schedules it serves. A purpose read that fails logs incident_declare_on_call_failed (the existing event, with schedule_system and schedule_id); a point_of_contact answer logs incident_declare_on_call_skipped (schedule_system, schedule_id, purpose, reason not_on_call_purpose); the notice declare.post.on_call_unavailable is reused (OQ-B). get_schedule now copies the loaded schedule with dataclasses.replace so purpose carries through. Gates: ruff check and format; lint-imports 20 kept; settings ownership, package shape, test seams, task references, fake coverage, content schemas OK; mypy 28 errors in 8 files (baseline, none in touched files); full pytest 11109 passed, 8 skipped (log /workspace/tmp/task-221.3.1/pytest-full.log). Change notice in the PR body (no action needed).
+
+2026-12-16 program-scope review after #2022 opened (human): (1) Logging, against the plan's fail-closed rule: a point_of_contact answer logs incident_declare_on_call_skipped at INFO (reason not_on_call_purpose, purpose); a purpose read that fails logs incident_declare_on_call_failed at WARNING with its error code, the event TASK-146.3 already logs for a failed on_call_now. observability.md: INFO is a state change, WARNING degraded-but-handled, and alerts match on $.event, so source failures stay one event and expected skips never raise a warning. The plan's 'each logs incident_declare_on_call_skipped' is superseded by this. (2) oncall.md Migration names TASK-221 and tolerates on_call_now without coverage until TASK-221.3.2 (governance.md: an applies: target record lists what the code does not do yet). (3) people-and-accounts.md names the epic TASK-83, records Google Calendar's per-user timezone as excluded (readable only as that person; service-accounts.md delegates only as the bot's user); TASK-83.18 AC #3 now covers managed roster records. (4) Copilot: a test that Opsgenie's schedule_purpose answers on_call with no request, configured or not.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
