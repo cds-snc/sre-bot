@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T16:25:00Z'
-updated_date: '2026-12-16T16:49:00Z'
+updated_date: '2026-12-16T19:19:00Z'
 labels:
   - oncall
   - capabilities
@@ -38,4 +38,6 @@ Slice D of the TASK-221.4 plan v1 (approved 2026-12-16, human). API first (D6): 
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-16 (TASK-221.3.2 E3, human H144): the view gives each shift its own section block (Slack's section text holds at most 3000 characters); AC #3's swapped-week mark and departed-member flag go in that shift's block.
+
+2026-12-16 (TASK-178.2 decision F5, human): the routes follow errors-and-http.md Conditional requests: a strong ETag from the item's version, If-Match passed as based_on (412 PRECONDITION_FAILED when false or lost), a write without one recomputes then 409 WRITE_CONFLICT; Slack passes the version it showed.
 <!-- SECTION:NOTES:END -->

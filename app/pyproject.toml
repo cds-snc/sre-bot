@@ -54,6 +54,7 @@ webhooks = "capabilities.webhooks.plugin"
 audit = "capabilities.audit.plugin"
 cloud_accounts = "capabilities.cloud_accounts.plugin"
 notify_key_leak = "features.notify_key_leak.plugin"
+managed_content = "capabilities.managed_content.plugin"
 
 # Dependency cooldown (decisions/toolchain.md). A security fix inside the window:
 # docs/runbooks/lock-a-security-fix-inside-the-cooldown.md.
@@ -472,6 +473,7 @@ protected_modules = [
     "capabilities.audit.plugin",
     "capabilities.cloud_accounts.plugin",
     "features.notify_key_leak.plugin",
+    "capabilities.managed_content.plugin",
 ]
 allowed_importers = []
 unmatched_ignore_imports_alerting = "error"
@@ -535,13 +537,14 @@ forbidden_modules = ["slack_sdk", "slack_bolt"]
 id = "capability-layers"
 name = "(r) Capabilities are independent of each other, above the audit capability"
 # decisions/plugin-architecture.md: a capability may use another only through a layer below it and
-# only through that capability's api.py (contract s). Audit is the one shared lower layer; a new
-# capability joins the top layer here by review.
+# only through that capability's api.py (contract s). Audit is the shared bottom layer; cloud accounts
+# and managed content are shared layers above it, used by the top layer; a new capability joins the
+# top layer here by review.
 type = "layers"
 containers = ["capabilities"]
 layers = [
     "ai_writing | oncall | webhooks",
-    "cloud_accounts",
+    "cloud_accounts | managed_content",
     "audit",
 ]
 
@@ -560,6 +563,11 @@ forbidden_modules = [
     "capabilities.cloud_accounts.domain",
     "capabilities.cloud_accounts.providers",
     "capabilities.cloud_accounts.settings",
+    "capabilities.managed_content.domain",
+    "capabilities.managed_content.providers",
+    "capabilities.managed_content.service",
+    "capabilities.managed_content.settings",
+    "capabilities.managed_content.store",
 ]
 allow_indirect_imports = true
 

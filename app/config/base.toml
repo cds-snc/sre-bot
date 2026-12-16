@@ -458,6 +458,7 @@ sheet_id = ""
 # them off. A key switches only what the capability's plugin module registers, never its api.py.
 audit = true
 cloud_accounts = true
+managed_content = true
 
 [plugins.incident_response]
 "incident.comms" = true
@@ -571,3 +572,9 @@ upgrade_max_items = 1000
 observation_max_in_flight = 4
 observation_max_topic_arns = 10
 observation_max_topic_arn_chars = 320
+
+[managed_content]
+# The two tables of decisions/managed-content.md: a kind's retention picks one.
+versioned_table_name = "sre_bot_managed_content"
+expiring_table_name = "sre_bot_managed_content_expiring"
+write_attempts = 3

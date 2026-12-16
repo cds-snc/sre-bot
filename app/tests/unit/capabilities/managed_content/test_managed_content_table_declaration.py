@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from capabilities.managed_content.store import EXPIRY_ATTRIBUTE, managed_content_table
+
 pytestmark = pytest.mark.unit
 
 TERRAFORM = Path(__file__).resolve().parents[5] / "terraform" / "dynamodb.tf"
@@ -95,3 +97,20 @@ def test_the_expiring_table_expires_items_keeps_7_days_of_recovery_and_is_not_ba
     assert _recovery_days(resource) == 7
     assert f"aws_dynamodb_table.{EXPIRING}.arn" in _list("dynamodb_table_arns")
     assert f"aws_dynamodb_table.{EXPIRING}.arn" in _list("dynamodb_backup_excluded_arns")
+
+
+@pytest.mark.parametrize("table", [VERSIONED, EXPIRING])
+def test_the_store_declares_the_same_key_as_the_deployed_table(table: str) -> None:
+    """The version store's RecordTable names the hash and range keys terraform provisions, with no index."""
+    declared = managed_content_table(table)
+    resource = _resource(table)
+
+    assert re.search(rf'^  hash_key\s*=\s*"{declared.key.partition}"$', resource, re.MULTILINE)
+    assert re.search(rf'^  range_key\s*=\s*"{declared.key.sort}"$', resource, re.MULTILINE)
+    assert dict(declared.indexes) == {}
+
+
+def test_the_store_writes_its_expiry_to_the_expiring_tables_ttl_attribute() -> None:
+    """The attribute the store sets on an expiring kind's versions is the one the TTL reads."""
+    assert EXPIRY_ATTRIBUTE == "expires_at"
+    assert TTL.search(_resource(EXPIRING))
