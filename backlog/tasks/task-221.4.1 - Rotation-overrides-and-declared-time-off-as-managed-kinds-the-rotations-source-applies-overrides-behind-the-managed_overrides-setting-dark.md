@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T16:25:00Z'
-updated_date: '2026-12-16T17:37:00Z'
+updated_date: '2026-12-16T19:19:00Z'
 labels:
   - oncall
   - capabilities
@@ -39,4 +39,6 @@ Slice C of the TASK-221.4 plan v1 (approved 2026-12-16, human; plan tmp/task-221
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-16 (TASK-178.1 review, human): declared time off and rotation overrides both have a time-based expiry, so their versions live in sre_bot_managed_content_expiring (7-day recovery, no backups).
+
+2026-12-16 (TASK-178.2 decisions F3, F5, human): keys follow the managed-content layout (partition <owner>/<kind>#<scope>, version key <item id>#v#000001): overrides scope = rotation handle, item id = shift start date (YYYY-MM-DD); time off scope = team, item id = <user>-<n>; ids are lowercase file names, unique per kind. Each swap and time-off edit passes based_on (the live version shown, 0 when absent), so two concurrent swaps end with one written and the other PRECONDITION_FAILED. Build writers with build_managed_writer(kind, services) from capabilities.managed_content.api; the kind's object check is the D5 self-service rule.
 <!-- SECTION:NOTES:END -->
