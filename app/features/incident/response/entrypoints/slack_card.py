@@ -8,7 +8,8 @@ once the incident is closed) and Details / Détails, and a context line pointing
 ``/sre incident help``. The control buttons carry the incident's id as their value and no
 style (Slack keeps primary for one confirming action per set); their listeners are in
 ``slack_card_actions.py``. Bot-written labels carry every language of the conversation
-in order, joined by " / " when they fit (``slack_labels.capped_label``); lines carry
+in order, joined by " / " when they fit (``slack_labels.capped_label``), the severity
+line included (its level once, in the first language's punctuation); other lines carry
 one line per language; what people wrote (the title) and links appear once
 (decisions/languages.md). The notification text is the title.
 
@@ -58,8 +59,7 @@ class SlackCardRenderer:
         """Lay ``card`` out with its labels in ``languages``, in order."""
         blocks: list[Mapping[str, object]] = [_header(card.title)]
         if card.severity is not None:
-            severity = severity_label(card.severity)
-            blocks.append(_section(_lines(languages, "severity", severity=severity)))
+            blocks.append(_section(_severity_line(severity_label(card.severity), languages)))
         blocks.append({"type": "section", "fields": _fields(card, languages)})
         if card.source_alert is not None:
             blocks.append(_section(_source_alert(card.source_alert, languages)))
@@ -134,6 +134,13 @@ def _control_buttons(card: IncidentCard, languages: Sequence[str]) -> list[dict[
         }
         for action_id, key in controls
     ]
+
+
+def _severity_line(severity: str, languages: Sequence[str]) -> str:
+    """One warning line: the label in every language, the level once, in the first language's punctuation."""
+    label = _label(languages, f"{CARD_DOMAIN}.severity_label", cap=SLACK_FIELD_CAP)
+    full_key = f"{CARD_DOMAIN}.severity"
+    return t(full_key, languages[0], full_key, label=label, severity=severity)
 
 
 def _label(languages: Sequence[str], full_key: str, *, cap: int) -> str:

@@ -177,7 +177,7 @@ incident_response:
   stale.button.ignore: "Ignorer"
   stale.ignored: "{user} a ignoré ce rappel. Il peut revenir tant que personne ne publie dans ce canal."
   stale.ignore_failed: "Je n'ai pas pu mettre à jour ce rappel. Veuillez réessayer."
-  card.severity: ":rotating_light: *Gravité : {severity}*"
+  card.severity: ":rotating_light: *{label} : {severity}*"
   card.status: "Statut"
   card.source_alert: "Alerte d'origine"
   card.view_alert: "Voir l'alerte"

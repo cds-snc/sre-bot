@@ -91,14 +91,18 @@ def test_the_card_opens_with_the_title_as_its_header() -> None:
     assert blocks[0] == {"type": "header", "text": {"type": "plain_text", "text": "Payments down"}}
 
 
-def test_a_rated_severity_shows_as_the_warning_section_in_every_language() -> None:
+def test_a_rated_severity_shows_as_one_warning_line_with_every_language_in_its_label() -> None:
     blocks = _render(_incident(severity=Severity.SEV2))
 
     warning = blocks[1]
     assert warning["type"] == "section"
-    english, french = warning["text"]["text"].split("\n")
-    assert "SEV-2" in english and "Severity" in english
-    assert "SEV-2" in french and "Gravité" in french
+    assert warning["text"]["text"] == ":rotating_light: *Severity / Gravité: SEV-2*"
+
+
+def test_the_severity_line_takes_the_first_languages_punctuation() -> None:
+    blocks = _render(_incident(severity=Severity.SEV2), ("fr-FR", "en-US"))
+
+    assert blocks[1]["text"]["text"] == ":rotating_light: *Gravité / Severity : SEV-2*"
 
 
 def test_an_unrated_incident_has_no_severity_section() -> None:

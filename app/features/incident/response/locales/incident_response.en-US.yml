@@ -177,7 +177,7 @@ incident_response:
   stale.button.ignore: "Ignore"
   stale.ignored: "{user} has ignored this reminder. It can come back while nobody posts in this channel."
   stale.ignore_failed: "I could not update this reminder. Please try again."
-  card.severity: ":rotating_light: *Severity: {severity}*"
+  card.severity: ":rotating_light: *{label}: {severity}*"
   card.status: "Status"
   card.source_alert: "Source alert"
   card.view_alert: "View the alert"
