@@ -20,6 +20,7 @@ from features.incident.core.api import (
     IncidentListProjection,
     IncidentListRebuild,
     IncidentReport,
+    IncidentStore,
     IncidentTranscriptReader,
     LegacyRolesReader,
     PlacementScheduleLookup,
@@ -186,6 +187,31 @@ def response_event_sink() -> ResponseEventSink:
     return SentinelResponseEventSink()
 
 
+def card_projector(
+    incidents: IncidentStore,
+    conversations: IncidentConversation,
+    claims_port: Claims,
+    languages: LanguagePolicy,
+    renderer: CardRenderer,
+) -> CardProjector:
+    """Return the projector that posts and refreshes incident cards over the scope's stores.
+
+    Built whatever ``[incident_response] card_enabled`` says: the flag gates only a
+    declare creating a card, so a card that exists keeps being refreshed and threaded
+    under after the flag is turned off (decisions/incident-management.md).
+    """
+    settings = get_incident_response_settings()
+    return CardProjector(
+        incidents=incidents,
+        conversations=conversations,
+        claims=claims_port,
+        renderer=renderer,
+        languages=languages,
+        lookup_messages=settings.card_lookup_messages,
+        refresh_attempts=settings.card_refresh_attempts,
+    )
+
+
 def declare_ports(
     records: RecordStore,
     claims_store: ConditionalWriteStore,
@@ -203,17 +229,9 @@ def declare_ports(
     chat = ChatSurface(incident_conversation(), tenant=slack_tenant, languages=languages) if slack_tenant is not None else None
     incidents = build_incident_store(records, systems, get_incident_core_settings())
     claims_port = claims(claims_store)
-    settings = get_incident_response_settings()
     cards = None
-    if chat is not None and card_renderer is not None and settings.card_enabled:
-        cards = CardProjector(
-            incidents=incidents,
-            conversations=chat.conversations,
-            claims=claims_port,
-            renderer=card_renderer,
-            languages=languages,
-            lookup_messages=settings.card_lookup_messages,
-        )
+    if chat is not None and card_renderer is not None and get_incident_response_settings().card_enabled:
+        cards = card_projector(incidents, chat.conversations, claims_port, languages, card_renderer)
     return DeclarePorts(
         incidents=incidents,
         reports=incident_report(),

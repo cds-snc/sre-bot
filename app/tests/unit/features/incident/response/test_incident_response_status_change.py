@@ -12,6 +12,7 @@ command check or a failed record write writes nothing else; a failed follower
 write is reported and the rest still run.
 """
 
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Self
@@ -28,9 +29,11 @@ from features.incident.core.adapters.in_memory import (
     InMemoryIncidentReport,
     InMemoryIncidentStore,
 )
-from features.incident.core.api import ConversationReference, Incident, MessageReference, ReportReference
+from features.incident.core.api import ConversationReference, Incident, IncidentBinding, MessageReference, ReportReference
+from features.incident.response.service.card import CardProjector
 from features.incident.response.service.status import StageOutcome, StatusChange, change_status
 from tests.factories.incident import GOOGLE_TENANT, binding_on, incident_on, slack_conversation
+from tests.factories.incident_card import bind_with_card, card_projector
 
 pytestmark = pytest.mark.unit
 
@@ -61,7 +64,9 @@ class _Ports:
             report = created.data
         return cls(reports, report)
 
-    async def change(self, status: IncidentStatus = IncidentStatus.CLOSED) -> OperationResult[StatusChange]:
+    async def change(
+        self, status: IncidentStatus = IncidentStatus.CLOSED, *, cards: CardProjector | None = None
+    ) -> OperationResult[StatusChange]:
         return await change_status(
             self.incidents,
             self.reports,
@@ -71,6 +76,7 @@ class _Ports:
             status,
             at=AT,
             notice=NOTICE,
+            cards=cards,
         )
 
     async def stored_status(self) -> IncidentStatus:
@@ -84,6 +90,17 @@ class _Ports:
 
     def posts(self) -> tuple[str, ...]:
         return tuple(self.conversations.posts_in(slack_conversation(CHANNEL_ID)))
+
+
+class _FailingBindingList(InMemoryIncidentStore):
+    """Fails the binding listing, as a throttled read, once ``failing`` is set."""
+
+    failing = False
+
+    async def list_bindings(self, incident_id: str) -> OperationResult[Sequence[IncidentBinding]]:
+        if self.failing:
+            return OperationResult.transient_error("throttled")
+        return await super().list_bindings(incident_id)
 
 
 def _changed(result: OperationResult[StatusChange]) -> StatusChange:
@@ -323,3 +340,55 @@ async def test_the_notice_goes_to_the_records_conversation() -> None:
 
     assert ports.posts() == (NOTICE,)
     assert ports.conversations.posts_in(slack_conversation("C0SIDE")) == ()
+
+
+async def test_with_a_card_the_card_is_refreshed_then_the_notice_replies_in_its_thread() -> None:
+    ports = await _Ports.seeded()
+    card = await bind_with_card(ports.incidents, ports.conversations, CHANNEL_ID, INCIDENT_ID)
+
+    change = _changed(await ports.change(IncidentStatus.IN_PROGRESS, cards=card_projector(ports.incidents, ports.conversations)))
+
+    assert ports.conversations.message(card).text == "Incident inc-1 | In Progress"
+    assert ports.conversations.replies_to(card) == (NOTICE,)
+    assert ports.posts() == ("Incident inc-1 | Open", NOTICE)
+    assert (change.card.outcome, change.card_message) == (StageOutcome.DONE, card)
+
+
+async def test_with_cards_but_no_card_the_notice_stays_top_level() -> None:
+    ports = await _Ports.seeded()
+
+    change = _changed(await ports.change(cards=card_projector(ports.incidents, ports.conversations)))
+
+    assert ports.posts() == (NOTICE,)
+    assert change.card.outcome is StageOutcome.SKIPPED
+    assert change.card_message is None
+
+
+async def test_a_failed_refresh_is_reported_and_the_notice_posts_on_its_own() -> None:
+    ports = await _Ports.seeded()
+    store = _FailingBindingList()
+    store.seed(ports.incident)
+    ports.incidents = store
+    await bind_with_card(ports.incidents, ports.conversations, CHANNEL_ID, INCIDENT_ID)
+    store.failing = True
+
+    change = _changed(await ports.change(cards=card_projector(ports.incidents, ports.conversations)))
+
+    assert change.card.outcome is StageOutcome.FAILED
+    assert ports.posts()[-1] == NOTICE
+    assert change.channel.outcome is StageOutcome.DONE
+
+
+async def test_a_refused_card_edit_fails_the_card_stage_and_the_notice_still_replies_under_the_card() -> None:
+    ports = await _Ports.seeded()
+    card = await bind_with_card(ports.incidents, ports.conversations, CHANNEL_ID, INCIDENT_ID)
+
+    class RefusesEdits(InMemoryIncidentConversation):
+        async def update(self, message, text, **kwargs):  # type: ignore[no-untyped-def,override]
+            return OperationResult.transient_error("rate limited", "ratelimited")
+
+    refusing = RefusesEdits(open_ids=[CHANNEL_ID])
+    change = _changed(await ports.change(IncidentStatus.IN_PROGRESS, cards=card_projector(ports.incidents, refusing)))
+
+    assert (change.card.outcome, change.card.error_code, change.card_message) == (StageOutcome.FAILED, "ratelimited", card)
+    assert ports.conversations.replies_to(card) == (NOTICE,)

@@ -38,9 +38,11 @@ from features.incident.core.adapters.in_memory import (
     InMemoryIncidentStore,
 )
 from features.incident.core.api import ConversationReference, Incident, IncidentChanges, MessageReference
+from features.incident.response.service.card import CardProjector
 from features.incident.response.service.fields import FieldsChange, update_fields
 from features.incident.response.service.status import StageOutcome
 from tests.factories.incident import incident_on, slack_conversation
+from tests.factories.incident_card import bind_with_card, card_projector
 
 pytestmark = pytest.mark.unit
 
@@ -67,6 +69,7 @@ async def _update(
     by: str = USER_ID,
     security_flag_change_roles: tuple[IncidentRole, ...] = (IncidentRole.INCIDENT_COMMANDER,),
     public_reminder: str | None = None,
+    cards: CardProjector | None = None,
 ) -> OperationResult[FieldsChange]:
     return await update_fields(
         store,
@@ -79,6 +82,7 @@ async def _update(
         notice=NOTICE,
         security_flag_change_roles=security_flag_change_roles,
         public_reminder=public_reminder,
+        cards=cards,
     )
 
 
@@ -551,3 +555,30 @@ async def test_a_failed_privacy_check_keeps_the_change_posts_no_reminder_and_is_
     assert _posts(conversations) == (NOTICE,)
     [failed] = [log for log in logs if log["event"] == "incident_fields_stage_failed"]
     assert (failed["stage"], failed["error_code"]) == ("public_reminder", "ratelimited")
+
+
+async def test_with_a_card_the_card_is_refreshed_and_the_notice_replies_in_its_thread() -> None:
+    store = _store()
+    conversations = InMemoryIncidentConversation(open_ids=[CHANNEL_ID])
+    card = await bind_with_card(store, conversations, CHANNEL_ID, INCIDENT_ID)
+    store.seed(replace(await _stored(store), title="Renamed"))
+
+    change = _changed(
+        await _update(store, conversations, IncidentChanges(severity=Severity.SEV1), cards=card_projector(store, conversations))
+    )
+
+    assert conversations.message(card).text == "Renamed | Open"
+    assert conversations.replies_to(card) == (NOTICE,)
+    assert change.card.outcome is StageOutcome.DONE
+
+
+async def test_with_a_card_the_public_channel_reminder_stays_top_level() -> None:
+    """The reminder asks people in the channel to act, so it is not hidden in the card's thread."""
+    store = _store()
+    conversations = InMemoryIncidentConversation(open_ids=[CHANNEL_ID])
+    card = await bind_with_card(store, conversations, CHANNEL_ID, INCIDENT_ID)
+
+    _changed(await _update(store, conversations, FLAG_ON, public_reminder=REMINDER, cards=card_projector(store, conversations)))
+
+    assert conversations.replies_to(card) == (NOTICE,)
+    assert _posts(conversations)[-1] == REMINDER

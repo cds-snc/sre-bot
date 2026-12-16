@@ -12,7 +12,9 @@ whose holder differs from what the modal showed, in role order, then the
 purpose's ``IC: ... / OL: ...`` line. Each failure is logged and reported in its
 stage and never rolls the record back. What the modal showed is the record's
 roles, or for an incident with no role on the record the legacy report's
-commander and lead (``read_incident_roles``).
+commander and lead (``read_incident_roles``). When the incident has a card, it is
+rebuilt from the record first (whatever the conversation's state: the refresh leaves an
+archived conversation as it is) and each announcement replies in its thread.
 """
 
 import re
@@ -30,11 +32,20 @@ from features.incident.core.api import (
     IncidentConversation,
     IncidentStore,
     LegacyRolesReader,
+    MessageReference,
     conversation_is_writable,
     find_incident_for_conversation,
     read_incident_roles,
 )
-from features.incident.response.service.status import StageOutcome, StageResult, stage_result
+from features.incident.response.service.card import CardProjector
+from features.incident.response.service.status import (
+    NO_CARD,
+    StageOutcome,
+    StageResult,
+    card_stage,
+    post_notice,
+    stage_result,
+)
 
 logger = structlog.get_logger()
 
@@ -53,6 +64,7 @@ class RolesChange:
     announced: tuple[IncidentRole, ...]
     announcements: StageResult
     purpose: StageResult
+    card: StageResult = NO_CARD
 
 
 def purpose_with_roles(purpose: str, incident_commander: str, operations_lead: str) -> str:
@@ -74,6 +86,7 @@ async def assign_roles(
     roles: Mapping[IncidentRole, str | None],
     *,
     announce: Callable[[IncidentRole, str], str | MultilingualText],
+    cards: CardProjector | None = None,
 ) -> OperationResult[RolesChange]:
     """Give the conversation's incident the five ``roles``, then announce the changes and rewrite the purpose.
 
@@ -84,6 +97,7 @@ async def assign_roles(
         conversation: The conversation the modal was opened from.
         roles: Each role's holder after the change; ``None`` unassigns it.
         announce: Renders the announcement of a role and its new holder, in the conversation's shared languages.
+        cards: Refreshes the incident's cards; ``None`` posts the announcements on their own.
 
     Returns:
         The committed change with each follower's outcome; the command check's
@@ -107,6 +121,7 @@ async def assign_roles(
     changed = tuple(
         (role, holder) for role in IncidentRole if (holder := roles.get(role)) is not None and holder != shown.get(role)
     )
+    card, card_message = await card_stage(cards, incident)
     writable = await conversation_is_writable(conversations, incident.conversation)
     if not writable.is_success:
         announcements = purpose = stage_result(writable)
@@ -115,10 +130,10 @@ async def assign_roles(
         announcements = purpose = StageResult(StageOutcome.SKIPPED, reason="not_writable")
         announced = ()
     else:
-        announced, announcements = await _announce(conversations, incident.conversation, changed, announce)
+        announced, announcements = await _announce(conversations, incident.conversation, changed, announce, card_message)
         purpose = await _purpose_stage(conversations, incident.conversation, incident)
 
-    for name, stage in (("announcements", announcements), ("purpose", purpose)):
+    for name, stage in (("card", card), ("announcements", announcements), ("purpose", purpose)):
         if stage.outcome is StageOutcome.FAILED:
             log.warning(
                 "incident_roles_stage_failed",
@@ -129,10 +144,11 @@ async def assign_roles(
     log.info(
         "incident_roles_assigned",
         announced=[role.value for role in announced],
+        card=card.outcome.value,
         announcements=announcements.outcome.value,
         purpose=purpose.outcome.value,
     )
-    return OperationResult.success(RolesChange(incident, announced, announcements, purpose))
+    return OperationResult.success(RolesChange(incident, announced, announcements, purpose, card))
 
 
 async def _announce(
@@ -140,12 +156,13 @@ async def _announce(
     conversation: ConversationReference,
     changed: tuple[tuple[IncidentRole, str], ...],
     announce: Callable[[IncidentRole, str], str | MultilingualText],
+    card: MessageReference | None,
 ) -> tuple[tuple[IncidentRole, ...], StageResult]:
-    """Post each changed role's announcement in role order; every post is tried and the first failure is reported."""
+    """Post each changed role's announcement in role order, under ``card`` when there is one; the first failure is reported."""
     announced: list[IncidentRole] = []
     failure = _DONE
     for role, holder in changed:
-        posted = await conversations.post(conversation, announce(role, holder))
+        posted = await post_notice(conversations, conversation, announce(role, holder), thread=card)
         if posted.is_success:
             announced.append(role)
         elif failure.outcome is not StageOutcome.FAILED:

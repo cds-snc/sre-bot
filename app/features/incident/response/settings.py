@@ -75,6 +75,7 @@ class IncidentResponseSettings(ConfigurationSlice):
         api_page_size_max: most incidents one page may ask for.
         card_enabled: whether a declare posts the incident card in place of its separate posts; default off.
         card_lookup_messages: newest messages read when looking for the bot's own card after an uncertain post.
+        card_refresh_attempts: most renders of each card one refresh makes, each from a fresh read of the record.
 
     Environment only (non-public values):
         INCIDENT_RESPONSE__HANDBOOK_ID.
@@ -151,6 +152,14 @@ class IncidentResponseSettings(ConfigurationSlice):
         default=50,
         ge=1,
         description="Newest conversation messages read when looking for the bot's own card after an uncertain post.",
+    )
+    card_refresh_attempts: int = Field(
+        default=3,
+        ge=1,
+        description=(
+            "Most renders of each incident card one refresh makes, each from a fresh read of the record; "
+            "a refresh out of attempts is logged and the next change renders the card again."
+        ),
     )
     handbook_id: str = env_only("Google Docs id of the incident management handbook.", "codespaces", default="")
     notify_management_placement_id: str = env_only(

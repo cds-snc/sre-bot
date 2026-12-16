@@ -43,7 +43,13 @@ from features.incident.core.api import (
 )
 from features.incident.core.api import translate as t
 from features.incident.response import providers
-from features.incident.response.entrypoints.scope import incident_scope, language_policy, shared_languages
+from features.incident.response.entrypoints.scope import (
+    incident_card_scope,
+    incident_scope,
+    language_policy,
+    shared_languages,
+)
+from features.incident.response.entrypoints.slack_card import SlackCardRenderer
 from features.incident.response.service.roles import RolesChange, assign_roles
 from features.incident.response.service.status import StageOutcome
 
@@ -157,7 +163,7 @@ def handle_roles_submission(ack: Callable[..., Any], body: dict[str, Any], clien
     ack()
 
     log = logger.bind(operation="incident_roles_submission", user_id=user_id, channel_id=channel_id)
-    with incident_scope(scopes, channel_id) as (incidents, conversation):
+    with incident_card_scope(scopes, channel_id, SlackCardRenderer()) as (incidents, conversation, cards):
         result = asyncio.run(
             assign_roles(
                 incidents,
@@ -169,6 +175,7 @@ def handle_roles_submission(ack: Callable[..., Any], body: dict[str, Any], clien
                     shared_languages(policy, conversation),
                     lambda language: _t("announcement", language, user=f"<@{holder}>", role=_t(f"name.{role.value}", language)),
                 ),
+                cards=cards,
             )
         )
     if not result.is_success or result.data is None:

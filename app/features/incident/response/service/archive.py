@@ -10,7 +10,9 @@ a successful archive.
 Joining is a step of the archive, never a gate: a channel the bot cannot join (a
 private channel it left) still has its incident closed, and the notice and the
 archive are skipped as ``not_joined``. A failed follower, notice or archive is
-reported in its stage and never rolls the record back.
+reported in its stage and never rolls the record back. When the incident has a card,
+the status change renders it closed before the archive, since an archived channel
+refuses edits, and both notices reply in its thread (decisions/incident-management.md).
 """
 
 from dataclasses import dataclass
@@ -30,7 +32,15 @@ from features.incident.core.api import (
     find_incident_for_conversation,
 )
 from features.incident.response.interfaces import ArchivedEvent, ArchiveEventSink
-from features.incident.response.service.status import StageOutcome, StageResult, StatusChange, change_status, stage_result
+from features.incident.response.service.card import CardProjector
+from features.incident.response.service.status import (
+    StageOutcome,
+    StageResult,
+    StatusChange,
+    change_status,
+    post_notice,
+    stage_result,
+)
 
 logger = structlog.get_logger()
 
@@ -59,6 +69,7 @@ async def archive_incident(
     at: datetime,
     status_notice: str | MultilingualText,
     archived_notice: str | MultilingualText,
+    cards: CardProjector | None = None,
 ) -> OperationResult[Archive]:
     """Close the conversation's incident and archive the conversation.
 
@@ -73,6 +84,7 @@ async def archive_incident(
         at: When the archive is asked for.
         status_notice: The status-change text posted to the conversation, rendered by the caller.
         archived_notice: The archived text posted before the archive, rendered by the caller.
+        cards: Refreshes the incident's cards; ``None`` posts both notices on their own.
 
     Returns:
         The committed archive with each stage's outcome; the command check's
@@ -87,13 +99,22 @@ async def archive_incident(
 
     join = stage_result(await conversations.join(conversation))
     changed = await change_status(
-        incidents, reports, projection, conversations, conversation, IncidentStatus.CLOSED, at=at, notice=status_notice
+        incidents,
+        reports,
+        projection,
+        conversations,
+        conversation,
+        IncidentStatus.CLOSED,
+        at=at,
+        notice=status_notice,
+        cards=cards,
     )
     if not changed.is_success or changed.data is None:
         return _failure(changed)
 
     if join.outcome is StageOutcome.DONE:
-        notice = stage_result(await conversations.post(conversation, archived_notice))
+        card = changed.data.card_message
+        notice = stage_result(await post_notice(conversations, conversation, archived_notice, thread=card))
         archived = stage_result(await conversations.archive(conversation))
     else:
         notice = archived = _NOT_JOINED

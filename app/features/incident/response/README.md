@@ -133,6 +133,18 @@ no platform: the caller passes a `DeclareRequest`, the ports (`DeclarePorts`, bu
   card's first thread reply. `entrypoints/slack_card.py` lays the card out and acknowledges its link
   buttons (`incident.response.card.report`, `incident.response.card.meet`); labels go through
   `entrypoints/slack_labels.py`'s `capped_label`, as do the stale notice's buttons.
+- The card's refresh (`CardProjector.refresh`, built by `providers.card_projector` whatever
+  `card_enabled` says; the entry points get it from `entrypoints/scope.py`'s `incident_card_scope`):
+  status (`change_status`, the close included), fields (`update_fields`) and roles (`assign_roles`)
+  rebuild every active card from the record after their write, then post their notice as a reply
+  under the primary card, or on their own when there is none. The refresh reads the record again
+  and renders again while the card would differ, at most `card_refresh_attempts` (default 3), and
+  logs `incident_card_refresh_unsettled` past it. `CardRefresh` says whether every card was seen to
+  show the record; a refused edit, a failed re-read, running out of attempts or a deleted card not
+  posted again is the change's failed `card` stage, and the notice still replies under the card. A card Slack answers as not found is posted again
+  under `incident:card:<incident id>:<binding key>:<deleted message id>` and replaces the stored
+  one; an archived or frozen conversation is left as it is (`incident_card_not_writable`). The
+  close renders the card closed before archiving; the private-channel reminder stays top-level.
 
 Slack (`entrypoints/slack_declare.py`, views in `slack_declare_views.py`):
 

@@ -862,6 +862,18 @@ class InMemoryIncidentConversation:
         """Return the ids of the messages pinned in ``conversation``, in pin order."""
         return tuple(self._conversations[conversation.vendor_id].pinned)
 
+    def replies_to(self, message: MessageReference) -> Sequence[str]:
+        """Return the texts posted as replies in ``message``'s thread, in order."""
+        stored = self._conversations[message.conversation_id]
+        return tuple(held.text for held in stored.messages.values() if held.thread == message.message_id)
+
+    def delete_message(self, message: MessageReference) -> None:
+        """Delete ``message`` as a person (a workspace admin) would: it and its pin are gone."""
+        stored = self._conversations[message.conversation_id]
+        del stored.messages[message.message_id]
+        if message.message_id in stored.pinned:
+            stored.pinned.remove(message.message_id)
+
     async def update(
         self,
         message: MessageReference,
