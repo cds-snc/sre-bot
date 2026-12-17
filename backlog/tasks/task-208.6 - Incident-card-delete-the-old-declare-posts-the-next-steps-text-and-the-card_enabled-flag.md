@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-15T23:44:00Z'
-updated_date: '2026-12-17T14:38:00Z'
+updated_date: '2026-12-17T14:52:00Z'
 labels:
   - incident
   - features
@@ -39,4 +39,6 @@ Slice 6 of TASK-208 (plan v3). Deletion only (not bound by the size gate). Prepa
 Open: AC #2, the exit criterion (TASK-208.5 deployed 2026-12-16 21:48 UTC; 7 days end 2026-12-23 ~21:48 UTC; no revert; at least one production declare with incident_card_posted and no incident_card_pin_failed on /ecs/sre-bot-app). No user announcement, no change notice.
 
 2026-12-17 (human: fix in this PR, second commit): a declare retry (the record already existed) that stores a report or video call the first run could not create now refreshes the card that run posted (status.card_stage on the chat surface's projector), so the card shows the new link; before, the retry bookmarked it but the card lacked its button until the next change (in production since #2031). A first declare edits nothing (the card is posted after the links are stored). TDD: test_incident_response_declare_card.py gains test_a_retry_that_creates_the_video_call_puts_its_link_on_the_card_posted_before (red: the card read 'card Payments down') and test_a_first_declare_posts_its_card_with_every_link_and_edits_nothing (0 edits). incident-management.md 'Posting once, and recovery' gains one sentence and the TASK-208.6 Changes line names it (doc-11 Lane A line first); README retry bullet. Gates: ruff clean, 1683 files formatted; incident response area 770 passed; the read-path guard, error registry and incident core tests 2034 passed; under flock: lint-imports 20 kept, key ownership, package shape, test seams, deploy configuration (production ssm, local codespaces) and task references OK; mypy 28 errors in 8 files, the unchanged baseline.
+
+2026-12-17 exit criterion progress: one production declare on the card met (incident f6bc055a, incident_card_posted 2026-12-16 21:55:48 UTC, no incident_card_pin_failed; tmp/deploy-checks/card-events-20261217T144729Z.txt). Still open: 7 days deployed (not before 2026-12-23 ~21:48 UTC) and no revert by then. TASK-208.5 closed in this PR.
 <!-- SECTION:NOTES:END -->
