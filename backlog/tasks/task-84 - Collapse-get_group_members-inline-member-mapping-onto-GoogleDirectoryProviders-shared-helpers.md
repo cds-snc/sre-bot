@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 17:25
-updated_date: '2026-12-17T17:53:00Z'
+updated_date: '2026-12-17T19:05:00Z'
 labels:
   - clients
   - cleanup
@@ -43,6 +43,8 @@ CHECK BEFORE COLLAPSING: the inline copy returns permanent_error with message 'i
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-17 (TASK-119): app/infrastructure/directory/ moved to app/capabilities/directory/. Import DirectoryProvider, the domain types and get_directory_provider() from capabilities.directory.api; the settings class is capabilities.directory.settings ([directory] and DIRECTORY__ unchanged); the Google adapter is capabilities/directory/adapters/google.py and the fake adapters/in_memory.py (InMemoryDirectoryProvider).
+
+2026-12-17: the Google adapter is now app/capabilities/directory/adapters/google.py (TASK-119); TASK-83.5 changed list_users (fields mask, new DirectoryUser fields) in the same file, other functions.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

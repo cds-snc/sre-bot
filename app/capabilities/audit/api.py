@@ -9,7 +9,15 @@ whole event at ERROR and the emitter carries on (decisions/observability.md, Aud
 
 from typing import Protocol, runtime_checkable
 
-from capabilities.audit.domain import AuditCaller, AuditEvent, AuditOutcome, AuditSurface, AuditTarget, neutralise_reason
+from capabilities.audit.domain import (
+    AuditCaller,
+    AuditEvent,
+    AuditOutcome,
+    AuditSurface,
+    AuditTarget,
+    job_caller,
+    neutralise_reason,
+)
 from contracts.operations.result import OperationResult
 from contracts.services import ServiceResolver
 
@@ -21,6 +29,7 @@ __all__ = [
     "AuditTarget",
     "AuditTrail",
     "build_audit_trail",
+    "job_caller",
     "neutralise_reason",
 ]
 

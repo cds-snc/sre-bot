@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-09T21:11:00Z'
+updated_date: '2026-12-17T19:05:00Z'
 labels:
   - identity
 dependencies:
@@ -40,6 +40,12 @@ It uses the same job shape as TASK-83.5. Each Entra user becomes a person with a
 - [ ] #7 Entra B2B guests (userType Guest) are skipped by the import, and an Entra token's email claim is never used as sso_email evidence (the email comes from Microsoft Graph) (people-and-accounts.md, 2026-12-09 review)
 - [ ] #8 A Teams account gets an idp_subject link only when its tenantId is a trusted tenant; a shared-channel member from another tenant stays unlinked (people-and-accounts.md, 2026-12-09 review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17 (TASK-83.5): reuse capabilities/people/service.py IdentityImport with an ImportPolicy for (entra, tid): guests are DirectoryUser.is_guest (userType Guest), no org units (org_unit_path None); identity state lives on the claim and a person is inactive only when no identity stays active, so an Entra identity keeps a joined person active; add entra_import_* keys beside google_import_* in [people] (mode, interval, lease, max_deactivations, max_identities).
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

@@ -1,15 +1,24 @@
 """People settings: the [people] table of the configuration files."""
 
+from enum import StrEnum
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import SettingsConfigDict
 
-from contracts.configuration import ConfigurationSlice
+from contracts.configuration import ConfigurationSlice, env_only
+
+
+class ImportMode(StrEnum):
+    """What an IdP import job does: nothing (not registered), compute and report only, or write."""
+
+    OFF = "off"
+    DRY_RUN = "dry_run"
+    APPLY = "apply"
 
 
 class PeopleSettings(ConfigurationSlice):
-    """Keys of [people]: table_name, max_merge_hops."""
+    """Keys of [people]: the table, merge-hop bound and the Google Directory import (mode, schedule, lease, guards)."""
 
     model_config = SettingsConfigDict(toml_table_header=("people",), env_prefix="PEOPLE__")
 
@@ -24,6 +33,39 @@ class PeopleSettings(ConfigurationSlice):
         le=20,
         description="Most merged-into tombstones a lookup follows to reach the surviving person before it reports the record unreadable.",
     )
+
+    google_import_mode: ImportMode = Field(
+        default=ImportMode.OFF,
+        description="The Google Directory import: off registers no job, dry_run reports the counts it would write, apply writes.",
+    )
+    google_import_interval_minutes: int = Field(
+        default=60, ge=15, description="Minutes between two runs of the Google Directory import."
+    )
+    google_import_lease_ttl_seconds: int = Field(
+        default=900, ge=60, description="Lease time-to-live of the Google import across replicas, in seconds."
+    )
+    google_import_max_deactivations: int = Field(
+        default=25,
+        ge=0,
+        description="Most people one Google import run turns inactive; above it the run turns none inactive and warns.",
+    )
+    google_import_max_identities: int = Field(
+        default=20000,
+        ge=1,
+        description="Most Google identities the import expects to hold; more fails the run instead of reading a partial list.",
+    )
+    google_non_human_org_units: tuple[str, ...] = env_only(
+        "Google organisational unit paths whose users (and those of units beneath) are not people, such as shared mailboxes.",
+        "local",
+        default=(),
+    )
+
+    @field_validator("google_non_human_org_units")
+    @classmethod
+    def _absolute_paths(cls, paths: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not path.startswith("/") or path == "/" for path in paths):
+            raise ValueError("an organisational unit is an absolute path below the root, such as /Shared mailboxes")
+        return tuple(path.rstrip("/") for path in paths)
 
 
 @lru_cache(maxsize=1)

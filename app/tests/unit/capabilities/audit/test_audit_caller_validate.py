@@ -5,7 +5,7 @@ Built directly, no stubs; the assertions check which combinations construction a
 
 import pytest
 
-from capabilities.audit.api import AuditCaller, AuditSurface
+from capabilities.audit.api import AuditCaller, AuditSurface, job_caller
 from contracts.security import ActorKind, ActorReference
 
 pytestmark = pytest.mark.unit
@@ -24,3 +24,16 @@ def test_a_source_address_off_the_http_api_is_refused(surface: AuditSurface) -> 
     """The audit record keeps a source address for the HTTP API only."""
     with pytest.raises(ValueError, match="source_address"):
         AuditCaller(actor=ACTOR, surface=surface, source_address="192.0.2.1")
+
+
+def test_a_job_caller_is_the_bot_s_machine_actor_named_by_the_job_on_the_job_surface() -> None:
+    """A scheduled job audits as one machine actor per job: issuer sre-bot, subject job:<job name>, no source address."""
+    caller = job_caller("people.google_import")
+
+    assert caller.actor == ActorReference(kind=ActorKind.MACHINE, issuer="sre-bot", subject="job:people.google_import")
+    assert (caller.surface, caller.source_address) == (AuditSurface.JOB, None)
+
+
+def test_a_job_caller_needs_a_job_name() -> None:
+    with pytest.raises(ValueError, match="job name"):
+        job_caller(" ")

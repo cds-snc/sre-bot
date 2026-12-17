@@ -32,8 +32,9 @@ def test_the_enablement_key_sits_in_the_shared_table_only() -> None:
     assert [area for area, keys in plugins.items() if "people" in keys] == ["shared"]
 
 
-def test_the_plugin_registers_no_surface_and_requires_nothing() -> None:
+def test_the_plugin_registers_only_its_import_job_and_requires_nothing() -> None:
+    """The import job is its only registration; it registers nothing while its mode is off (job tests)."""
     assert plugin.register_requirements() == []
     assert not hasattr(plugin, "register_routes")
     assert not hasattr(plugin, "register_slack_commands")
-    assert not hasattr(plugin, "register_background_jobs")
+    assert callable(plugin.register_background_jobs)

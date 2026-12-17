@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 
 from contracts.operations.codes import ErrorCode
-from contracts.security import ActorReference, is_permission_id
+from contracts.security import ActorKind, ActorReference, is_permission_id
 
 ELLIPSIS = "…"
 
@@ -54,6 +54,21 @@ class AuditCaller:
     def __post_init__(self) -> None:
         if self.source_address is not None and self.surface is not AuditSurface.API:
             raise ValueError("source_address is recorded only for the HTTP API surface")
+
+
+# The issuer of a scheduled job's machine actor: the bot itself (decisions/observability.md, Audit records).
+JOB_ACTOR_ISSUER = "sre-bot"
+
+
+def job_caller(job_name: str) -> AuditCaller:
+    """The caller a scheduled job audits as: the bot's machine actor ``job:<job name>`` on the job surface."""
+    name = job_name.strip()
+    if not name:
+        raise ValueError("a job caller needs a job name")
+    return AuditCaller(
+        actor=ActorReference(kind=ActorKind.MACHINE, issuer=JOB_ACTOR_ISSUER, subject=f"job:{name}"),
+        surface=AuditSurface.JOB,
+    )
 
 
 @dataclass(frozen=True, slots=True)

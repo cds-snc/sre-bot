@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 17:25
-updated_date: '2026-12-17T17:53:00Z'
+updated_date: '2026-12-17T19:05:00Z'
 labels:
   - clients
   - cleanup
@@ -46,6 +46,8 @@ VERIFY WHEN PLANNING: current consumers of get_group_members_batch (grep); that 
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-17 (TASK-119): app/infrastructure/directory/ moved to app/capabilities/directory/. Import DirectoryProvider, the domain types and get_directory_provider() from capabilities.directory.api; the settings class is capabilities.directory.settings ([directory] and DIRECTORY__ unchanged); the Google adapter is capabilities/directory/adapters/google.py and the fake adapters/in_memory.py (InMemoryDirectoryProvider).
+
+2026-12-17: the Google adapter is now app/capabilities/directory/adapters/google.py (TASK-119); TASK-83.5 added no scope.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

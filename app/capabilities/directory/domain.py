@@ -17,7 +17,22 @@ __all__ = [
 
 @dataclass(frozen=True)
 class DirectoryUser:
-    """Canonical user returned by all directory providers."""
+    """Canonical user returned by all directory providers.
+
+    Attributes:
+        email: Primary email, stripped and lowercased; a refreshed attribute, never a key.
+        provider_user_id: The directory's stable user id (Google's Directory ``id``).
+        display_name: Full name for display.
+        given_name: Given name.
+        family_name: Family name.
+        is_active: False when the directory suspends the user; None when the source does not say.
+        provider: The directory system that returned the user.
+        tenant_id: The tenant the user belongs to (Google's customer id); None when the source does not say.
+        org_unit_path: The organisational unit path, for directories that have units; None otherwise.
+        archived: True when the directory keeps the user archived (no sign-in, a former member).
+        is_guest: True for a guest account that is not a member of the organisation.
+        manager_email: The manager's email as the directory relates it, stripped and lowercased.
+    """
 
     email: str
     provider_user_id: str
@@ -26,6 +41,11 @@ class DirectoryUser:
     family_name: str | None = None
     is_active: bool | None = None
     provider: str | None = None
+    tenant_id: str | None = None
+    org_unit_path: str | None = None
+    archived: bool = False
+    is_guest: bool = False
+    manager_email: str | None = None
 
 
 @dataclass(frozen=True)

@@ -32,6 +32,11 @@ logger = structlog.get_logger()
 T = TypeVar("T")
 
 _USERS_PAGE_SIZE = 500
+# Partial response for users.list: every key _build_directory_user reads, and no other user field.
+_USER_LIST_FIELDS = (
+    "nextPageToken,users(id,primaryEmail,name(fullName,displayName,givenName,familyName),"
+    "suspended,archived,isGuestUser,orgUnitPath,customerId,relations(type,value))"
+)
 _GROUPS_PAGE_SIZE = 200
 _MEMBERS_PAGE_SIZE = 200
 # googleapiclient raises BatchError past MAX_BATCH_LIMIT (1000); stay well under it.
@@ -331,6 +336,8 @@ class GoogleDirectoryProvider(DirectoryProvider):
 
         suspended = item.get("suspended")
         is_active = not suspended if isinstance(suspended, bool) else None
+        tenant_id = str(item.get("customerId") or "").strip() or None
+        org_unit_path = str(item.get("orgUnitPath") or "").strip() or None
 
         return OperationResult.success(
             data=DirectoryUser(
@@ -341,8 +348,24 @@ class GoogleDirectoryProvider(DirectoryProvider):
                 family_name=family_name,
                 is_active=is_active,
                 provider="google",
+                tenant_id=tenant_id,
+                org_unit_path=org_unit_path,
+                archived=item.get("archived") is True,
+                is_guest=item.get("isGuestUser") is True,
+                manager_email=self._manager_email(item),
             )
         )
+
+    @staticmethod
+    def _manager_email(item: dict[str, Any]) -> str | None:
+        """The first manager relation's value, stripped and lowercased; Google relates a manager by email."""
+        relations = item.get("relations")
+        if not isinstance(relations, list):
+            return None
+        for relation in relations:
+            if isinstance(relation, dict) and relation.get("type") == "manager":
+                return str(relation.get("value") or "").strip().lower() or None
+        return None
 
     def _build_directory_member(self, item: dict[str, Any]) -> DirectoryMember | None:
         """Convert a Google member record into a canonical directory member."""
@@ -462,7 +485,9 @@ class GoogleDirectoryProvider(DirectoryProvider):
         result = self._paginate(
             "list_users",
             users_resource,
-            users_resource.list(customer=self._customer_id, maxResults=max_results, query=query or None),
+            users_resource.list(
+                customer=self._customer_id, maxResults=max_results, query=query or None, fields=_USER_LIST_FIELDS
+            ),
             "users",
             limit=limit,
         )

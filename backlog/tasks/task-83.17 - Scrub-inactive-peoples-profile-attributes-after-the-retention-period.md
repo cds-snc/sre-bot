@@ -4,7 +4,7 @@ title: Scrub inactive people's profile attributes after the retention period
 status: To Do
 assignee: []
 created_date: '2026-12-09T21:11:00Z'
-updated_date: '2026-12-17T16:43:00Z'
+updated_date: '2026-12-17T19:05:00Z'
 labels:
   - identity
 dependencies:
@@ -42,4 +42,6 @@ The scrub is a Tier-2 job of the people capability, behind a setting that defaul
 2026-12-17 (TASK-83.3 plan D3, D4, human): sre_bot_people keeps 35 days of point-in-time recovery and 30-day backups, so a scrub's attributes survive in recovery copies up to 35 days; the privacy office's retention answer covers that tail, or this task shortens the window. Finding inactive people: a query of each tenant's identity-claim partition, or a sparse index landed in terraform before the job.
 
 2026-12-17 (TASK-83.4 plan v1, human-approved): Person carries status, profile (display_name, email) and created_at from 83.4; this task adds inactive_since (if 83.5 has not) and the last administrative use, each an optional attribute read tolerantly.
+
+2026-12-17 (TASK-83.5): Person.inactive_since exists (set when the last active identity goes inactive, cleared on reactivation); the import never counts as administrative use; a reactivated person's profile is refreshed by the next import run.
 <!-- SECTION:NOTES:END -->
