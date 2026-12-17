@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-17T16:14:00Z'
+updated_date: '2026-12-17T16:18:00Z'
 labels:
   - identity
   - storage
@@ -43,7 +43,7 @@ Option A in decisions/people-and-accounts.md stores people, accounts and links i
 <!-- SECTION:PLAN:BEGIN -->
 # TASK-83.3 plan v1: provision the people table (terraform, devcontainer), no consumer
 
-Status: proposed 2026-12-17, awaiting human approval. Moves into the task with `backlog task edit 83.3 --plan` on branch task-83.3-people-table once approved.
+Status: approved as recommended 2026-12-17 (D1-D10, human) and implemented the same day; see the notes and the final summary.
 
 ## 0. Program-scope assessment (per decision)
 
