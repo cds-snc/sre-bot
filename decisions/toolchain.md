@@ -37,6 +37,7 @@ Current state: Python 3.11 in CI, 3.12 in the venv, **3.14 in the Docker image**
 | `tf_apply.yml` | `sre-bot-apply` (AFT) | `ref:refs/heads/main` | terraform apply |
 | `build_and_deploy.yml` | `sre-bot-apply` (AFT), then a deploy role in `terraform/oidc_roles.tf` (SEC.3) | `ref:refs/heads/main`, then `environment:production` | ECR push, ECS deploy, SBOM |
 | `refresh_geodb.yml` | `geodb_refresh_role` (this repo's terraform) | `ref:refs/heads/main` | the GeoLite object |
+| `build_and_deploy.yml` and `tf_apply.yml` post-deploy checks, `env_checks.yml` | `sre-bot-checks` (this repo's terraform) | `ref:refs/heads/main` | ECS service and task definition describes, ECR image describes, Logs Insights queries on the app's log group, SSM parameter names (never a value) |
 
 Every workflow declares its token permissions, actions are pinned by full commit SHA with a version comment naming the release, and zizmor audits `.github/` on every change, failing on findings ([zizmor](https://docs.zizmor.sh/audits/)). An ignore in `.github/zizmor.yml` gives its reason. CODEOWNERS names the owners of `.github/`, `terraform/`, `bin/` and the Dockerfile, and the `main` ruleset requires their review: a pull request can edit the workflow or the zizmor config that audits it, so the gate holds only because a change to `.github/` needs an owner's approval.
 
@@ -65,6 +66,7 @@ Every workflow declares its token permissions, actions are pinned by full commit
 Tickets: toolchain convergence (Phase 2); import-linter contracts (TASK-18). Tolerated until closed: black formatting, soft-fail mypy, 3.11 CI / 3.12 venv lagging the 3.14 image, optional-dependencies dev group; no import-linter configuration yet; `sre-bot-plan` trusting every ref with ReadOnlyAccess and `sre-bot-apply` holding AdministratorAccess (change requests to the role repository); deploys on the organisation-wide `sre-bot-apply` until the repository's deploy role trusting the `production` environment replaces it (SEC.3); the synced workflows' findings, fixed in the site-reliability-engineering file sync.
 
 **Changes:**
+- 2026-12-17: CI credentials: `sre-bot-checks`, a read-only role this repository defines, trusting `main`, for the post-deploy checks and the environment-name audit (TASK-164, human).
 - 2026-09-24: import-linter contracts follow the six layers of plugin-architecture.md and land before any move.
 - 2026-11-30: a 7-day dependency cooldown with dated security exemptions, a uv version floor, and uv itself pinned (TASK-196, TASK-202).
 - 2026-11-30: the test workflow triggers on every path its tests read; 11 of 22 terraform commits since September matched no trigger and ran no test (TASK-201, human).

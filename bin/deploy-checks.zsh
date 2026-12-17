@@ -2,35 +2,41 @@
 # Production deploy checks: a baseline before a merge and verification after its deploy. Read-only:
 # describe, get and Logs Insights queries only; no write, registration, update-service or workflow dispatch.
 # Never prints a secret: values stay in local variables and are compared in-process; log samples are masked.
-# Developer helper for deploy verification, not part of the app.
+# The deploy and terraform apply workflows run post edge as their jobs' last steps (role sre-bot-checks); a developer runs
+# pre, and post with log samples, by hand (decisions/deployment.md, Post-deploy checks).
 #
-# Usage (from any directory; needs AWS read credentials and gh auth):
+# Usage (from any directory; needs AWS read credentials, and gh auth outside GitHub Actions):
 #   zsh bin/deploy-checks.zsh pre [CHECK ...]   # before a merge: rollback image tag, task definition, 24h baseline,
 #                                               # plus the pre part of each named task check that has one
 #   zsh bin/deploy-checks.zsh post [CHECK ...]  # after the deploy: run, rollout, boot errors, runtime errors,
-#                                               # Slack up, HTTP, plus each named task check
+#                                               # Slack up, configuration summary, HTTP, plus each named task check
+# The configuration summary check: every running task logged configuration_summary since the rollout,
+# service.instance.id is distinct per task, config_hash is identical across tasks (drift is a FAIL), the
+# security_setting_weakened count (informational), and no token-shaped value (xox*-, xapp-, -----BEGIN) in any boot line.
 # Task checks (each belongs to a task; delete it once that task is Done):
-#   summary     post: every running task logged configuration_summary since the rollout, service.instance.id is distinct
-#               per task, config_hash is identical across tasks (drift is a FAIL), the security_setting_weakened count
-#               (informational), and no token-shaped value (xox*-, xapp-, -----BEGIN) in any boot line (TASK-156)
 #   edge        post: the app, not the WAF, answers an /api/v1 path (EDGE_PROBE_PATH, default an unmounted one: 404 JSON,
 #               or 401 with WWW-Authenticate: Bearer on an authenticated route); /docs and /openapi.json answer 200;
 #               on an authenticated route a bad token gets 401; with SREBOT_PROBE_TOKEN in the environment (a Backstage
 #               token, never printed) a valid token gets neither 401 nor 403; jwt_validation_failed count (informational).
 #               Body limits (TASK-215): a 9 KiB body to EDGE_PROBE_PATH is answered by the app, 600 KiB to /hook/x by
 #               the app's 413, and 9 KiB to /version by the WAF's 403 (the 8 KB body rule outside /api/v1/).
-#               Kept until the first authenticated /api/v1 route has run it with a token (TASK-163; TASK-164 moves it to CI)
+#               Kept until the first authenticated /api/v1 route has run it with a token (TASK-163); the deploy workflow
+#               runs it after every deploy
 #   google      post: every running task logged the google_workspace configuration_slice with a tenant, the credential
 #               source each uses (aws_federation, key or application_default, read from which tenant fields are set:
 #               names only), and no google_token_refused since the rollout (counted by cause). google:federation also
 #               requires aws_federation on every task, after the cutover. TASK-180 and TASK-180.1; TASK-183 deletes it
-# Output: tmp/deploy-checks/<phase>-<UTC timestamp>.txt (gitignored, never commit it)
+# Output: tmp/deploy-checks/<phase>-<UTC timestamp>.txt (gitignored, never commit it), or DEPLOY_CHECKS_OUT_DIR.
+# In GitHub Actions (GITHUB_ACTIONS=true) the run logs are public: no log sample is printed, only names, counts and
+# verdicts; the deployed version is compared with EXPECTED_SHA when set; the verdicts go to GITHUB_STEP_SUMMARY.
+# DEPLOY_CHECKS_SINCE (epoch seconds, after a terraform apply) starts the window there; see the Rollout section.
+# Exit status: 1 when any verdict is FAIL.
 # Rollback: docs/runbooks/roll-back-a-deployment.md, with the image_tag printed by pre.
 
 setopt no_unset
 unsetopt xtrace verbose
 
-TASK_CHECKS=(summary edge google google:federation)
+TASK_CHECKS=(edge google google:federation)
 PRE_CHECKS=()  # task checks with a pre part
 phase=${1:-}
 [[ $phase == pre || $phase == post ]] || { print -u2 "usage: $0 pre | post [${(j:|:)TASK_CHECKS} ...]"; exit 2 }
@@ -47,14 +53,18 @@ CLUSTER=sre-bot-cluster
 SERVICE=sre-bot-service
 LOG_GROUP=/ecs/sre-bot-app
 BASE_URL=https://sre-bot.cdssandbox.xyz
-OUT_DIR=$ROOT/tmp/deploy-checks
+OUT_DIR=${DEPLOY_CHECKS_OUT_DIR:-$ROOT/tmp/deploy-checks}
+IN_CI=0; [[ ${GITHUB_ACTIONS:-} == true ]] && IN_CI=1
 OUT=$OUT_DIR/$phase${checks:+-${(j:-:)checks}}-$(date -u +%Y%m%dT%H%M%SZ).txt
 mkdir -p $OUT_DIR
 exec > >(tee $OUT) 2>&1
 
 section() { print "\n== $1 =="; }
-result() { print "RESULT $1: $2"; }
+results=()
+result() { print "RESULT $1: $2"; results+=("$1"$'\t'"$2"); }
 mask() { sed -E "s/(xox[abpersu]-|xapp-)[A-Za-z0-9-]+/\1***/g; s/input_value=('[^']*'|\"[^\"]*\"|[^,} ]*)/input_value=***/g" | cut -c1-200; }
+# Log samples: masked locally; never printed in GitHub Actions, whose run logs are public.
+samples() { if (( IN_CI )); then cat > /dev/null; print "(log samples are not printed in CI: run the checks locally to read them)"; else mask; fi; }
 
 # Logs Insights: li <epoch start> <query> [epoch end, default now]; prints the rows as compact JSON objects.
 li() {
@@ -120,36 +130,54 @@ if [[ $phase == pre ]]; then
   print "slack_app_initialized: $(li_count $since 'filter event = "slack_app_initialized"')"
   print "error or critical lines: $(li_count $since 'filter level in ["error","critical"]')"
   li $since 'filter level in ["error","critical"] | stats count() as n by event, level | sort n desc | limit 10'
-  li $since 'filter event = "core_services_initialized" | fields @timestamp, @message | sort @timestamp desc | limit 3'
+  li $since 'filter event = "core_services_initialized" | fields @timestamp, @message | sort @timestamp desc | limit 3' | samples
 
 fi
 
 if [[ $phase == post ]]; then
-  section "Deploy run (judge build and deploy jobs; sbom may fail on the trivy-db rate limit)"
-  run=$(gh run list --repo cds-snc/sre-bot --workflow build_and_deploy.yml --branch main --limit 1 --json databaseId,headSha,status,conclusion,createdAt)
-  print -r -- $run
-  gh run view --repo cds-snc/sre-bot $(print -r -- $run | jq -r '.[0].databaseId') --json jobs --jq '.jobs[] | "\(.name): \(.conclusion)"'
-  head_sha=$(print -r -- $run | jq -r '.[0].headSha')
+  if [[ -n ${EXPECTED_SHA:-} ]]; then
+    head_sha=$EXPECTED_SHA
+  elif (( IN_CI )); then
+    head_sha=""  # after a terraform apply: no deploy in this run, so no version to compare
+  else
+    section "Deploy run (judge build and deploy jobs; sbom may fail on the trivy-db rate limit)"
+    run=$(gh run list --repo cds-snc/sre-bot --workflow build_and_deploy.yml --branch main --limit 1 --json databaseId,headSha,status,conclusion,createdAt)
+    print -r -- $run
+    gh run view --repo cds-snc/sre-bot $(print -r -- $run | jq -r '.[0].databaseId') --json jobs --jq '.jobs[] | "\(.name): \(.conclusion)"'
+    head_sha=$(print -r -- $run | jq -r '.[0].headSha')
+  fi
 
   section "Rollout"
   rollout=$(print -r -- $dep | jq -r .rolloutState)
   [[ $rollout == COMPLETED ]] && result rollout PASS || result rollout "FAIL ($rollout)"
   since=$(print -r -- $dep | jq -r '.createdAt | if type=="number" then floor else (sub("\\.[0-9]+";"") | sub("[+-][0-9:]+$";"Z") | fromdateiso8601) end')
+  # DEPLOY_CHECKS_SINCE (epoch seconds, set after a terraform apply): the window starts there instead, and the boot
+  # and configuration summary checks run only if a rollout started inside it.
+  booting=1
+  if [[ -n ${DEPLOY_CHECKS_SINCE:-} ]]; then
+    if (( DEPLOY_CHECKS_SINCE > since )); then since=$DEPLOY_CHECKS_SINCE; booting=0
+    else print "a rollout started inside the window (a deploy during the apply): it is judged as a rollout"; fi
+  fi
   print "window_start=$(date -u -d @$since +%FT%TZ)"
 
-  # Boot ends 5 minutes after the last core_services_initialized (10 minutes after the rollout started if none).
-  booted=$(li $since 'filter event = "core_services_initialized" | stats max(toMillis(@timestamp)) as t' | jq -r '.t // empty' | head -1)
-  if [[ -n $booted ]]; then boot_end=$(( ${booted%%.*} / 1000 + 300 )); else boot_end=$(( since + 600 )); fi
-  now=$(date -u +%s); (( boot_end > now )) && boot_end=$now
+  if (( booting )); then
+    # Boot ends 5 minutes after the last core_services_initialized (10 minutes after the rollout started if none).
+    booted=$(li $since 'filter event = "core_services_initialized" | stats max(toMillis(@timestamp)) as t' | jq -r '.t // empty' | head -1)
+    if [[ -n $booted ]]; then boot_end=$(( ${booted%%.*} / 1000 + 300 )); else boot_end=$(( since + 600 )); fi
+    now=$(date -u +%s); (( boot_end > now )) && boot_end=$now
 
-  section "Boot errors, rollout to $(date -u -d @$boot_end +%FT%TZ) (event names, masked samples)"
-  n=$(li_count $since 'filter level in ["error","critical"] or @message like /ValidationError|ConfigurationError|Traceback|configuration files not loaded/' $boot_end)
-  li $since 'filter level in ["error","critical"] or @message like /ValidationError|ConfigurationError|Traceback|configuration files not loaded/ | fields @timestamp, event, level, @message | limit 10' $boot_end | mask
-  [[ $n == 0 ]] && result boot_errors PASS || result boot_errors "FAIL ($n lines)"
+    section "Boot errors, rollout to $(date -u -d @$boot_end +%FT%TZ) (event names, masked samples)"
+    n=$(li_count $since 'filter level in ["error","critical"] or @message like /ValidationError|ConfigurationError|Traceback|configuration files not loaded/' $boot_end)
+    li $since 'filter level in ["error","critical"] or @message like /ValidationError|ConfigurationError|Traceback|configuration files not loaded/ | fields @timestamp, event, level, @message | limit 10' $boot_end | samples
+    [[ $n == 0 ]] && result boot_errors PASS || result boot_errors "FAIL ($n lines)"
+  else
+    boot_end=$since
+    print "\nno rollout since the window start: boot and configuration summary checks skipped"
+  fi
 
   section "Runtime errors after boot (a Socket Mode reconnect followed by a new session on the same task is WARN)"
   other=$(li_count $boot_end 'filter (level in ["error","critical"] or @message like /Traceback/) and @message not like /on_error invoked/')
-  li $boot_end 'filter (level in ["error","critical"] or @message like /Traceback/) and @message not like /on_error invoked/ | fields @timestamp, @logStream, event, level, @message | limit 10' | mask
+  li $boot_end 'filter (level in ["error","critical"] or @message like /Traceback/) and @message not like /on_error invoked/ | fields @timestamp, @logStream, event, level, @message | limit 10' | samples
   # Per task (one log stream each): the last Socket Mode on_error and the last session established.
   errors=$(li $boot_end 'filter @message like /on_error invoked/ | stats max(toMillis(@timestamp)) as t, count() as n by @logStream')
   sessions=$(li $boot_end 'filter @message like /session has been established/ | stats max(toMillis(@timestamp)) as t by @logStream')
@@ -175,7 +203,7 @@ if [[ $phase == post ]]; then
   nonjson='filter @message not like /^\s*\{/ and @message not like /registered_notification_pattern|registered_pattern|no_handlers_found_in_module|notification_handlers_initialization_complete/ and @message not like /[A-Za-z]*Warning: /'
   nonjson_count=$(li_count $since $nonjson)
   print "count=$nonjson_count"
-  li $since "$nonjson | fields @message | limit 15" | mask
+  li $since "$nonjson | fields @message | limit 15" | samples
   [[ $nonjson_count == 0 ]] && result non_json_lines PASS || result non_json_lines "WARN ($nonjson_count plain lines; read the samples above)"
 
   tasks=$(print -r -- $dep | jq -r .runningCount)
@@ -186,8 +214,8 @@ if [[ $phase == post ]]; then
   bad=$(li_count $since 'filter event in ["slack_disabled_skipping_init","slack_app_initialization_failed","slack_provider_app_unavailable","incident_comms_registration_skipped"] or @message like /missing_bot_token|missing_app_token|invalid_auth|not_authed/')
   [[ $bad == 0 ]] && result slack_up PASS || result slack_up "FAIL ($bad lines; rerun the samples above)"
 
-  if (( ${checks[(Ie)summary]} )); then  # TASK-156
-    section "Summary (TASK-156: configuration_summary per task, identity, hash agreement; names, counts and verdicts only)"
+  if (( booting )); then
+    section "Configuration summary (configuration_summary per task, identity, hash agreement; names, counts and verdicts only)"
     rows=$(li $since 'filter event = "configuration_summary" | stats count() as n, latest(config_hash) as h, latest(`service.instance.id`) as i by @logStream')
     streams=$(print -r -- $rows | jq -s 'length')
     print "tasks running=$tasks; log streams with configuration_summary since the rollout=$streams"
@@ -204,7 +232,10 @@ if [[ $phase == post ]]; then
   section "HTTP"
   version=$(curl -s $BASE_URL/version)
   print "version=$version head_sha=$head_sha"
-  [[ $version == *${head_sha[1,7]}* ]] && result version PASS || result version "CHECK (compare with the run's head sha)"
+  if [[ -z $head_sha ]]; then print "version not compared: no deploy in this run"
+  elif [[ $version == *${head_sha[1,7]}* ]]; then result version PASS
+  elif [[ -n ${EXPECTED_SHA:-} ]]; then result version "FAIL (expected ${EXPECTED_SHA[1,7]})"
+  else result version "CHECK (compare with the run's head sha)"; fi
   print "health=$(curl -s -o /dev/null -w '%{http_code}' $BASE_URL/health) root=$(curl -s -o /dev/null -w '%{http_code}' $BASE_URL/)"
 
   if (( ${checks[(Ie)google]} || ${checks[(Ie)google:federation]} )); then  # TASK-180, TASK-180.1
@@ -277,3 +308,14 @@ if [[ $phase == post ]]; then
 fi
 
 print "\nwritten: $OUT"
+failed=0
+for row in $results; do [[ ${row#*$'\t'} == FAIL* ]] && (( failed++ )); done
+if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+  {
+    print "### Post-deploy checks ($phase${checks:+ ${checks}})\n"
+    print "| Check | Verdict |\n| --- | --- |"
+    for row in $results; do print -r -- "| ${row%%$'\t'*} | ${row#*$'\t'} |"; done
+    print "\n$failed failed. Names, counts and verdicts only; run \`zsh bin/deploy-checks.zsh $phase\` locally for log samples."
+  } >> $GITHUB_STEP_SUMMARY
+fi
+exit $(( failed > 0 ))

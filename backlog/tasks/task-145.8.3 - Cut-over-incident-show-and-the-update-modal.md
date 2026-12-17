@@ -1,10 +1,10 @@
 ---
 id: TASK-145.8.3
 title: Cut over incident show and the update modal
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-09T19:06:00Z'
-updated_date: '2026-11-17T21:34:00Z'
+updated_date: '2026-12-17T20:12:00Z'
 labels:
   - incident
   - features

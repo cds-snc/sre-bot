@@ -6,7 +6,8 @@ is present; this one starts from the names that must be supplied and checks ever
 hold them:
 
     terraform  ``terraform/ssm.tf`` creates ``/sre-bot/<NAME>`` only for a name an env-only field reads
-    ssm        the parameter is set, not missing or on the terraform placeholder
+    ssm        the parameter is set, not missing or on the terraform placeholder (present: listed by name only,
+               as the CI audit lists it; the placeholder check then stays manual)
     codespaces a name whose metadata sends developers to a Codespaces secret has one, unless development
                leaves the vendor unconfigured (a [<slice>.tenant] entry in production.toml and none in
                local.toml): then the slice-level credential alone fails local boot, so a Codespace must not
@@ -81,7 +82,7 @@ def _gaps(name: str, developer_source: str | None, terraform: set[str], entries:
         param_state = parameters.get(name, "missing")
         if param_state == "missing":
             gaps.append("terraform/ssm.tf creates it, but SSM has no parameter yet (tf_apply pending)")
-        elif param_state != "set":
+        elif param_state not in {"set", "present"}:
             gaps.append(f"parameter is {param_state}: set it with put-parameter")
 
     if tenant := unconfigured_in_development(name):

@@ -14,13 +14,14 @@ env:
   TERRAGRUNT_VERSION: 0.48.0
   TF_VAR_slack_webhook_url: ${{ secrets.SLACK_WEBHOOK_URL }}
 
-permissions:
-  id-token: write
-  contents: read
+permissions: {}
 
 jobs:
   terragrunt-apply:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      id-token: write
+      contents: read
     # Applies run one at a time in arrival order; separate from ecs-deploy (decisions/deployment.md)
     concurrency:
       group: terraform-apply
@@ -48,6 +49,40 @@ jobs:
           role-session-name: TFApply
           aws-region: ${{ env.AWS_REGION }}
 
+      - name: Record the apply start
+        id: start
+        run: echo "epoch=$(date -u +%s)" >> "$GITHUB_OUTPUT"
+
       - name: Apply Terraform
         working-directory: terraform
         run: terragrunt apply --terragrunt-non-interactive -auto-approve
+
+      # The post-deploy checks for the window from the apply's start, after five minutes of runtime, inside this job
+      # so a later apply waits for them; a deploy (its own group) that rolls out inside the window is judged as a rollout.
+      # A FAIL verdict fails the run (decisions/deployment.md). The run logs are public: verdicts and counts only.
+      - name: Configure aws credentials for the post-apply checks
+        id: checks-role
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: arn:aws:iam::283582579564:role/sre-bot-checks
+          role-session-name: SREBotPostApplyChecks
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Run the post-apply checks
+        id: post-apply-checks
+        env:
+          DEPLOY_CHECKS_SINCE: ${{ steps.start.outputs.epoch }}
+          DEPLOY_CHECKS_OUT_DIR: ${{ runner.temp }}/deploy-checks
+        run: |
+          command -v zsh || { sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh; }
+          sleep 300
+          zsh bin/deploy-checks.zsh post edge
+
+      - name: Slack Notify Post-apply Check Failure
+        if: ${{ failure() && (steps.checks-role.outcome == 'failure' || steps.post-apply-checks.outcome == 'failure') }}
+        env:
+          SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          jq -n --arg text "❌ Post-apply checks for sre-bot failed: see the run's summary. $RUN_URL" '{text: $text}' \
+          | curl -X POST -H 'Content-type: application/json' --data @- "$SLACK_WEBHOOK"

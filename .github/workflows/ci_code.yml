@@ -8,6 +8,8 @@ on:
       # Paths outside app/ that the tests read (decisions/toolchain.md).
       - terraform/**
       - .devcontainer/**
+      - bin/**
+      - .github/workflows/scripts/**
       - Dockerfile
       - decisions/feature-packages.md
 
@@ -116,6 +118,10 @@ jobs:
       - name: Content schema check
         working-directory: ./app
         run: make check-content-schemas
+
+      # The deploy and environment checks are zsh scripts; their integration tests run them
+      - name: Install zsh
+        run: command -v zsh || { sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh; }
 
       - name: Test
         working-directory: ./app

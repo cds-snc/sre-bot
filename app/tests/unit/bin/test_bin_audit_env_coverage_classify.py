@@ -53,6 +53,13 @@ def test_an_env_only_name_without_a_parameter_is_development_only() -> None:
     assert rows["GEO__LOCAL_ONLY"] == ("no terraform (development only)", "none")
 
 
+def test_a_parameter_listed_by_name_only_counts_as_supplied() -> None:
+    """The CI audit lists SSM names without values (state present); the placeholder check stays manual."""
+    entries = [("ssm-param", "TRELLO__ATIP_BOARD", "present")]
+
+    assert _rows({"TRELLO__ATIP_BOARD"}, entries)["TRELLO__ATIP_BOARD"][0] == "none"
+
+
 @pytest.mark.parametrize("state", ["placeholder", "empty"])
 def test_a_parameter_not_set_is_a_check(state: str) -> None:
     entries = [("ssm-param", "TRELLO__ATIP_BOARD", state)]
