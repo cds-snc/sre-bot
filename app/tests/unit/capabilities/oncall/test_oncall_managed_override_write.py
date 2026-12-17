@@ -6,12 +6,14 @@ A settable clock puts a shift in the future, in progress or in the past. Asserti
 stored version, the overrides the source reads back, and the audit events.
 """
 
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
 
 from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
-from capabilities.oncall.domain import Override, assignee
+from capabilities.oncall.domain import Handover, Override, assignee
+from capabilities.oncall.schemas import PersonKey, StoredHandover
 from contracts.operations import ErrorCode, OperationStatus
 from tests.unit.capabilities.oncall.managed_fixtures import (
     ADMIN,
@@ -42,9 +44,9 @@ async def test_the_scheduled_member_swaps_a_future_week_whole_and_it_is_audited(
 
     assert result.is_success, result.message
     assert result.data is not None and result.data.item is not None
-    assert (result.data.item.shift, result.data.item.effective_from) == (BOBS_WEEK, None)
+    assert (result.data.item.shift, result.data.item.handovers) == (BOBS_WEEK, (StoredHandover(to=key("UCAROL")),))
     read = await admin.overrides(HANDLE)
-    assert read.data == {BOBS_WEEK: Override(shift=BOBS_WEEK, substitute=CAROL)}
+    assert read.data == {BOBS_WEEK: Override(shift=BOBS_WEEK, handovers=(Handover(None, CAROL),))}
     assert [event.action for event in audit.events] == ["oncall.rotation_override.create"]
 
 
@@ -80,6 +82,20 @@ async def test_a_swap_naming_someone_off_the_roster_or_a_day_mid_shift_is_refuse
     assert reason in (result.message or "")
 
 
+async def test_people_of_another_slack_workspace_are_not_on_the_roster_and_do_not_self_serve() -> None:
+    """Slack user ids are unique only within a workspace: the same id from another team neither swaps in nor counts as Bob."""
+    admin = build_admin(Clock(local(date(2027, 1, 6), 12)))
+    elsewhere = PersonKey(issuer="slack:T0OTHER", subject="UCAROL")
+    impostor = replace(caller("UBOB"), actor=replace(caller("UBOB").actor, issuer="slack:T0OTHER"))
+
+    named = await admin.swap(caller(ADMIN), HANDLE, BOBS_WEEK, elsewhere, based_on=0)
+    by_impostor = await admin.swap(impostor, HANDLE, BOBS_WEEK, key("UCAROL"), based_on=0)
+
+    assert named.error_code == ErrorCode.INVALID_STATE
+    assert "not on this rotation" in (named.message or "")
+    assert by_impostor.error_code == ErrorCode.PERMISSION_DENIED
+
+
 async def test_a_past_shift_never_changes() -> None:
     """Alice's finished week cannot be swapped, by the admin either."""
     admin = build_admin(Clock(local(date(2027, 1, 12), 10)))
@@ -99,7 +115,7 @@ async def test_a_swap_of_the_shift_in_progress_applies_from_the_time_it_is_made(
 
     assert result.is_success, result.message
     assert result.data is not None and result.data.item is not None
-    assert result.data.item.effective_from == now
+    assert result.data.item.handovers == (StoredHandover(at=now, to=key("UCAROL")),)
     overrides = (await admin.overrides(HANDLE)).data or {}
     assert assignee(ROTATION, now - timedelta(minutes=1), overrides) == BOB
     assert assignee(ROTATION, now, overrides) == CAROL
@@ -119,7 +135,9 @@ async def test_a_started_shift_swaps_back_instead_of_removing_the_swap() -> None
     assert removed.error_code == ErrorCode.INVALID_STATE
     assert "swap back" in (removed.message or "")
     assert back.is_success, back.message
-    assert assignee(ROTATION, clock.now, (await admin.overrides(HANDLE)).data) == BOB
+    overrides = (await admin.overrides(HANDLE)).data
+    assert assignee(ROTATION, clock.now, overrides) == BOB
+    assert assignee(ROTATION, local(BOBS_WEEK, 12), overrides) == CAROL
 
 
 async def test_a_future_swap_is_cancelled_and_the_week_is_computed_again() -> None:
@@ -142,7 +160,7 @@ async def test_two_concurrent_swaps_of_one_week_end_with_one_written_and_the_oth
 
     assert first.is_success, first.message
     assert second.error_code == ErrorCode.PRECONDITION_FAILED
-    assert (await admin.overrides(HANDLE)).data == {BOBS_WEEK: Override(shift=BOBS_WEEK, substitute=CAROL)}
+    assert (await admin.overrides(HANDLE)).data == {BOBS_WEEK: Override(shift=BOBS_WEEK, handovers=(Handover(None, CAROL),))}
 
 
 async def test_an_override_expires_its_retention_after_its_shift_ends() -> None:

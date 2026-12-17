@@ -14,10 +14,12 @@ from capabilities.managed_content.api import build_managed_writer
 from capabilities.oncall.adapters.opsgenie import OpsgenieSource
 from capabilities.oncall.adapters.rotations import RotationsSource, load_rotation_schedules
 from capabilities.oncall.domain import OPSGENIE, ROTATIONS, Schedule
+from capabilities.oncall.schemas import SLACK_ISSUER_PREFIX
 from capabilities.oncall.service import OnCallService
 from capabilities.oncall.settings import OnCallSettings, get_oncall_settings
 from capabilities.oncall.store import RotationAdmin, override_kind, time_off_kind
 from contracts.services import ServiceResolver
+from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 
 
 @lru_cache(maxsize=1)
@@ -36,18 +38,26 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _slack_workspace(services: ServiceResolver) -> str | None:
+    """``slack:<team id>`` of the configured Slack workspace, or None when Slack is not configured."""
+    team = services.get(ConfiguredSystems).tenants().get(WorkplaceSystem.SLACK)
+    return f"{SLACK_ISSUER_PREFIX}{team}" if team else None
+
+
 def build_rotation_admin(services: ServiceResolver, settings: OnCallSettings | None = None) -> RotationAdmin:
     """The write service over one override writer per loaded rotation and the time-off writer, in this scope."""
     settings = settings or get_oncall_settings()
+    workspace = _slack_workspace(services)
     rotations = {schedule.reference.id: schedule.rotations[0] for schedule in get_rotation_schedules()}
     overrides = {
         handle: build_managed_writer(
-            override_kind(rotation, clock=_now, retention_days=settings.override_retention_days), services
+            override_kind(rotation, clock=_now, retention_days=settings.override_retention_days, workspace=workspace),
+            services,
         )
         for handle, rotation in rotations.items()
     }
-    time_off = build_managed_writer(time_off_kind(tuple(rotations.values()), clock=_now), services)
-    return RotationAdmin(rotations, overrides=overrides, time_off=time_off, clock=_now)
+    time_off = build_managed_writer(time_off_kind(tuple(rotations.values()), clock=_now, workspace=workspace), services)
+    return RotationAdmin(rotations, overrides=overrides, time_off=time_off, clock=_now, workspace=workspace)
 
 
 def build_oncall_lookup(services: ServiceResolver, settings: OnCallSettings | None = None) -> OnCallService:

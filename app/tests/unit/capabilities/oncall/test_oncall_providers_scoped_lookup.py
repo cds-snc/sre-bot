@@ -18,6 +18,7 @@ from capabilities.oncall.domain import OnCallPerson, shift_windows
 from capabilities.oncall.providers import build_oncall_lookup, get_rotation_schedules
 from capabilities.oncall.settings import OnCallSettings
 from contracts.security import ActorKind, ActorReference
+from contracts.workplace import WorkplaceSystem
 from tests.fixtures.service_registry import build_fake_service_registry
 
 pytestmark = pytest.mark.unit
@@ -40,7 +41,7 @@ async def test_the_scoped_lookup_applies_a_stored_swap_only_with_the_switch_on(s
     actor = ActorReference(kind=ActorKind.USER, issuer=f"slack:{TEAM}", subject=_subject(upcoming.person))
     settings = OnCallSettings(managed_overrides=switch)
 
-    with svcs.Container(build_fake_service_registry()) as services:
+    with svcs.Container(build_fake_service_registry(configured_tenants={WorkplaceSystem.SLACK: TEAM})) as services:
         admin = build_rotation_admin(services)
         written = await admin.swap(
             AuditCaller(actor=actor, surface=AuditSurface.CHAT),

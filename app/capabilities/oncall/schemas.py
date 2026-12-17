@@ -10,7 +10,7 @@ from typing import Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from contracts.security import ActorReference
+from contracts.security import ActorKind, ActorReference
 
 SLACK_ISSUER_PREFIX = "slack:"
 
@@ -24,18 +24,41 @@ class PersonKey(BaseModel):
     subject: str = Field(min_length=1, description="The Slack user id, exactly as Slack gives it.")
 
     def matches(self, actor: ActorReference) -> bool:
-        """Whether ``actor`` is this person."""
-        return (actor.issuer, actor.subject) == (self.issuer, self.subject)
+        """Whether ``actor`` is this person: a user with the same key; a workload never acts as a person."""
+        return actor.kind is ActorKind.USER and (actor.issuer, actor.subject) == (self.issuer, self.subject)
+
+
+class StoredHandover(BaseModel):
+    """From ``at`` (absent: the shift's start) on, ``to`` holds the shift."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    at: AwareDatetime | None = None
+    to: PersonKey
 
 
 class RotationOverride(BaseModel):
-    """A substitute for the shift starting on local date ``shift``; from ``effective_from`` on a shift in progress."""
+    """Who holds the shift starting on local date ``shift``, as handovers in time order; only the first may have no time."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     shift: date
-    substitute: PersonKey
-    effective_from: AwareDatetime | None = None
+    handovers: tuple[StoredHandover, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _in_order(self) -> Self:
+        times = [handover.at for handover in self.handovers]
+        if any(at is None for at in times[1:]):
+            raise ValueError("only the first handover may start with the shift")
+        timed = [at for at in times if at is not None]
+        if any(later <= earlier for earlier, later in zip(timed, timed[1:], strict=False)):
+            raise ValueError("handovers must be in time order")
+        return self
+
+    @property
+    def last(self) -> PersonKey:
+        """Who holds the shift after its last handover."""
+        return self.handovers[-1].to
 
 
 class TimeOff(BaseModel):

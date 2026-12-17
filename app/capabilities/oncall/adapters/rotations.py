@@ -305,7 +305,7 @@ class RotationsSource(ScheduleSource):
         overrides = read.data or {}
         rotation = schedule.rotations[0]
         for override in overrides.values():
-            if override.substitute not in rotation.members:
+            if any(handover.person not in rotation.members for handover in override.handovers):
                 logger.warning("oncall_override_member_not_on_roster", rotation=handle, shift=override.shift.isoformat())
         return overrides
 

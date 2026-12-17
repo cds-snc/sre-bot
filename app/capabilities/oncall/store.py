@@ -35,6 +35,7 @@ from capabilities.oncall.domain import (
     MANAGE_PERMISSION,
     SLACK_PLATFORM,
     Account,
+    Handover,
     OnCallPerson,
     Override,
     Rotation,
@@ -45,7 +46,7 @@ from capabilities.oncall.domain import (
 )
 from capabilities.oncall.schemas import SLACK_ISSUER_PREFIX, PersonKey, RotationOverride, TimeOff
 from contracts.operations import ErrorCode, OperationResult, OperationStatus
-from contracts.security import ActorReference
+from contracts.security import ActorKind, ActorReference
 
 OWNER = "oncall"
 OVERRIDES_KIND = "rotation-overrides"
@@ -55,8 +56,14 @@ TIME_OFF_SCOPE = "members"
 type Clock = Callable[[], datetime]
 
 
-def roster_member(rotation: Rotation, person: PersonKey) -> OnCallPerson | None:
-    """The roster member with ``person``'s Slack user id, or ``None``; rotation files carry no team."""
+def roster_member(rotation: Rotation, person: PersonKey, workspace: str | None) -> OnCallPerson | None:
+    """The roster member ``person`` is, or ``None``; rotation files name Slack users of the configured workspace only.
+
+    ``workspace`` is ``slack:<team id>`` of the configured Slack tenant; without one nobody matches,
+    since a Slack user id is unique only within its workspace.
+    """
+    if workspace is None or person.issuer != workspace:
+        return None
     for member in rotation.members:
         account = member.account
         if account is not None and account.platform == SLACK_PLATFORM and account.account_id == person.subject:
@@ -64,21 +71,33 @@ def roster_member(rotation: Rotation, person: PersonKey) -> OnCallPerson | None:
     return None
 
 
-def to_override(rotation: Rotation, item: RotationOverride) -> Override:
-    """The domain override; a substitute no longer on the roster stays an outsider, so it is flagged, not applied."""
-    substitute = roster_member(rotation, item.substitute) or OnCallPerson(
-        email=None,
-        account=Account(SLACK_PLATFORM, item.substitute.issuer.removeprefix(SLACK_ISSUER_PREFIX), item.substitute.subject),
+def to_override(rotation: Rotation, item: RotationOverride, workspace: str | None) -> Override:
+    """The domain override; a person no longer on the roster stays an outsider, so their handover is flagged, not applied."""
+    return Override(
+        shift=item.shift,
+        handovers=tuple(
+            Handover(at=handover.at, person=_person(rotation, handover.to, workspace)) for handover in item.handovers
+        ),
     )
-    return Override(shift=item.shift, substitute=substitute, effective_from=item.effective_from)
 
 
-def _is(actor: ActorReference, person: OnCallPerson) -> bool:
+def _person(rotation: Rotation, person: PersonKey, workspace: str | None) -> OnCallPerson:
+    member = roster_member(rotation, person, workspace)
+    if member is not None:
+        return member
+    return OnCallPerson(
+        email=None, account=Account(SLACK_PLATFORM, person.issuer.removeprefix(SLACK_ISSUER_PREFIX), person.subject)
+    )
+
+
+def _is(actor: ActorReference, person: OnCallPerson, workspace: str | None) -> bool:
     account = person.account
     return (
-        account is not None
+        actor.kind is ActorKind.USER
+        and workspace is not None
+        and actor.issuer == workspace
+        and account is not None
         and account.platform == SLACK_PLATFORM
-        and actor.issuer.startswith(SLACK_ISSUER_PREFIX)
         and actor.subject == account.account_id
     )
 
@@ -90,7 +109,9 @@ def _shift_of(rotation: Rotation, item_id: str) -> Shift | None:
         return None
 
 
-def override_kind(rotation: Rotation, *, clock: Clock, retention_days: int) -> ManagedKind[RotationOverride]:
+def override_kind(
+    rotation: Rotation, *, clock: Clock, retention_days: int, workspace: str | None
+) -> ManagedKind[RotationOverride]:
     """The rotation-overrides kind for one rotation: its checks and expiry read that rotation's shifts."""
     retention = timedelta(days=retention_days)
 
@@ -107,11 +128,13 @@ def override_kind(rotation: Rotation, *, clock: Clock, retention_days: int) -> M
             return "the shift has started; swap back to the scheduled member instead of removing the swap" if started else None
         if item.shift.isoformat() != changed:
             return "the override's shift does not match its id"
-        if roster_member(rotation, item.substitute) is None:
+        if roster_member(rotation, item.last, workspace) is None:
             return "the substitute is not on this rotation"
-        if not started and item.effective_from is not None:
+        last_at = item.handovers[-1].at
+        if not started and (len(item.handovers) != 1 or last_at is not None):
             return "a future shift is swapped whole"
-        if started and (item.effective_from is None or not shift.start < item.effective_from < shift.end):
+        timed = [handover.at for handover in item.handovers if handover.at is not None]
+        if started and (last_at is None or not all(shift.start < at < shift.end for at in timed)):
             return "a swap of the shift in progress applies from the time it is made"
         return None
 
@@ -119,10 +142,10 @@ def override_kind(rotation: Rotation, *, clock: Clock, retention_days: int) -> M
         actor: ActorReference, key: ItemKey, current: RotationOverride | None, proposed: RotationOverride | None
     ) -> ObjectAccess:
         shift = _shift_of(rotation, key.item_id)
-        if shift is not None and _is(actor, shift.person):
+        if shift is not None and _is(actor, shift.person, workspace):
             return ObjectAccess.ALLOWED
         items = [item for item in (current, proposed) if item is not None]
-        if items and all(item.substitute.matches(actor) for item in items):
+        if items and all(item.last.matches(actor) for item in items):
             return ObjectAccess.ALLOWED
         return ObjectAccess.DENIED
 
@@ -144,11 +167,13 @@ def override_kind(rotation: Rotation, *, clock: Clock, retention_days: int) -> M
     )
 
 
-def time_off_kind(rotations: tuple[Rotation, ...], *, clock: Clock) -> ManagedKind[TimeOff]:
+def time_off_kind(rotations: tuple[Rotation, ...], *, clock: Clock, workspace: str | None) -> ManagedKind[TimeOff]:
     """The time-off kind: a member records their own; its expiry is the latest shift end holding the last day."""
 
     def placements(person: PersonKey) -> list[tuple[Rotation, OnCallPerson]]:
-        return [(rotation, member) for rotation in rotations if (member := roster_member(rotation, person)) is not None]
+        return [
+            (rotation, member) for rotation in rotations if (member := roster_member(rotation, person, workspace)) is not None
+        ]
 
     async def set_check(items: Mapping[str, TimeOff], changed: str) -> str | None:
         item = items.get(changed)
@@ -205,9 +230,11 @@ class RotationAdmin:
         overrides: Mapping[str, ManagedWriter[RotationOverride]],
         time_off: ManagedWriter[TimeOff],
         clock: Clock,
+        workspace: str | None,
         new_id: Callable[[], str] = lambda: uuid4().hex,
     ) -> None:
         self._rotations = rotations
+        self._workspace = workspace
         self._overrides = overrides
         self._time_off = time_off
         self._clock = clock
@@ -218,18 +245,27 @@ class RotationAdmin:
     ) -> OperationResult[ItemVersion[RotationOverride]]:
         """Put ``substitute`` on the shift starting on ``shift``; on the shift in progress, from now on.
 
-        ``based_on`` is the version the caller saw (0 when there was no swap), so of two concurrent
-        swaps one is written and the other is ``PRECONDITION_FAILED``.
+        A future shift is swapped whole. On the shift in progress the handovers already made are
+        kept and one from now on is appended, so who covered the worked part never changes, a swap
+        back included. ``based_on`` is the version the caller saw (0 when there was no swap), so of
+        two concurrent swaps one is written and the other is ``PRECONDITION_FAILED``.
         """
         rotation, writer = self._rotation(handle)
         if rotation is None or writer is None:
             return _no_rotation(handle)
         now = self._clock()
+        key = ItemKey(handle, shift.isoformat())
         current = shift_on(rotation, shift)
-        effective_from = now if current is not None and current.start <= now < current.end else None
-        payload: dict[str, Any] = {"shift": shift.isoformat(), "substitute": substitute.model_dump()}
-        if effective_from is not None:
-            payload["effective_from"] = effective_from.isoformat()
+        handovers: list[dict[str, Any]] = [{"to": substitute.model_dump()}]
+        if current is not None and current.start <= now < current.end:
+            latest = await writer.latest(key)
+            if not latest.is_success:
+                return OperationResult.error(latest.status, latest.message or "the swap could not be read", latest.error_code)
+            made = latest.data.item if latest.data is not None else None
+            worked = [handover for handover in made.handovers if handover.at is None or handover.at < now] if made else []
+            handovers = [handover.model_dump(mode="json", exclude_none=True) for handover in worked]
+            handovers.append({"at": now.isoformat(), "to": substitute.model_dump()})
+        payload = {"shift": shift.isoformat(), "handovers": handovers}
         return await writer.write(caller, ItemKey(handle, shift.isoformat()), payload, based_on=based_on, reason=reason)
 
     async def cancel_swap(
@@ -259,7 +295,7 @@ class RotationAdmin:
         read: dict[date, Override] = {}
         for version in listed.data or ():
             if version.item is not None:
-                read[version.item.shift] = to_override(rotation, version.item)
+                read[version.item.shift] = to_override(rotation, version.item, self._workspace)
         return OperationResult.success(read)
 
     async def add_time_off(

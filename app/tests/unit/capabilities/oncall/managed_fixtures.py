@@ -23,6 +23,7 @@ from tests.fixtures.static_authorizer import StaticAuthorizer
 TORONTO = ZoneInfo("America/Toronto")
 HALIFAX = ZoneInfo("America/Halifax")
 TEAM = "T0TEAM"
+WORKSPACE = f"slack:{TEAM}"
 HANDLE = "cl-atc-website"
 # Monday 2027-01-04 09:00 Toronto; Alice, Bob, Carol take one week each; Carol works from Halifax.
 START = datetime(2027, 1, 4, 9, tzinfo=TORONTO)
@@ -81,8 +82,8 @@ def build_admin(
     trail = audit or InMemoryAuditTrail()
     authorizer = StaticAuthorizer(((caller(ADMIN).actor, MANAGE_PERMISSION),))
     settings = ManagedContentSettings()
-    overrides = override_kind(ROTATION, clock=clock, retention_days=retention_days)
-    time_off = time_off_kind((ROTATION,), clock=clock)
+    overrides = override_kind(ROTATION, clock=clock, retention_days=retention_days, workspace=WORKSPACE)
+    time_off = time_off_kind((ROTATION,), clock=clock, workspace=WORKSPACE)
     queue = list(ids)
 
     def writer(kind, table):  # type: ignore[no-untyped-def]
@@ -100,6 +101,7 @@ def build_admin(
         overrides={HANDLE: writer(overrides, settings.expiring_table_name)},
         time_off=writer(time_off, settings.expiring_table_name),
         clock=clock,
+        workspace=WORKSPACE,
         new_id=lambda: queue.pop(0),
     )
 

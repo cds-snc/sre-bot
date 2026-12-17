@@ -65,13 +65,15 @@ scope), which checks, versions and audits every change:
 
 - A swap puts another roster member on one shift, named by the shift's local start date. A future
   shift is swapped whole; a swap of the shift in progress applies from the time it is made and is
-  swapped back to the scheduled member rather than removed. A past shift never changes. The shift's
-  member, the substitute, or a holder of `oncall.rotation.manage` may swap. Kept
+  swapped back to the scheduled member rather than removed. The record keeps every handover of the
+  shift, so who covered the part already worked never changes. A past shift never changes. The
+  shift's member, the current substitute, or a holder of `oncall.rotation.manage` may swap. Kept
   `[oncall] override_retention_days` (default 90) after the shift ends.
 - Time off is a member's inclusive date range with no reason, declared by the member or a holder of
   the permission, and kept until the shift holding its last day ends. It never changes who is on
   duty; the availability conflict check reads it.
-- People are stored by their Slack key (team and user id), never in an item key.
+- People are stored by their Slack key (team and user id), never in an item key; only people of the
+  configured Slack workspace match a roster member or act as one.
 
 The lookup built by `build_oncall_lookup(services)` applies stored swaps only when
 `[oncall] managed_overrides` is on (default off); `get_oncall_lookup()` never reads them. A store

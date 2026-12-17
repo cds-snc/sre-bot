@@ -13,9 +13,8 @@ only on the coverage weekdays, between its start and end, read in the member's o
 ``coverage_window`` a shift's first covered day, for display. Every offset comes from the
 zone's rules (``ZoneInfo``), never from a fixed difference between two zones.
 
-Overrides replace, never shift (decisions/oncall.md): an ``Override`` puts a roster member on one
-shift, named by the shift's local start date, for the whole shift or from an instant to its end;
-nobody else's turn moves. ``assignee`` and ``apply_overrides`` read them; an override naming
+Overrides replace, never shift (decisions/oncall.md): an ``Override`` names who holds one shift,
+named by the shift's local start date, as handovers inside it; nobody else's turn moves. ``assignee`` and ``apply_overrides`` read them; an override naming
 someone no longer on the roster is not applied and its shift is flagged ``needs_attention``.
 """
 
@@ -88,16 +87,24 @@ class Shift:
 
 
 @dataclass(frozen=True)
-class Override:
-    """A roster member covering the shift that starts on local date ``shift`` in place of its scheduled member.
+class Handover:
+    """From ``at`` (``None``: the shift's start) to the next handover or the shift's end, ``person`` holds the shift."""
 
-    ``effective_from`` ``None`` covers the whole shift; an instant inside it covers from then to the
-    shift's end, so the part already worked keeps its scheduled member.
+    at: datetime | None
+    person: OnCallPerson
+
+
+@dataclass(frozen=True)
+class Override:
+    """Who holds the shift starting on local date ``shift``, as handovers in time order.
+
+    A future shift is swapped whole (one handover at ``None``). On the shift in progress a swap adds a
+    handover at the time it is made and keeps the earlier ones, so the part already worked, a swap
+    back to the scheduled member included, keeps who held it.
     """
 
     shift: date
-    substitute: OnCallPerson
-    effective_from: datetime | None = None
+    handovers: tuple[Handover, ...]
 
 
 @dataclass(frozen=True)
@@ -184,33 +191,44 @@ def shift_day(rotation: Rotation, shift: Shift) -> date:
 
 
 def assignee(rotation: Rotation, at: datetime, overrides: Mapping[date, Override] | None = None) -> OnCallPerson:
-    """Return who holds the shift at ``at``: an applicable override's substitute, else the scheduled member."""
+    """Return who holds the shift at ``at``: the override's handover then in force, else the scheduled member."""
     shift = shift_at(rotation, at)
-    override = (overrides or {}).get(shift_day(rotation, shift))
-    if override is None or override.substitute not in rotation.members:
-        return shift.person
-    if override.effective_from is not None and at.astimezone(UTC) < override.effective_from.astimezone(UTC):
-        return shift.person
-    return override.substitute
+    instant = at.astimezone(UTC)
+    for part in _parts(rotation, shift, (overrides or {}).get(shift_day(rotation, shift))):
+        if part.start.astimezone(UTC) <= instant < part.end.astimezone(UTC):
+            return part.person
+    return shift.person
 
 
 def apply_overrides(rotation: Rotation, shifts: tuple[Shift, ...], overrides: Mapping[date, Override]) -> tuple[Shift, ...]:
-    """Return ``shifts`` with each override applied to its own shift only; a shift swapped from an instant is split there."""
-    applied: list[Shift] = []
-    for shift in shifts:
-        override = overrides.get(shift_day(rotation, shift))
-        if override is None or override.substitute == shift.person:
-            applied.append(shift)
-        elif override.substitute not in rotation.members:
-            applied.append(replace(shift, needs_attention=True))
-        elif override.effective_from is None or override.effective_from <= shift.start:
-            applied.append(replace(shift, person=override.substitute, swapped_from=shift.person))
-        elif override.effective_from >= shift.end:
-            applied.append(shift)
+    """Return ``shifts`` with each override applied to its own shift only, split at each handover inside it."""
+    return tuple(part for shift in shifts for part in _parts(rotation, shift, overrides.get(shift_day(rotation, shift))))
+
+
+def _parts(rotation: Rotation, shift: Shift, override: Override | None) -> tuple[Shift, ...]:
+    """The shift cut at its override's handovers; a handover to someone off the roster keeps the scheduled member, flagged."""
+    if override is None:
+        return (shift,)
+    points: list[tuple[datetime, OnCallPerson, bool]] = [(shift.start, shift.person, False)]
+    for handover in override.handovers:
+        at = shift.start if handover.at is None else max(handover.at, shift.start, key=lambda instant: instant.astimezone(UTC))
+        if at.astimezone(UTC) >= shift.end.astimezone(UTC):
+            continue
+        rostered = handover.person in rotation.members
+        point = (at, handover.person if rostered else shift.person, not rostered)
+        if points[-1][0].astimezone(UTC) == at.astimezone(UTC):
+            points[-1] = point
         else:
-            applied.append(replace(shift, end=override.effective_from))
-            applied.append(replace(shift, person=override.substitute, start=override.effective_from, swapped_from=shift.person))
-    return tuple(applied)
+            points.append(point)
+    parts: list[Shift] = []
+    for index, (start, person, flagged) in enumerate(points):
+        end = points[index + 1][0] if index + 1 < len(points) else shift.end
+        swapped_from = shift.person if person != shift.person else None
+        if parts and (parts[-1].person, parts[-1].needs_attention) == (person, flagged):
+            parts[-1] = replace(parts[-1], end=end)
+        else:
+            parts.append(Shift(person=person, start=start, end=end, swapped_from=swapped_from, needs_attention=flagged))
+    return tuple(parts)
 
 
 def member_zone(rotation: Rotation, person: OnCallPerson) -> tzinfo:

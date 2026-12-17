@@ -21,6 +21,7 @@ from fastapi import FastAPI
 from structlog.testing import capture_logs
 
 from capabilities.cloud_accounts.settings import get_cloud_accounts_settings
+from capabilities.oncall.settings import get_oncall_settings
 from contracts.configuration import ConfigurationError
 from features.cloud_operations.spending.settings import get_cloud_operations_spending_settings
 from features.incident.common.settings import get_incident_core_settings
@@ -73,6 +74,7 @@ _FEATURE_GETTERS = (
     get_incident_postmortem_settings,
     get_cloud_operations_spending_settings,
     get_talent_settings,
+    get_oncall_settings,
 )
 
 
@@ -277,6 +279,7 @@ async def test_aws_unknown_key_in_the_table_fails_boot_naming_the_key(monkeypatc
         "cloud_operations_spending",
         "talent",
         "sentinel",
+        "oncall",
     ],
 )
 async def test_feature_unknown_key_in_the_table_fails_boot_naming_the_key(
