@@ -88,6 +88,18 @@
           "slack_name": "GC Design System - Operations Lead"
         }
       ]
+    },
+    {
+      "opsgenie_schedule_id": "cb34b95a-74ff-4dfb-8287-8ed6554e4bf4",
+      "slack_handle": "pcs-oncall",
+      "slack_name": "Platform Core Services On-Call",
+      "rotations": [
+        {
+          "opsgenie_rotation_name": "Rot1",
+          "slack_handle": "pcs-oncall-dev",
+          "slack_name": "Platform Core Services - Dev"
+        }
+      ]
     }
   ]
 }
