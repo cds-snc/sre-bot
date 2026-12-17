@@ -9,7 +9,7 @@ the user is suspended, archived, out of scope or absent from the listing, and ac
 return. A person goes inactive only when none of their identities stays active, and is never deleted.
 
 Nothing is written to the IdP. A failed listing or identity read writes nothing; more deactivations
-than ``max_deactivations``, or a listing that keeps no user, deactivate nobody that run (the guard).
+than ``max_deactivations``, or a listing that keeps no active member, deactivate nobody that run (the guard).
 A permanent refusal for one user is counted and the run goes on; a transient store error stops it,
 and the next run, which is idempotent, picks up the rest. A dry run computes the same counts and
 writes nothing. The run reports counts only, never personal data (decisions/observability.md).
@@ -17,6 +17,7 @@ writes nothing. The run reports counts only, never personal data (decisions/obse
 
 import asyncio
 import hashlib
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -98,6 +99,11 @@ def fingerprint(profile: Profile) -> str:
     return f"{FINGERPRINT_VERSION}:{hashlib.sha256(joined.encode()).hexdigest()}"
 
 
+def _planned_person_id(user: DirectoryUser) -> str:
+    """A stand-in person id for a person a dry run would create, so its manager refreshes count as applying them would."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"dry-run:{user.provider_user_id}"))
+
+
 def _is_disabled(user: DirectoryUser) -> Departure | None:
     if user.archived:
         return Departure.ARCHIVED
@@ -138,7 +144,8 @@ class IdentityImport:
         else:
             report.created = len(plan.creates)
             report.reactivated = len(plan.reactivations)
-            report.refreshed = len(self._refreshes(plan, by_subject, {}, report))
+            planned = {user.provider_user_id: _planned_person_id(user) for user in plan.creates}
+            report.refreshed = len(self._refreshes(plan, by_subject, planned, report))
         return OperationResult.success(data=report)
 
     def _plan(self, users: Sequence[DirectoryUser], states: dict[str, IdentityState], report: ImportReport) -> _Plan:
@@ -175,7 +182,7 @@ class IdentityImport:
                 plan.deactivations.append((state.identity, gone))
         report.would_deactivate = len(plan.deactivations)
         report.guard_tripped = bool(plan.deactivations) and (
-            len(plan.deactivations) > self._policy.max_deactivations or not plan.kept
+            len(plan.deactivations) > self._policy.max_deactivations or not plan.members_by_email
         )
         return plan
 
@@ -198,8 +205,9 @@ class IdentityImport:
     ) -> list[tuple[DirectoryUser, Profile]]:
         """The active users with a person whose profile differs from the fingerprint their claim holds.
 
-        A person created in this run holds the fingerprint of its profile without a manager; in a dry
-        run nobody is created, so a newcomer is only resolved for the manager count.
+        A person created in this run (in a dry run, one it would create, under a stand-in id) holds
+        the fingerprint of its profile without a manager, so a manager resolved in the same run is a
+        refresh in both modes.
         """
         person_ids = {subject: state.person_id for subject, state in states.items() if state.person_id} | created
         changed: list[tuple[DirectoryUser, Profile]] = []

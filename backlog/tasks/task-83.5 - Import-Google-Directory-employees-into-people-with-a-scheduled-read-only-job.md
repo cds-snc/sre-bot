@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-17T19:17:00Z'
+updated_date: '2026-12-17T19:27:00Z'
 labels:
   - identity
 dependencies:
@@ -197,6 +197,8 @@ TASK-64 is Done (TASK-64.1 and 64.2): register the import through register_backg
 2026-12-17 human: I1-I7 approved as recommended; TDD started.
 
 2026-12-17 implementation (TDD): directory DirectoryUser gains tenant_id, org_unit_path, archived, is_guest, manager_email; the Google adapter maps them and list_users sends a partial-response fields mask; the fake normalises manager_email. Audit: job_caller(job_name) in capabilities/audit/api.py. People: Profile.manager_id, Person.inactive_since, IdentityState; store identities_in (claim-partition query, PEOPLE_IDENTITIES_LIMIT_EXCEEDED registered), set_identity_active (claim + person atomically, person inactive only when no other identity is active), refresh_profile (fingerprint on the claim, profile only from the primary identity, audit reason lists changed names), create_person(fingerprint=). service.py IdentityImport (IdP-neutral, ImportPolicy), entrypoints/google_import_job.py (run_google_import, register_google_import_job), providers.build_google_import, plugin register_background_jobs. [people] google_import_* keys in base.toml (mode off); google_non_human_org_units env_only; app/.env.example regenerated (not read by the agent). Deviations from plan v1: service.py instead of service/importer.py (the package layout's service entry); plan-pure and run tests merged into test_people_google_import_runs.py; registration tests in test_people_google_import_job_registers.py; store tests in tests/integration/capabilities/people/test_people_store_import_writes.py; job_caller tests in test_audit_caller_validate.py. ADRs: people-and-accounts.md :39, :40, :42 and history; observability.md job actor and history. Gates: ruff clean; make checks (import contracts 21 kept, fake coverage, settings-key ownership, package shape, test seams, task references, deploy configuration production and local) OK; targeted suites 3658 passed (capabilities, bin, contracts, server, configuration, lifespan, legacy list_users callers, jobs); full mypy 28 errors in 8 files = main's baseline, none in touched files. Full pytest runs in CI on the PR (AC #6).
+
+2026-12-17 #2041 Copilot review (3 findings, all fixed): the deactivation guard now needs at least one active kept member (an all-suspended or all-archived listing deactivates nobody absent); set_identity_active guards every other identity claim it reads (holder and idp_active as read) in the same atomic write, so a concurrent identity change is a WRITE_CONFLICT that writes nothing; a dry run counts the manager refresh that apply performs for people created in the same run (stand-in ids). Tests: test_a_listing_whose_kept_users_are_all_inactive_deactivates_nobody_absent, test_a_dry_run_writes_nothing_and_reports_what_it_would_write (dry and apply counts equal), test_another_identity_changing_during_a_deactivation_changes_nothing (in-memory and DynamoDB). Ruff clean, people suites 131 passed, mypy clean on touched files.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

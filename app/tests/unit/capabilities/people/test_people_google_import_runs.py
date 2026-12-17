@@ -241,14 +241,28 @@ async def test_an_empty_listing_deactivates_nobody() -> None:
 
 
 async def test_a_dry_run_writes_nothing_and_reports_what_it_would_write() -> None:
+    """The dry run counts the creates and the manager refresh that applying the same listing performs."""
     world = World()
+    users = [_user(1), _user(2, manager_email="user1@example.test")]
 
-    dry = await world.run([_user(1), _user(2, manager_email="user1@example.test")], apply=False)
+    dry = await world.run(users, apply=False)
 
     assert world.items() == [] and world.audit.events == []
-    assert (dry.created, dry.applied) == (2, False)
-    applied = await World().run([_user(1), _user(2, manager_email="user1@example.test")])
-    assert (applied.created, applied.applied) == (2, True)
+    applied = await World().run(users)
+    assert (dry.applied, applied.applied) == (False, True)
+    assert (dry.created, dry.refreshed, dry.unchanged) == (applied.created, applied.refreshed, applied.unchanged) == (2, 1, 0)
+
+
+async def test_a_listing_whose_kept_users_are_all_inactive_deactivates_nobody_absent() -> None:
+    """Suspended or archived users alone are no evidence the listing is whole: the guard holds."""
+    world = World()
+    await world.run([_user(1), _user(2), _user(3)])
+
+    report = await world.run([_user(1, is_active=False), _user(2, archived=True)])
+
+    assert report.guard_tripped and report.deactivated == 0
+    person = await world.person(3)
+    assert person is not None and person.status is PersonStatus.ACTIVE
 
 
 async def test_a_failed_listing_writes_nothing() -> None:

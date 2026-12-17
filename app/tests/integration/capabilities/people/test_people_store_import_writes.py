@@ -7,13 +7,16 @@ only when no identity of theirs stays active, keeps its id and links, comes back
 and a refresh audits which attributes changed without their values.
 """
 
+from typing import Any
+
 import pytest
 
 from capabilities.audit.api import AuditCaller, AuditOutcome, AuditSurface
 from capabilities.people.api import Identity, IdentityProvider, Person, PersonStatus, Profile, Provenance
+from contracts.operations import OperationResult
 from contracts.operations.codes import ErrorCode
 from contracts.operations.status import OperationStatus
-from contracts.records import RemoveAttribute
+from contracts.records import RemoveAttribute, SetAttribute
 from contracts.security import ActorKind, ActorReference
 from tests.integration.capabilities.people.conftest import PeopleHarness
 
@@ -163,6 +166,7 @@ async def test_a_refresh_from_an_identity_that_is_not_primary_leaves_the_profile
 
 @pytest.mark.parametrize("write", ["refresh", "deactivate"])
 async def test_an_unclaimed_identity_is_not_found(harness: PeopleHarness, write: str) -> None:
+    result: OperationResult[Any]
     if write == "refresh":
         result = await harness.people.refresh_profile(CALLER, ALICE, PROFILE, fingerprint="v1:x")
     else:
@@ -196,3 +200,28 @@ async def test_a_claim_released_between_the_read_and_the_write_changes_nothing(h
     assert result.error_code == ErrorCode.WRITE_CONFLICT
     assert (await harness.people.get_person(alice.id)).data == before_person
     assert _actions(harness)[-1] == ("people.person.deactivate", AuditOutcome.FAILED)
+
+
+async def test_another_identity_changing_during_a_deactivation_changes_nothing(harness: PeopleHarness) -> None:
+    """The person's status is decided against every other identity's claim, which the write guards as read."""
+    alice = await _create(harness, ALICE)
+    assert (await harness.people.link(CALLER, alice.id, ALICE_ENTRA, Provenance.ADMIN)).is_success
+    entra_claim = {"pk": "identity#entra#tid-1", "sk": "oid-1"}
+    original_get = harness.records.get
+    changed = False
+
+    def get_then_deactivate_entra(table, key):  # type: ignore[no-untyped-def]
+        nonlocal changed
+        result = original_get(table, key)
+        if dict(key) == entra_claim and not changed:
+            changed = True
+            assert harness.records.update(harness.table, entra_claim, [SetAttribute("idp_active", False)]).is_success
+        return result
+
+    harness.records.get = get_then_deactivate_entra  # type: ignore[method-assign]
+
+    result = await harness.people.set_identity_active(CALLER, ALICE, active=False, reason="suspended")
+
+    assert result.error_code == ErrorCode.WRITE_CONFLICT
+    (state,) = (await harness.people.identities_in(IdentityProvider.GOOGLE, TENANT, max_items=10)).data or ()
+    assert state.active is True

@@ -435,8 +435,10 @@ class RecordPeople(People):
         """Record whether the IdP still has the identity active, and the person's status that follows.
 
         The person goes inactive when no identity linked to it stays active, and active again when
-        one returns; the claim and the person change in one atomic write, guarded on the holder and
-        the person's status, and a status change is audited with ``reason`` (never personal data).
+        one returns; the claim and the person change in one atomic write, guarded on the holder, the
+        person's status and, when the status is decided from them, the person's other identity claims
+        as read, so a concurrent change to any of them is a ``WRITE_CONFLICT`` the caller retries and
+        writes nothing. A status change is audited with ``reason`` (never personal data).
         Returns the person's status; ``NOT_FOUND`` when no person holds the identity.
         """
         holder = await self._holder(identity)
@@ -465,10 +467,12 @@ class RecordPeople(People):
             status = PersonStatus.ACTIVE
             changes = [SetAttribute(STATUS, status.value), RemoveAttribute(INACTIVE_SINCE)]
         elif not active and person.status is PersonStatus.ACTIVE:
-            others = await self._other_identity_active(person.id, identity)
-            if not others.is_success:
+            others = await self._other_identities(person.id, identity, now)
+            if not others.is_success or others.data is None:
                 return _relay(others)
-            if not others.data:
+            any_active, guards = others.data
+            writes.extend(guards)
+            if not any_active:
                 status = PersonStatus.INACTIVE
                 changes = [SetAttribute(STATUS, status.value), SetAttribute(INACTIVE_SINCE, now.isoformat())]
         if status is not person.status:
@@ -551,11 +555,19 @@ class RecordPeople(People):
             await self._record(caller, "people.person.update", target, AuditOutcome.APPLIED, reason=reason)
         return OperationResult.success(data=bool(changed))
 
-    async def _other_identity_active(self, person_id: str, identity: Identity) -> OperationResult[bool]:
-        """Whether another identity linked to the person is still held by it and active at its IdP."""
+    async def _other_identities(
+        self, person_id: str, identity: Identity, now: datetime
+    ) -> OperationResult[tuple[bool, list[RecordWrite]]]:
+        """Whether another identity of the person is held by it and active, with a guard on each claim as read.
+
+        Each guard touches the claim under the holder and active state just read, so a write that
+        decides the person's status from them fails whole when any of them changed meanwhile.
+        """
         linked = await self.links(person_id)
         if not linked.is_success:
             return _relay(linked)
+        any_active = False
+        guards: list[RecordWrite] = []
         for link in linked.data or ():
             if not isinstance(link.target, Identity) or link.target == identity:
                 continue
@@ -565,9 +577,19 @@ class RecordPeople(People):
             if not read.is_success:
                 return _relay(read)
             claim = read.data or {}
-            if claim.get(PERSON_ID) == person_id and claim.get(IDP_ACTIVE) is not False:
-                return OperationResult.success(data=True)
-        return OperationResult.success(data=False)
+            if claim.get(PERSON_ID) != person_id:
+                continue
+            state = claim.get(IDP_ACTIVE)
+            any_active = any_active or state is not False
+            guards.append(
+                UpdateRecord(
+                    self._table,
+                    claim_key(link.target),
+                    [SetAttribute("checked_at", now.isoformat())],
+                    expected={PERSON_ID: person_id, IDP_ACTIVE: state if isinstance(state, bool) else None},
+                )
+            )
+        return OperationResult.success(data=(any_active, guards))
 
     def _link_writes(
         self, person_id: str, target: LinkTarget, provenance: Provenance, now: datetime, *, fingerprint: str | None = None
