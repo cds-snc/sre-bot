@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from types_boto3_lambda.client import LambdaClient
     from types_boto3_organizations.client import OrganizationsClient
     from types_boto3_securityhub.client import SecurityHubClient
+    from types_boto3_sqs.client import SQSClient
     from types_boto3_sso_admin.client import SSOAdminClient
     from types_boto3_sts.client import STSClient
     from types_boto3_sts.type_defs import CredentialsTypeDef
@@ -42,6 +43,7 @@ type AwsServiceName = Literal[
     "guardduty",
     "securityhub",
     "lambda",
+    "sqs",
     "sts",
 ]
 
@@ -122,6 +124,17 @@ def get_aws_client(
 ) -> LambdaClient: ...
 @overload
 def get_aws_client(
+    service_name: Literal["sqs"],
+    *,
+    role_arn: str | None = None,
+    session_name: str = _DEFAULT_SESSION_NAME,
+    retries: bool = True,
+    read_timeout_seconds: int | None = None,
+) -> SQSClient: ...
+
+
+@overload
+def get_aws_client(
     service_name: Literal["sts"],
     *,
     role_arn: str | None = None,
@@ -136,6 +149,7 @@ def get_aws_client(
     role_arn: str | None = None,
     session_name: str = _DEFAULT_SESSION_NAME,
     retries: bool = True,
+    read_timeout_seconds: int | None = None,
 ) -> Any:
     """Build a boto3 client with the standard retry and timeout policy.
 
@@ -144,20 +158,22 @@ def get_aws_client(
     safe to replay. The region and any endpoint override come from the SDK's own
     resolution; with no region configured anywhere, botocore raises
     ``NoRegionError``. Failures raise SDK exceptions; adapters classify them with
-    ``classify_aws_error``.
+    ``classify_aws_error``. ``read_timeout_seconds`` replaces the configured read
+    timeout for a client whose calls wait on purpose, such as an SQS long poll.
     """
     settings = get_aws_settings()
     session = _session_for(settings, role_arn, session_name)
-    return session.client(service_name, config=_build_config(settings, retries=retries))
+    config = _build_config(settings, retries=retries, read_timeout_seconds=read_timeout_seconds)
+    return session.client(service_name, config=config)
 
 
-def _build_config(settings: AWSSettings, *, retries: bool) -> Config:
+def _build_config(settings: AWSSettings, *, retries: bool, read_timeout_seconds: int | None = None) -> Config:
     """Botocore config with explicit retry mode, attempt budget and timeouts."""
     max_attempts = settings.retry_max_attempts if retries else 0
     return Config(
         retries={"mode": settings.retry_mode, "max_attempts": max_attempts},
         connect_timeout=settings.connect_timeout_seconds,
-        read_timeout=settings.read_timeout_seconds,
+        read_timeout=read_timeout_seconds or settings.read_timeout_seconds,
     )
 
 

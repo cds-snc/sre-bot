@@ -17,3 +17,6 @@ capabilities/people:readme-consumers
 
 # TASK-83.5 is the first consumer of capabilities.directory; the entry goes once its README names that feature package.
 capabilities/directory:readme-consumers
+
+# TASK-165.2.5 is the first consumer of capabilities.queue; the entry goes once its README names that feature package.
+capabilities/queue:readme-consumers

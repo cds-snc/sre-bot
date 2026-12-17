@@ -1,26 +1,26 @@
 ---
 name: delivery-session
-description: Run one session of a work queue held in a backlog doc (a delivery map) end to end — pick the row, scope decisions against every ADR and the whole map, plan or implement, and hand back commands and the next prompt. Use when a prompt names a delivery map or work queue doc, or a planning decision or gap comes up during that work.
+description: Run one session of a work queue held in a backlog doc (a delivery map) end to end — pick the item, scope decisions against every ADR and the whole map, plan or implement, and hand back commands and the next prompt. Use when a prompt names a delivery map or work queue doc, or a planning decision or gap comes up during that work.
 ---
 
 # Delivery Session
 
-Large changes toward the ADRs' end state are worked from a delivery map: a backlog doc whose Work queue orders every task across stacks and single PRs. The session prompt names the map. Its row mechanics (units, "Waits on", session prompts) live in the map itself; this skill holds the session protocol.
+Large changes toward the ADRs' end state are worked from a delivery map: a backlog doc with one ordered queue per lane, holding only what happens next and what each item waits on. Tasks hold scope, plans, decisions and history; a finished item is deleted from the map, not marked done. The session prompt names the map; its rules and lane prompts live in the map itself; this skill holds the session protocol.
 
 A map is transient: it changes every session and is never committed. Edit it in place; never stage it, and never print a `git add` that includes it.
 
-## Pick the row
+## Pick the item
 
-1. Read the map's Work queue. Take the first row not done.
-2. If its "Waits on" entries are not merged (`gh pr view <n> --json state`), stop, say which, and take the row that blocks it.
-3. A stack layer: follow [stacked-pr-session](../stacked-pr-session/SKILL.md) with the stack's handoff doc. A single PR: follow [backlog-task-workflow](../backlog-task-workflow/SKILL.md) on its own branch from an up-to-date `main`; stack branches stay as they are and open layers stay in review.
+1. Read your lane's queue in the map. Take the first item.
+2. If what it waits on is not merged (`gh pr view <n> --json state`, `backlog task view <id>`), say which and take the next item it does not block.
+3. Follow [backlog-task-workflow](../backlog-task-workflow/SKILL.md): one task, one branch from an up-to-date `main`, one PR.
 
 ## Decide at program scope
 
-Every plan decision is judged against the whole map, not the single task: a choice that fits one task is wrong if a later row reverts it. The assessment comes first, before any option or recommendation is written, so the first decision list handed to the human is already assessed: never a task-only list challenged afterwards. This holds for plan questions and for the implementation decisions listed before TDD alike. The procedure and sources are in [implementation-planning](../implementation-planning/SKILL.md#program-scope-assessment-before-any-decision) (all ADRs, every open backlog doc except doc-1 and doc-2, prior and upcoming tasks in both lanes, parallel survey subagents). For each decision:
+Every plan decision is judged against the whole map, not the single task: a choice that fits one task is wrong if a later item reverts it. The assessment comes first, before any option or recommendation is written, so the first decision list handed to the human is already assessed: never a task-only list challenged afterwards. This holds for plan questions and for the implementation decisions listed before TDD alike. The procedure and sources are in [implementation-planning](../implementation-planning/SKILL.md#program-scope-assessment-before-any-decision) (all ADRs, every open backlog doc except doc-1 and doc-2, prior and upcoming tasks in both lanes, parallel survey subagents). For each decision:
 
 1. Assess it against the current ADRs (`decisions/`) and the map's entire scope. Is there an ADR addressing it, a gap, or a conflict?
-2. Is an upcoming task already addressing it? Name the task and row.
+2. Is an upcoming task already addressing it? Name the task.
 3. If there is a gap, research current industry and modern-framework practice online (cite sources), propose the fix to the decision, and propose the scope changes to the affected tasks.
 4. If the question or a new use case touches a domain entity, apply [domain-model-evolution](../domain-model-evolution/SKILL.md) with domain-relevant scenarios before choosing. Raise a model pivot at the planning checkpoint, not mid-implementation.
 5. Present each decision with those answers (ADR status with `file:line`, prior, upcoming, cited practice, scope changes) and a recommendation, then stop: the human validates every recommendation.
@@ -37,12 +37,12 @@ TDD, then the gates from CLAUDE.md plus `make check-import-contracts`, `make che
 
 ## End
 
-1. Mark the row in the map's Work queue; record decisions taken under its open decisions or the unit's row. Update the stack's handoff doc if one was touched.
-2. **Human steps first**, if any must happen before the commands or the next row (for example setting a production value after an apply). Each one: what, where, the exact command or console path, and how to confirm it worked. Detailed but succinct.
-3. **Commands**, one fenced block in run order: `git switch`, then `backlog task edit <id> --status Done --final-summary "..."` when the task closes with its PR, then `git add <paths>` (with the task file)/`git commit -m "<short subject>"`/`git push`, then `gh pr create` (or the `gh stack` commands). Name the files; no `git add -A`.
+1. Update your lane's queue in the map: delete finished items, add new ones in order, and update the human steps. Decisions go in the task and its ADR, never only in the map.
+2. **Human steps first**, if any must happen before the commands or the next item (for example setting a production value after an apply). Each one: what, where, the exact command or console path, and how to confirm it worked. Detailed but succinct.
+3. **Commands**, one fenced block in run order: `git switch`, then `backlog task edit <id> --status Done --final-summary "..."` when the task closes with its PR, then `git add <paths>` (with the task file)/`git commit -m "<short subject>"`/`git push`, then `gh pr create`. Name the files; no `git add -A`.
 4. **User announcement**, only when the PR changes behaviour for end users: the announcement and the screenshot list ([user-announcement.md](user-announcement.md)).
 5. **Change notice**, when the PR changes something a developer can see or must act on (callers, operators, contributors): the notice per [change-notice.md](change-notice.md). When action is needed, the advance notice goes out before the merge, and the planning session drafts it.
-6. **Next prompt**: the map's queue prompt in a fenced block, with the next row named as the expected item, its inputs, and any constraint carried over (a paused stack, a layer that must stay open).
+6. **Next prompt**: your lane's prompt from the map in a fenced block, with the next item named as the expected item, its inputs, and any constraint carried over.
 
 ## Commit and PR text
 

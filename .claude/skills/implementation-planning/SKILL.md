@@ -22,8 +22,8 @@ the task alone and challenged afterwards. Survey first, then write options and
 recommendations from what the survey found:
 
 1. **Sources, all of them.** Every current ADR in `decisions/`; every open
-   `backlog/docs/` document (delivery maps, stack handoffs) and `backlog/drafts/`, except
-   doc-1 and doc-2, which are out of date; prior tasks (any status) and upcoming tasks
+   `backlog/docs/` document (the delivery map) and `backlog/drafts/`; prior tasks
+   (any status) and upcoming tasks
    in every checkout that holds task files. Run the surveys in parallel subagents
    (`codebase-researcher`) so file dumps stay out of the main context.
 2. **Per decision**, record four answers: which ADR decides it (`file:line`) or whether

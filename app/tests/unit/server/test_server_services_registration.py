@@ -18,10 +18,12 @@ import svcs
 
 from contracts.coordination import ConditionalWriteStore
 from contracts.languages import LanguagePolicy
+from contracts.queue import DeadLetterRedrive, Outbox, QueueService
 from contracts.records import RecordStore
 from contracts.security import Authenticator, RateLimiter
 from contracts.workplace import ConfiguredSystems, TenantVerifier
 from infrastructure.coordination import DynamoDBConditionalWriteStore
+from infrastructure.queue.sqs import SqsDeadLetterRedrive, SqsQueueService
 from infrastructure.records.service import DynamoDBRecordStore
 from infrastructure.security.jwks import get_jwks_manager
 from server.security.rate_limited_authenticator import RateLimitedAuthenticator
@@ -30,7 +32,14 @@ from server.services import CORE_SERVICES, register_core_services
 pytestmark = pytest.mark.unit
 
 APP_ROOT = Path(__file__).resolve().parents[3]
-CONCRETE_NAMES = {"DynamoDBRecordStore", "DynamoDBConditionalWriteStore", "ValkeyRateLimiter", "InMemoryRateLimiter"}
+CONCRETE_NAMES = {
+    "DynamoDBRecordStore",
+    "DynamoDBConditionalWriteStore",
+    "ValkeyRateLimiter",
+    "InMemoryRateLimiter",
+    "SqsQueueService",
+    "SqsDeadLetterRedrive",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -55,6 +64,9 @@ def test_core_services_cover_every_registered_contract() -> None:
         TenantVerifier,
         LanguagePolicy,
         RateLimiter,
+        QueueService,
+        DeadLetterRedrive,
+        Outbox,
     }
 
 
@@ -88,6 +100,18 @@ def test_registered_contracts_resolve_to_the_dynamodb_stores() -> None:
     with svcs.Container(_registry()) as container:
         assert isinstance(container.get(RecordStore), DynamoDBRecordStore)
         assert isinstance(container.get(ConditionalWriteStore), DynamoDBConditionalWriteStore)
+
+
+def test_the_queue_contracts_resolve_to_the_sqs_adapters_and_the_outbox(_stub_aws_client: MagicMock) -> None:
+    """The queue adapters are built without a call to SQS: the URLs resolve on first use."""
+    with svcs.Container(_registry()) as container:
+        assert isinstance(container.get(QueueService), SqsQueueService)
+        assert isinstance(container.get(DeadLetterRedrive), SqsDeadLetterRedrive)
+        assert isinstance(container.get(Outbox), Outbox)
+
+    sqs_calls = [call for call in _stub_aws_client.call_args_list if call.args == ("sqs",)]
+    assert sqs_calls
+    assert all(call.kwargs.get("read_timeout_seconds", 0) > 10 for call in sqs_calls)
 
 
 def test_a_registry_builds_each_service_once_across_containers(_stub_aws_client: MagicMock) -> None:

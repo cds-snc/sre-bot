@@ -19,7 +19,8 @@ Current code (`app/server/lifespan.py`):
 - Runs the extension-point phase (`server/plugins/extension_points.py`) after the translator and before feature registration; no capability declares an extension point yet, so it logs zero.
 - Calls `register_slack_commands`, `register_routes` and `startup_warmup`; features construct their services lazily or inside `startup_warmup`. `access/request` and `access/sync` subscribe to in-process events there.
 - Registers legacy `modules/` handlers by hand and starts Socket Mode, then starts scheduled tasks when `[scheduler] enabled` (true in production only), whether or not the Slack app initialised (Tier-2 jobs take a lease from the coordination contract).
-- On shutdown, stops scheduled tasks, then the Slack provider.
+- Starts the queue consumer after the scheduler when `[queue] enabled` (TASK-34).
+- On shutdown, stops the queue consumer, then scheduled tasks, then the Slack provider.
 
 Phases are logged with a `phase` field, but there is no single ordered sequence, no eager service validation, and plugin load errors are not fatal.
 
@@ -32,7 +33,7 @@ One ASGI lifespan with ordered phases, each logged with its name in one INFO eve
 3. **Plugin loading.** Read the entry points declared in `pyproject.toml` ([plugins.md](plugins.md)). Skip, before registration, every plugin that the environment's configuration file disables. Register the rest, validating each enabled plugin's slices, then log one `plugin_configuration_summary` and run the credential checks the enabled plugins declare (below). Once the enabled plugins' requirements resolve, the host collects the permissions they declare and registers the `Authorizer` over them and the `[authorization]` roles; a malformed or conflicting declaration aborts boot ([authorization.md](authorization.md)). What a plugin's boot failure does depends on its layer and the kind of failure ([plugins.md](plugins.md)).
 4. **Extension points.** For each capability, in its declared order, call its hookspecs once to collect strategy objects (an `ApprovalPolicy`, an alert-action handler), then initialize the capability with them. A capability never initializes with an extension point still unfilled: its hooks are collected before its `initialize` runs. The declared order is each point's `depends_on`, and how many contributions a point needs is its capability's rule, checked in `initialize` ([plugins.md](plugins.md)). Each value is registered in the service registry; the phase logs one INFO `extension_points_initialized` with the points in order and their hookimpl count. It runs after the rest of phase 3 (i18n, and provisioned content where it is loaded) and before feature registration.
 5. **Feature registration.** Registration hookspecs fire: routes mount, platform handlers attach, jobs register with the scheduler. Registries freeze at `yield`.
-6. **Transport.** HTTP serves; Socket Mode connects; the scheduler starts.
+6. **Transport.** HTTP serves; Socket Mode connects; the scheduler starts; then the queue consumer starts when `[queue] enabled` (one long-poll loop per queue on every replica, [reliability.md](reliability.md) Queuing). On shutdown the consumer stops first, within `[queue] shutdown_budget_seconds`: it receives no more, hands back what it received but has not started (visibility 0), lets in-flight handlers finish, and cancels the rest, releasing their claims.
 7. **Shutdown.** Reverse order, each step with a bounded budget, completing inside the platform's grace window (30 s on ECS; `terminationGracePeriodSeconds` on Kubernetes and OpenShift).
 
 **Only deploy-coupled defects abort boot.** A defect that ships with the image or the checked-in configuration (an import error, a hookimpl that raises, an invalid setting in any layer, a required vendor not configured) aborts boot: during a rolling deploy the old tasks keep serving, and the circuit breaker's rollback fixes it ([deployment.md](deployment.md)). A fault in state that changes without a deploy (an IAM role or permission removed, a secret rotated, a vendor down) never aborts boot. It would turn a one-feature fault into a whole-app outage at the next task restart or scale-out, and a rollback cannot fix it.
@@ -71,7 +72,7 @@ Nothing else calls out before traffic: no connectivity probes, no warmups. A sch
 
 ## Migration
 
-Tickets: TASK-58 (coordination contract and leases), TASK-109 (service registry), TASK-110 (plugin loading), TASK-98 (lazy AssumeRole), TASK-126 (credential checks), TASK-172 (required dependencies abort boot), TASK-128 (directory check), TASK-113 (extension-point phase).
+Tickets: TASK-58 (coordination contract and leases), TASK-109 (service registry), TASK-110 (plugin loading), TASK-98 (lazy AssumeRole), TASK-126 (credential checks), TASK-172 (required dependencies abort boot), TASK-128 (directory check), TASK-113 (extension-point phase), TASK-34 (queue consumer host).
 
 Tolerated until closed:
 - services not yet registered built lazily or in `startup_warmup` hookimpls; phase 2 resolves the registered records and coordination contracts (TASK-109);

@@ -20,6 +20,7 @@ from contracts.i18n.resources import I18nResourceRegistrar
 from contracts.plugins.extension_points import ExtensionPointRegistrar
 from contracts.plugins.namespace import hookspec
 from contracts.plugins.requirements import Requirement
+from contracts.queue.registry import QueueHandlerRegistry
 from contracts.scheduler.registry import BackgroundJobRegistry
 from contracts.security.permissions import Permission
 from contracts.slack.registrar import SlackCommandRegistrar
@@ -148,6 +149,18 @@ class FeatureLifecycleSpecs:
 
         Args:
             registry: Scheduler-agnostic registry adapter used to register jobs.
+        """
+
+    @hookspec
+    def register_queue_handlers(self, registry: QueueHandlerRegistry) -> None:
+        """Register the handler of each queue message type this feature consumes.
+
+        A type has exactly one handler across all plugins; a second registration stops
+        startup (decisions/plugin-architecture.md). Collected only when ``[queue] enabled``
+        is true.
+
+        Args:
+            registry: The host's queue handler registry.
         """
 
     @hookspec

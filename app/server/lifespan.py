@@ -14,17 +14,23 @@ from capabilities.directory.api import get_directory_provider
 from capabilities.directory.settings import DirectorySettings
 from contracts.configuration import HostInfo
 from contracts.content import ContentCatalogue, ContentLoadError
+from contracts.coordination import IdempotencyStore
 from contracts.i18n.resources import I18nResourceSpec
 from contracts.plugins.enablement import EnabledPlugins
+from contracts.queue import QueueService
+from contracts.scheduler.registry import BackgroundJobRegistry
 from contracts.services import ServiceScopeOpener
 from contracts.slack.registrar import SlackCommandRegistrar
 from infrastructure.content.loader import ContentLoader
 from infrastructure.content.settings import ContentSettings, get_content_settings
+from infrastructure.coordination import build_idempotency_store
 from infrastructure.i18n import (
     I18nResourceRegistry,
     TranslationService,
     get_translation_service,
 )
+from infrastructure.queue.consumer import ConsumerHost
+from infrastructure.queue.settings import QueueSettings
 from infrastructure.security import get_jwks_manager
 from infrastructure.security.settings import SecuritySettings
 from integrations.slack.provider import get_slack_provider
@@ -57,6 +63,8 @@ from server.plugins.manager import (
     resolve_plugin_requirements,
 )
 from server.plugins.permissions import collect_permissions
+from server.plugins.queue_handlers import collect_queue_handlers
+from server.queue_host import register_queue_jobs, start_queue_host
 from server.security.permissions import initialize_authorization
 from server.services import SvcsServiceScopeOpener, initialize_core_services
 from server.slack.tenant_guard import install_slack_tenant_guard
@@ -102,6 +110,7 @@ def _start_scheduled_tasks(
     scheduler: SchedulerSettings,
     logger: BoundLogger,
     service_scopes: ServiceScopeOpener,
+    queue: QueueSettings,
 ) -> threading.Event | None:
     # [scheduler] enabled is the run switch; Tier-2 leases are the duplicate-prevention
     # mechanism across replicas.
@@ -109,7 +118,11 @@ def _start_scheduled_tasks(
         logger.info("scheduled_tasks_skipped", phase="scheduler", reason="scheduler_disabled")
         return None
 
-    scheduled_tasks.init(register_background_jobs, service_scopes)
+    def register_jobs(registry: BackgroundJobRegistry) -> None:
+        register_background_jobs(registry)
+        register_queue_jobs(registry, queue)
+
+    scheduled_tasks.init(register_jobs, service_scopes)
     stop_event = cast(threading.Event | None, scheduled_tasks.run_continuously())
     logger.info("scheduled_tasks_started", phase="scheduler", jobs=scheduled_tasks.job_count())
     return stop_event
@@ -119,6 +132,26 @@ def _stop_scheduled_tasks(stop_event: threading.Event | None) -> None:
     if stop_event is None:
         return
     stop_event.set()
+
+
+def _start_queue_consumer(
+    settings: QueueSettings, service_scopes: ServiceScopeOpener, logger: BoundLogger
+) -> ConsumerHost | None:
+    def queue() -> QueueService:
+        with service_scopes.create_scope() as resolver:
+            return resolver.get(QueueService)
+
+    def claims() -> IdempotencyStore:
+        return build_idempotency_store(
+            record_ttl_seconds=settings.dedup_ttl_seconds, in_progress_ttl_seconds=settings.visibility_timeout_seconds
+        )
+
+    return start_queue_host(settings, lambda: collect_queue_handlers(get_plugin_manager(), logger), queue, claims, logger)
+
+
+async def _stop_queue_consumer(host: ConsumerHost | None) -> None:
+    if host is not None:
+        await host.stop()
 
 
 def _initialize_security_services(
@@ -354,12 +387,15 @@ async def _serve(app: FastAPI, registry: svcs.Registry, configuration: HostConfi
         logger.debug("slack_provider_start_skipped", reason="slack_disabled")
 
     # Phase 6 starts the scheduler alongside the transports, never through one of them.
-    app.state.scheduled_stop_event = _start_scheduled_tasks(configuration.scheduler, logger, service_scopes)
+    app.state.scheduled_stop_event = _start_scheduled_tasks(configuration.scheduler, logger, service_scopes, configuration.queue)
+    # The queue consumer starts after the scheduler and stops before it.
+    app.state.queue_consumer = _start_queue_consumer(configuration.queue, service_scopes, logger)
 
     yield
 
     logger.info("application_shutdown")
 
+    await _stop_queue_consumer(app.state.queue_consumer)
     _stop_scheduled_tasks(app.state.scheduled_stop_event)
 
     if app.state.slack_provider:

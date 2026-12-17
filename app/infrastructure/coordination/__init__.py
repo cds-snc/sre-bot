@@ -27,7 +27,12 @@ Usage:
 from infrastructure.coordination.dynamodb import DynamoDBConditionalWriteStore
 
 # Factory functions available via direct import to avoid circular deps
-from infrastructure.coordination.factory import build_conditional_write_store, build_lease_store, get_lease_store
+from infrastructure.coordination.factory import (
+    build_conditional_write_store,
+    build_idempotency_store,
+    build_lease_store,
+    get_lease_store,
+)
 from infrastructure.coordination.in_memory import InMemoryConditionalWriteStore
 from infrastructure.coordination.lease import run_if_leased
 from infrastructure.coordination.settings import ConditionalWriteSettings, get_conditional_write_settings
@@ -38,6 +43,7 @@ __all__ = [
     "ConditionalWriteSettings",
     "get_conditional_write_settings",
     "build_conditional_write_store",
+    "build_idempotency_store",
     "build_lease_store",
     "get_lease_store",
     "run_if_leased",
