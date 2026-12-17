@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-09T21:11:00Z'
+updated_date: '2026-12-17T16:09:00Z'
 labels:
   - identity
 dependencies:
@@ -47,3 +47,9 @@ Slack users are read through an adapter in app/capabilities/people/adapters/ bui
 - [ ] #8 A bot, an app user, a Slack Connect user (is_stranger, is_external, or a team_id or enterprise id that is not a configured workspace) or an account in a workspace configuration does not mark SSO-enforced never gets an sso_email link; the marking carries SRE's dated confirmation that SSO is required for every member and members cannot change their email (people-and-accounts.md, 2026-12-09 review)
 - [ ] #9 Enterprise org id changes are recorded as aliases from migration.exchange, and enterprise_user.id is preferred when present (people-and-accounts.md, 2026-12-09 review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17 (TASK-83.3 plan D3, human): the people table has no index. Decide at planning how sso_email finds 'exactly one active identity' by email: a Directory lookup by email, or an email index on identity claims (eventually consistent, never a uniqueness check). An index ships in a terraform change merged and applied before the code that queries it, with its iam.tf /index/* line, local copy and drift test.
+<!-- SECTION:NOTES:END -->

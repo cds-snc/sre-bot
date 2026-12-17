@@ -205,6 +205,42 @@ resource "aws_dynamodb_table" "sre_bot_managed_content_expiring" {
   }
 }
 
+# People: persons, their IdP identities, platform accounts, links and homes, owned by the people
+# capability (decisions/people-and-accounts.md, Records). One table keyed by pk and sk: a person's
+# record, links and homes share the person's partition, and each identity or account is claimed by an
+# item in its (idp or platform, tenant) partition, written with its link in one atomic write, so two
+# people never hold the same identity or account. Every lookup is a key read, so there is no index.
+# The items are personal data kept for as long as the person's id is referred to: retention is the
+# people capability's scrub job, not an expiry, so nothing expires here; 35 days of point-in-time
+# recovery, backed up.
+resource "aws_dynamodb_table" "sre_bot_people" {
+  name                        = "sre_bot_people"
+  hash_key                    = "pk"
+  range_key                   = "sk"
+  billing_mode                = "PAY_PER_REQUEST"
+  deletion_protection_enabled = true
+
+  on_demand_throughput {
+    max_read_request_units  = var.dynamodb_max_read_request_units
+    max_write_request_units = var.dynamodb_max_write_request_units
+  }
+
+  attribute {
+    name = "pk"
+    type = "S"
+  }
+
+  attribute {
+    name = "sk"
+    type = "S"
+  }
+
+  point_in_time_recovery {
+    enabled                 = true
+    recovery_period_in_days = 35
+  }
+}
+
 resource "aws_dynamodb_table" "aws_access_requests_table" {
   name           = "aws_access_requests"
   hash_key       = "account_id"
@@ -558,6 +594,7 @@ locals {
     aws_dynamodb_table.sre_bot_webhook_inbox.arn,
     aws_dynamodb_table.sre_bot_managed_content.arn,
     aws_dynamodb_table.sre_bot_managed_content_expiring.arn,
+    aws_dynamodb_table.sre_bot_people.arn,
   ]
 
   dynamodb_backup_excluded_arns = [

@@ -153,6 +153,25 @@ else
   echo "✓ sre_bot_managed_content_expiring table created"
 fi
 
+# sre_bot_people table - Persons, identities, accounts, links and homes of the people capability (pk, sk)
+if table_exists "sre_bot_people"; then
+  echo "✓ sre_bot_people table already exists"
+else
+  echo "Creating sre_bot_people table..."
+  aws dynamodb create-table \
+    --table-name sre_bot_people \
+    --attribute-definitions \
+      AttributeName=pk,AttributeType=S \
+      AttributeName=sk,AttributeType=S \
+    --key-schema \
+      AttributeName=pk,KeyType=HASH \
+      AttributeName=sk,KeyType=RANGE \
+    --billing-mode PAY_PER_REQUEST \
+    --endpoint-url "$ENDPOINT" \
+    --no-cli-pager >/dev/null
+  echo "✓ sre_bot_people table created"
+fi
+
 # sre_bot_access table - Generic PK/SK pattern
 if table_exists "sre_bot_access"; then
   echo "✓ sre_bot_access table already exists"

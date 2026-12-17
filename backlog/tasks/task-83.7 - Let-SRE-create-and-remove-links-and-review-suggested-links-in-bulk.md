@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-09T21:11:00Z'
+updated_date: '2026-12-17T16:09:00Z'
 labels:
   - identity
 dependencies:
@@ -48,4 +48,6 @@ Who counts as SRE is an IdP-group access policy (TASK-129). The interface (a Sla
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-09-25: an SRE join takes a recorded reason and leaves the absorbed person as a merged_into tombstone. SRE can split a join by reversing the tombstone, with an audit record. The self-service join is TASK-83.14.
+
+2026-12-17 (TASK-83.3 plan D8, human): write_atomically has Put and Update only. Removing a link removes a claim and a link together, so this task adds a guarded delete to the atomic write (or keeps the claim with person_id cleared and the link marked removed; decide at planning). TASK-83.14's unjoin reuses it.
 <!-- SECTION:NOTES:END -->
