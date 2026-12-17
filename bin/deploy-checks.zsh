@@ -204,7 +204,7 @@ if [[ $phase == post ]]; then
   nonjson_count=$(li_count $since $nonjson)
   print "count=$nonjson_count"
   li $since "$nonjson | fields @message | limit 15" | samples
-  [[ $nonjson_count == 0 ]] && result non_json_lines PASS || result non_json_lines "WARN ($nonjson_count plain lines; read the samples above)"
+  [[ $nonjson_count == 0 ]] && result non_json_lines PASS || result non_json_lines "WARN ($nonjson_count plain lines; read the samples above, or run the checks locally for them)"
 
   tasks=$(print -r -- $dep | jq -r .runningCount)
 

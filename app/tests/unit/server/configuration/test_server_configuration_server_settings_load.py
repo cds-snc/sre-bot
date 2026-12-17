@@ -37,6 +37,7 @@ def test_base_defaults_under_the_ci_files() -> None:
     assert settings.sre_test_channel_id == ""
     assert settings.max_body_bytes == 524_288
     assert settings.max_validation_errors == 20
+    assert settings.idempotency_key_max_chars == 255
 
 
 def test_prefixed_environment_variable_beats_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -86,6 +87,7 @@ def test_fields_have_no_alias() -> None:
         "max_body_bytes",
         "request_id_max_chars",
         "max_validation_errors",
+        "idempotency_key_max_chars",
     }
 
 

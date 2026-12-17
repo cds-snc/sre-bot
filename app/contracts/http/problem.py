@@ -34,6 +34,8 @@ CALLER_FORBIDDEN_CODES: Final = frozenset({ErrorCode.PERMISSION_DENIED})
 # A permanent error is 400 unless its code has a row here; a row is a reviewed one-line change.
 # A stored record the bot cannot read is its own fault, so it is a generic 500.
 # A state that forbids the action, or a write that lost its guard after its bounded re-read, is 409.
+# Idempotency-Key (draft-ietf-httpapi-idempotency-key-header-09 2.7): a key reused with another body is 422,
+# one whose first request is still running is 409; a missing or unreadable key keeps the default 400.
 PERMANENT_ERROR_STATUS: Final[Mapping[str, HTTPStatus]] = MappingProxyType(
     {
         ErrorCode.PRECONDITION_FAILED: HTTPStatus.PRECONDITION_FAILED,
@@ -42,6 +44,8 @@ PERMANENT_ERROR_STATUS: Final[Mapping[str, HTTPStatus]] = MappingProxyType(
         ErrorCode.WRITE_CONFLICT: HTTPStatus.CONFLICT,
         ErrorCode.CALLER_RATE_LIMITED: HTTPStatus.TOO_MANY_REQUESTS,
         ErrorCode.INCIDENT_RECORD_UNREADABLE: HTTPStatus.INTERNAL_SERVER_ERROR,
+        ErrorCode.IDEMPOTENCY_KEY_REUSED: HTTPStatus.UNPROCESSABLE_CONTENT,
+        ErrorCode.IDEMPOTENCY_KEY_IN_PROGRESS: HTTPStatus.CONFLICT,
     }
 )
 
@@ -106,7 +110,8 @@ def problem_for(result: OperationResult[Any], *, request_id: str | None, detail:
             status = PERMANENT_ERROR_STATUS.get(code, HTTPStatus.BAD_REQUEST) if code else HTTPStatus.BAD_REQUEST
             if status is HTTPStatus.INTERNAL_SERVER_ERROR:
                 return _server_problem(status, request_id)
-            headers = _retry_after(result, at_least=1) if status is HTTPStatus.TOO_MANY_REQUESTS else ()
+            retryable = status is HTTPStatus.TOO_MANY_REQUESTS or code == ErrorCode.IDEMPOTENCY_KEY_IN_PROGRESS
+            headers = _retry_after(result, at_least=1) if retryable else ()
             return _client_problem(status, code, request_id, detail, headers)
         case OperationStatus.UNAUTHORIZED:
             challenge = CALLER_CHALLENGES.get(code) if code else None

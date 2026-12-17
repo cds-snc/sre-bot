@@ -3,10 +3,10 @@ id: TASK-164
 title: >-
   Deploy verify waits out the alarm bake time; post-deploy and environment
   checks run in CI
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-10-23T18:47:00Z'
-updated_date: '2026-12-17T20:51:00Z'
+updated_date: '2026-12-17T21:46:00Z'
 labels:
   - deployment
   - ci
@@ -118,4 +118,12 @@ Blast radius: the deploy workflow (verify step, a new job after it), a new read-
 - Open: the D6 rollback rehearsal after the deploy (deployment.md Rehearsal); task stays In Progress until its Rehearsals row is added.
 
 2026-12-17 Copilot review on #2043 (four threads, all fixed): the post-deploy checks move into the deploy job as its last steps (hold ecs-deploy, judge this run's revision, gated on the verify step's outcome so a failed Slack or Sentinel step never skips them); the post-apply checks move into the apply job (hold terraform-apply; a deploy rolling out inside the window is judged as a rollout and said so); the verify sleep is capped at the remaining budget (test: 1 s budget with a 60 s poll ends after two polls).
+
+2026-12-17: #2043 merged (b6d1da7a) and deployed green; the deploy job's post-deploy checks and the apply job's post-apply checks passed under sre-bot-checks (runs 50158121771, 50158121866). D6 rehearsal run 50160974291: breaker FAILED 21:25:59, rollback COMPLETED by 21:29:21 on sre-bot-task:282, verify failed with Deployment rolled back, revision deregistered; Rehearsals row added (with TASK-165.2.4's PR). The non-JSON WARN text no longer points at samples CI does not print.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The deploy verify step polls ECS until the rollout leaves IN_PROGRESS (alarm bake time included) within its own 10-minute budget; the post-deploy and post-apply checks run as the last steps of the deploy and terraform apply jobs under the read-only sre-bot-checks role, and the environment-name audit runs weekly on SSM names; GitHub and Codespaces secrets stay a manual audit. Merged in #2043, rollback rehearsed 2026-12-17.
+<!-- SECTION:FINAL_SUMMARY:END -->
