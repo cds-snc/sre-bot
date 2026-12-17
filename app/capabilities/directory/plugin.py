@@ -11,5 +11,5 @@ from contracts.plugins.requirements import Requirement
 
 @hookimpl
 def register_requirements() -> list[Requirement]:
-    """Declare each vendor or capability capabilities.directory cannot run without; none yet."""
+    """Declare each vendor or capability the directory capability cannot run without; none yet."""
     return []

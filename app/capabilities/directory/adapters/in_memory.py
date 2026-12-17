@@ -1,7 +1,8 @@
 """In-memory directory for tests and local runs, with the real source's observable rules.
 
-It answers from seeded users, groups and members: emails are compared and returned lowercased,
-a group is found by its email or any alias (as Google's group key is), an unknown user or
+It answers from seeded users, groups and members: emails, aliases and group keys are compared and
+returned stripped and lowercased, a member-type filter is uppercased and an empty one refused
+(``DIRECTORY_MEMBER_TYPES_INVALID``), as the Google adapter does; a group is found by its email or any alias (as Google's group key is), an unknown user or
 group is ``NOT_FOUND``, ``get_user_groups`` lists direct groups only and
 ``check_membership`` follows nested groups, as Google's inverse lookup and ``hasMember`` do. A
 bare query matches an email prefix, as the Google adapter's ``email:<query>*``. A scripted
@@ -30,6 +31,17 @@ USER = "USER"
 GROUP = "GROUP"
 
 
+def _email(value: str) -> str:
+    """An email-form identifier as the contract returns it: stripped and lowercased."""
+    return value.strip().lower()
+
+
+def _normalised_group(group: DirectoryGroup, email: str) -> DirectoryGroup:
+    """The group with its email and aliases normalised, aliases deduplicated and never repeating the email."""
+    aliases = tuple(dict.fromkeys(alias for alias in map(_email, group.aliases) if alias and alias != email))
+    return replace(group, group_email=email, aliases=aliases)
+
+
 class InMemoryDirectoryProvider(DirectoryProvider):
     """``DirectoryProvider`` over seeded users, groups and members, or scripted results, recording each call."""
 
@@ -41,13 +53,13 @@ class InMemoryDirectoryProvider(DirectoryProvider):
         *,
         results: Mapping[str, Scripted] | None = None,
     ) -> None:
-        self._users = {user.email.lower(): replace(user, email=user.email.lower()) for user in users}
-        self._groups = {group.group_email.lower(): replace(group, group_email=group.group_email.lower()) for group in groups}
-        self._aliases = {alias.lower(): email for email, group in self._groups.items() for alias in group.aliases}
+        self._users = {(email := _email(user.email)): replace(user, email=email) for user in users}
+        self._groups = {(email := _email(group.group_email)): _normalised_group(group, email) for group in groups}
+        self._aliases = {alias: email for email, group in self._groups.items() for alias in group.aliases}
         self._members: dict[str, list[DirectoryMember]] = {}
         for group_key, listed in (members or {}).items():
             self._members.setdefault(self._key(group_key), []).extend(
-                replace(member, email=member.email.lower()) for member in listed
+                replace(member, email=_email(member.email)) for member in listed
             )
         self._results = dict(results or {})
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
@@ -59,7 +71,7 @@ class InMemoryDirectoryProvider(DirectoryProvider):
 
     def _key(self, group_key: str) -> str:
         """The group's primary email for its email or any alias; the lowercased key when no group has it."""
-        key = group_key.lower()
+        key = _email(group_key)
         return self._aliases.get(key, key)
 
     @staticmethod
@@ -68,22 +80,36 @@ class InMemoryDirectoryProvider(DirectoryProvider):
 
     @staticmethod
     def _matches(email: str, query: str) -> bool:
-        return not query or email.startswith(query.strip().lower())
+        return not query or email.startswith(_email(query))
 
-    def _typed(self, group_key: str, include_member_types: set[str] | None) -> list[DirectoryMember]:
-        listed = self._members.get(self._key(group_key), [])
+    @staticmethod
+    def _member_types(include_member_types: set[str] | None) -> OperationResult[set[str] | None]:
+        """The filter stripped and uppercased; an empty one is refused, as the Google adapter refuses it."""
         if include_member_types is None:
+            return OperationResult.success(data=None)
+        allowed = {str(kind).strip().upper() for kind in include_member_types if str(kind).strip()}
+        if not allowed:
+            return OperationResult.permanent_error(
+                message="include_member_types must contain at least one type",
+                error_code="DIRECTORY_MEMBER_TYPES_INVALID",
+            )
+        return OperationResult.success(data=allowed)
+
+    def _typed(self, group_key: str, allowed: set[str] | None) -> list[DirectoryMember]:
+        """The group's direct members; a member of another type than the allowed ones is left out, an untyped one kept."""
+        listed = self._members.get(self._key(group_key), [])
+        if allowed is None:
             return list(listed)
-        return [member for member in listed if (member.member_type or USER) in include_member_types]
+        return [member for member in listed if not member.member_type or member.member_type.upper() in allowed]
 
     def _contains(self, group_key: str, user_email: str, seen: set[str]) -> bool:
         if group_key in seen:
             return False
         seen.add(group_key)
         for member in self._members.get(group_key, []):
-            if member.email == user_email and (member.member_type or USER) == USER:
+            if member.email == user_email and (member.member_type or USER).upper() == USER:
                 return True
-            if member.member_type == GROUP and self._contains(self._key(member.email), user_email, seen):
+            if (member.member_type or "").upper() == GROUP and self._contains(self._key(member.email), user_email, seen):
                 return True
         return False
 
@@ -99,7 +125,7 @@ class InMemoryDirectoryProvider(DirectoryProvider):
         """The seeded user with that email, in any casing; NOT_FOUND otherwise."""
         if (scripted := self._scripted("get_user", email)) is not None:
             return scripted
-        user = self._users.get(email.lower())
+        user = self._users.get(_email(email))
         return OperationResult.success(data=user) if user else self._not_found("user", email)
 
     def list_users(self, query: str = "", limit: int | None = None) -> OperationResult[list[DirectoryUser]]:
@@ -117,10 +143,13 @@ class InMemoryDirectoryProvider(DirectoryProvider):
         """The group's direct members of the requested types; NOT_FOUND for an unknown group."""
         if (scripted := self._scripted("get_group_members", group_key, include_member_types)) is not None:
             return scripted
+        allowed = self._member_types(include_member_types)
+        if not allowed.is_success:
+            return allowed  # type: ignore[return-value]
         key = self._key(group_key)
         if key not in self._groups:
             return self._not_found("group", group_key)
-        return OperationResult.success(data=self._typed(key, include_member_types))
+        return OperationResult.success(data=self._typed(key, allowed.data))
 
     def get_group(self, group_key: str) -> OperationResult[DirectoryGroup]:
         """The seeded group with that email; NOT_FOUND otherwise."""
@@ -136,7 +165,7 @@ class InMemoryDirectoryProvider(DirectoryProvider):
         key = self._key(group_key)
         if key not in self._groups:
             return self._not_found("group", group_key)
-        member = DirectoryMember(email=user_email.lower(), member_type=USER, role=role)
+        member = DirectoryMember(email=_email(user_email), member_type=USER, role=role)
         self._members.setdefault(key, []).append(member)
         return OperationResult.success(data=member)
 
@@ -147,7 +176,7 @@ class InMemoryDirectoryProvider(DirectoryProvider):
         key = self._key(group_key)
         if key not in self._groups:
             return self._not_found("group", group_key)
-        email = user_email.lower()
+        email = _email(user_email)
         self._members[key] = [member for member in self._members.get(key, []) if member.email != email]
         return OperationResult.success()
 
@@ -158,7 +187,7 @@ class InMemoryDirectoryProvider(DirectoryProvider):
         group = self._groups.get(self._key(group_key))
         if group is None:
             return self._not_found("group", group_key)
-        email = user_email.lower()
+        email = _email(user_email)
         return OperationResult.success(
             data=MembershipCheckResult(
                 group_email=group.group_email,
@@ -185,9 +214,12 @@ class InMemoryDirectoryProvider(DirectoryProvider):
         """Each matching group with its direct members of the requested types; empty groups included."""
         if (scripted := self._scripted("list_groups_with_members", query, limit, include_member_types)) is not None:
             return scripted
+        allowed = self._member_types(include_member_types)
+        if not allowed.is_success:
+            return allowed  # type: ignore[return-value]
         groups = [group for email, group in self._groups.items() if self._matches(email, query)][:limit]
         paired = tuple(
-            DirectoryGroupWithMembers(group=group, members=tuple(self._typed(group.group_email, include_member_types)))
+            DirectoryGroupWithMembers(group=group, members=tuple(self._typed(group.group_email, allowed.data)))
             for group in groups
         )
         return OperationResult.success(data=DirectoryGroupsWithMembers(groups=paired))
@@ -196,7 +228,7 @@ class InMemoryDirectoryProvider(DirectoryProvider):
         """The groups listing the user as a direct member; nested groups are not expanded."""
         if (scripted := self._scripted("get_user_groups", user_email)) is not None:
             return scripted
-        email = user_email.lower()
+        email = _email(user_email)
         return OperationResult.success(
             data=[
                 group
@@ -213,4 +245,7 @@ class InMemoryDirectoryProvider(DirectoryProvider):
         """Every requested key mapped to its direct members; an unknown or empty group maps to an empty list."""
         if (scripted := self._scripted("get_group_members_batch", group_keys, include_member_types)) is not None:
             return scripted
-        return OperationResult.success(data={key: self._typed(key, include_member_types) for key in group_keys})
+        allowed = self._member_types(include_member_types)
+        if not allowed.is_success:
+            return allowed  # type: ignore[return-value]
+        return OperationResult.success(data={_email(key): self._typed(key, allowed.data) for key in group_keys})

@@ -7,6 +7,8 @@ lowercased emails, NOT_FOUND for an unknown user or group, direct memberships fo
 call record.
 """
 
+from typing import Any
+
 from capabilities.directory.adapters.in_memory import InMemoryDirectoryProvider
 from capabilities.directory.api import (
     DirectoryGroup,
@@ -171,3 +173,49 @@ def test_a_scripted_function_answers_per_call_and_none_falls_back_to_the_seeded_
 
     assert directory.get_group("sre@example.com").data == foreign
     assert directory.get_group("ops@example.com").data == OPS
+
+
+def test_member_type_filters_are_normalised_and_an_empty_filter_is_refused_like_the_google_adapter() -> None:
+    """``{" user "}`` reads users as ``{"USER"}`` does; an empty filter is a permanent DIRECTORY_MEMBER_TYPES_INVALID."""
+    directory = _directory()
+
+    users = directory.get_group_members("sre@example.com", include_member_types={" user "})
+    refused: list[OperationResult[Any]] = [
+        directory.get_group_members("sre@example.com", include_member_types={" "}),
+        directory.list_groups_with_members(include_member_types=set()),
+        directory.get_group_members_batch(["sre@example.com"], include_member_types=set()),
+    ]
+
+    assert [member.email for member in users.data or []] == ["alice@example.com"]
+    for result in refused:
+        assert result.status is OperationStatus.PERMANENT_ERROR
+        assert result.error_code == "DIRECTORY_MEMBER_TYPES_INVALID"
+
+
+def test_the_batch_answers_under_normalised_group_keys() -> None:
+    """A key sent as `` SRE@Example.com `` comes back as ``sre@example.com``, as the contract requires."""
+    batch = _directory().get_group_members_batch([" SRE@Example.com "]).data
+
+    assert batch is not None
+    assert list(batch) == ["sre@example.com"]
+    assert [member.email for member in batch["sre@example.com"]] == ["alice@example.com"]
+
+
+def test_seeded_emails_and_aliases_come_back_stripped_lowercased_and_without_duplicates() -> None:
+    """Every email on a returned value is normalised, aliases included, as the Google adapter's are."""
+    group = DirectoryGroup(
+        group_email=" Team@Example.com ",
+        group_slug="team",
+        provider_group_id="g-team",
+        aliases=("Alias@EXAMPLE.COM", "alias@example.com ", "team@example.com"),
+    )
+    directory = InMemoryDirectoryProvider(
+        users=[DirectoryUser(email=" Carol@Example.com", provider_user_id="u-carol")], groups=[group]
+    )
+
+    found = directory.get_group("alias@example.com").data
+
+    assert found is not None
+    assert found.group_email == "team@example.com"
+    assert found.aliases == ("alias@example.com",)
+    assert directory.get_user("carol@example.com").data.email == "carol@example.com"  # type: ignore[union-attr]
