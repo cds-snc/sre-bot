@@ -143,3 +143,7 @@ token_type = "vnd.backstage.user"
 managed_overrides = true
 failure_notice_channel = "C0388M21LKZ"
 failure_notice_group = "S0AQLK5CD88"
+
+[people]
+# Hourly read-only Google Directory import: counts only, no writes, until its report is read (TASK-83.5).
+google_import_mode = "dry_run"
