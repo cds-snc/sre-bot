@@ -200,6 +200,15 @@ def test_a_substitute_that_is_not_a_slack_user_id_is_422() -> None:
     assert response.status_code == 422
 
 
+def test_time_off_ending_before_it_starts_is_422() -> None:
+    """A reversed range is refused while the body is validated, before any write."""
+    with api() as a:
+        response = a.client.post(
+            f"{PREFIX}/time-off", json={"member": "UBOB", "first_day": "2027-01-13", "last_day": "2027-01-12"}, headers=a.auth
+        )
+    assert response.status_code == 422
+
+
 def test_time_off_is_declared_listed_and_removed() -> None:
     with api() as a:
         created = a.client.post(

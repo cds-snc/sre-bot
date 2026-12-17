@@ -129,6 +129,17 @@ def _is(actor: ActorReference, person: OnCallPerson, workspace: str | None) -> b
     )
 
 
+def _names(key: PersonKey, person: OnCallPerson, workspace: str | None) -> bool:
+    account = person.account
+    return (
+        workspace is not None
+        and key.issuer == workspace
+        and account is not None
+        and account.platform == SLACK_PLATFORM
+        and key.subject == account.account_id
+    )
+
+
 def _shift_of(rotation: Rotation, item_id: str) -> Shift | None:
     try:
         return shift_on(rotation, date.fromisoformat(item_id))
@@ -168,13 +179,21 @@ def override_kind(
     async def object_check(
         actor: ActorReference, key: ItemKey, current: RotationOverride | None, proposed: RotationOverride | None
     ) -> ObjectAccess:
+        """The scheduled member; the current substitute keeping it, cancelling it or handing it back to them."""
         shift = _shift_of(rotation, key.item_id)
         if shift is not None and _is(actor, shift.person, workspace):
             return ObjectAccess.ALLOWED
         items = [item for item in (current, proposed) if item is not None]
         if items and all(item.last.matches(actor) for item in items):
             return ObjectAccess.ALLOWED
-        return ObjectAccess.DENIED
+        handed_back = (
+            shift is not None
+            and current is not None
+            and proposed is not None
+            and current.last.matches(actor)
+            and _names(proposed.last, shift.person, workspace)
+        )
+        return ObjectAccess.ALLOWED if handed_back else ObjectAccess.DENIED
 
     def expires_at(item: RotationOverride) -> datetime:
         shift = shift_on(rotation, item.shift)

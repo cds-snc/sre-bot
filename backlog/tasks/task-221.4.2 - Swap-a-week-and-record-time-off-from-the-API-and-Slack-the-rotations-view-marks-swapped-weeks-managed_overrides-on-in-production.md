@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-16T16:25:00Z'
-updated_date: '2026-12-17T16:28:00Z'
+updated_date: '2026-12-17T16:44:00Z'
 labels:
   - oncall
   - capabilities
@@ -57,4 +57,6 @@ Approved 2026-12-17 (human): implementation decisions K1-K15 (tmp/task-221.4.2/d
 2026-12-17 (K7, human): the 2026-12-17 note's 422 and 409 are superseded: refusals (INVALID_STATE with a reason) are 409, a lost write is 409 WRITE_CONFLICT, a false If-Match is 412 PRECONDITION_FAILED, per errors-and-http.md. Time off is removed from Slack by its exact dates (K9); its HTTP id is the generated one. service.py grew into service/ (lookup, desk, announcements, notices, messages) per feature-packages.md.
 
 2026-12-17 (human): the ATC post channel is C095RPGK3C4, pending the human's confirmation; the block ships with enabled false, so the post job is not registered and nothing is posted. Turning it on is a one-line change to cl-atc-website.json (enabled true, the id corrected if needed); the task stays In Progress until then (AC #9).
+
+2026-12-17 (#2037 Copilot review): a Slack code the classification table does not name is a result on the DM and locale path, so a saved swap is still confirmed (the channel post still raises to the job boundary); a reversed time-off range is 422 at request validation; the current substitute may hand a shift, the one in progress included, back to its scheduled member, never on to another (human ruling, 2026-12-17; oncall.md Changes).
 <!-- SECTION:NOTES:END -->

@@ -86,7 +86,9 @@ scope), which checks, versions and audits every change:
   shift is swapped whole; a swap of the shift in progress applies from the time it is made and is
   swapped back to the scheduled member rather than removed. The record keeps every handover of the
   shift, so who covered the part already worked never changes. A past shift never changes. The
-  shift's member, the current substitute, or a holder of `oncall.rotation.manage` may swap. Kept
+  shift's scheduled member or a holder of `oncall.rotation.manage` may swap; the current
+  substitute may cancel a future swap or hand the shift back to its scheduled member, never on to
+  someone else. Kept
   `[oncall] override_retention_days` (default 90) after the shift ends.
 - Time off is a member's inclusive date range with no reason, declared by the member or a holder of
   the permission, and kept until the shift holding its last day ends. It never changes who is on

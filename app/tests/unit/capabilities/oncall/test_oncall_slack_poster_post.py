@@ -116,3 +116,19 @@ async def test_a_direct_message_goes_to_the_user_and_the_locale_is_read_from_use
         {"channel": "UCAROL", "text": "hi", "unfurl_links": False, "unfurl_media": False},
     )
     assert client.calls[1] == ("users_info", {"user": "UCAROL", "include_locale": True})
+
+
+async def test_an_unknown_slack_code_is_a_result_for_a_direct_message_and_raised_for_a_channel_post() -> None:
+    """A direct message and a locale read follow a saved swap, so a code Slack's classification table does not
+    name answers a permanent error the swap can report as missed; a channel post lets it reach the job's
+    error boundary, which logs it with its traceback."""
+    unknown = _error("an_unlisted_code")
+    poster = _poster(Client(chat_postMessage=unknown, users_info=unknown))
+
+    sent = await poster.direct_message("UCAROL", "hello")
+    locale = await poster.user_locale("UCAROL")
+
+    assert (sent.status, sent.error_code) == (OperationStatus.PERMANENT_ERROR, "an_unlisted_code")
+    assert (locale.status, locale.error_code) == (OperationStatus.PERMANENT_ERROR, "an_unlisted_code")
+    with pytest.raises(SlackApiError):
+        await poster.post(CHANNEL, "hello")

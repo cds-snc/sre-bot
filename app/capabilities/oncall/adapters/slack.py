@@ -57,15 +57,15 @@ class SlackConversationPoster:
         return await self._post_message(channel_id, text)
 
     async def direct_message(self, user_id: str, text: str) -> OperationResult[None]:
-        """Send ``text`` in the bot's direct message with the user."""
-        return await self._post_message(user_id, text)
+        """Send ``text`` in the bot's direct message with the user; any Slack refusal is a result, never raised."""
+        return await self._post_message(user_id, text, contain=True)
 
     async def user_locale(self, user_id: str) -> OperationResult[str]:
-        """The locale Slack names for the user (``users.info`` with ``include_locale``)."""
+        """The locale Slack names for the user (``users.info`` with ``include_locale``); a refusal is a result."""
         try:
             response = await self._reads.users_info(user=user_id, include_locale=True)
         except SlackApiError as exc:
-            return _failure("users_info", exc)
+            return _failure("users_info", exc, contain=True)
         except _UNREACHABLE:
             return _unreachable("users_info")
         user: Mapping[str, Any] = response.get("user") or {}
@@ -74,23 +74,33 @@ class SlackConversationPoster:
             return OperationResult.permanent_error("Slack users_info named no locale", ErrorCode.NOT_FOUND)
         return OperationResult.success(locale)
 
-    async def _post_message(self, channel: str, text: str) -> OperationResult[None]:
+    async def _post_message(self, channel: str, text: str, *, contain: bool = False) -> OperationResult[None]:
         try:
             await self._writes.chat_postMessage(channel=channel, text=text, unfurl_links=False, unfurl_media=False)
         except SlackApiError as exc:
-            return _failure("post", exc)
+            return _failure("post", exc, contain=contain)
         except _UNREACHABLE:
             return _unreachable("post")
         return OperationResult.success()
 
 
-def _failure[T](operation: str, exc: SlackApiError) -> OperationResult[T]:
-    """A Slack refusal as a result: the channel's own refusals are not writable; an unnamed code propagates."""
+def _failure[T](operation: str, exc: SlackApiError, *, contain: bool = False) -> OperationResult[T]:
+    """A Slack refusal as a result: the channel's own refusals are not writable.
+
+    An unclassified code propagates to the job's error boundary, unless ``contain``: a best-effort
+    call made after a change was saved (a direct message, a locale read) answers it as a permanent
+    error, so the saved change is still confirmed.
+    """
     code = exc.response.get("error")
     settings = get_slack_settings()
     if code in _CHANNEL_REFUSED or code in settings.not_writable_errors:
         return _not_writable(str(code))
-    status, classified, retry_after = classify_slack_error(exc)
+    try:
+        status, classified, retry_after = classify_slack_error(exc)
+    except SlackApiError:
+        if not contain:
+            raise
+        status, classified, retry_after = OperationStatus.PERMANENT_ERROR, str(code), None
     logger.warning("oncall_slack_call_failed", operation=operation, slack_error=classified, status=status.value)
     error_code = ErrorCode.RATE_LIMITED if classified == "ratelimited" else classified
     return OperationResult(

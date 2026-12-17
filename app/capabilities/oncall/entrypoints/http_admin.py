@@ -13,12 +13,12 @@ reason as its detail.
 """
 
 from datetime import date, datetime
-from typing import Annotated, Any, NoReturn
+from typing import Annotated, Any, NoReturn, Self
 
 import svcs
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from capabilities.audit.api import AuditCaller, AuditSurface
 from capabilities.managed_content.api import ItemVersion
@@ -153,6 +153,12 @@ class TimeOffRequest(BaseModel):
     first_day: date = Field(description="The first day away.")
     last_day: date = Field(description="The last day away, included.")
     reason: str | None = Field(default=None, max_length=500, description="Why, for the audit record; never shown in Slack.")
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.last_day < self.first_day:
+            raise ValueError("last_day must not be before first_day")
+        return self
 
 
 router = APIRouter(

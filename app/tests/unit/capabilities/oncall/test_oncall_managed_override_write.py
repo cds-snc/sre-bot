@@ -181,3 +181,21 @@ async def test_an_unknown_rotation_is_not_found() -> None:
 
     assert result.status == OperationStatus.NOT_FOUND
     assert ALICE in ROTATION.members
+
+
+async def test_the_substitute_hands_a_started_shift_back_to_its_member_but_not_on_to_another() -> None:
+    """Carol took Bob's week; on Wednesday she may give it back to Bob from now, as she could cancel it before it
+    started, but passing it to Alice still needs Bob or the permission."""
+    clock = Clock(local(date(2027, 1, 8), 12))
+    admin = build_admin(clock)
+    created = await admin.swap(caller("UBOB"), HANDLE, BOBS_WEEK, key("UCAROL"), based_on=0)
+    assert created.is_success, created.message
+    clock.now = local(date(2027, 1, 13), 10)
+
+    onward = await admin.swap(caller("UCAROL"), HANDLE, BOBS_WEEK, key("UALICE"), based_on=1)
+    back = await admin.swap(caller("UCAROL"), HANDLE, BOBS_WEEK, key("UBOB"), based_on=1)
+
+    assert onward.error_code == ErrorCode.PERMISSION_DENIED
+    assert back.is_success, back.message
+    overrides = (await admin.overrides(HANDLE)).data
+    assert assignee(ROTATION, clock.now, overrides) == BOB
