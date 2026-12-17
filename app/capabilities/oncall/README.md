@@ -68,8 +68,8 @@ file only; the time is the rotation's handover. The text comes from the `post.*`
 line per language of the deployment's language policy.
 
 The `oncall_handover_post` job runs every five minutes, only when some rotation has an enabled post.
-It posts a shift once: an idempotency claim per rotation and shift makes the post exactly-once across
-instances, and a shift that started more than `[oncall] handover_post_grace_minutes` (default 30) ago
+It posts a shift at most once: an idempotency claim per rotation and shift lets one instance post it
+and the others skip it, and a shift that started more than `[oncall] handover_post_grace_minutes` (default 30) ago
 is never posted late. The bot joins a public channel it is not in; it cannot join a private one. When
 Slack refuses the post (a private channel the bot was not invited to, an archived or unknown channel),
 the bot posts `post.failed` once in `[oncall] failure_notice_channel`, mentioning
@@ -143,4 +143,4 @@ generic
 
 Prose consumers: `packages.oncall_sync` reads the self-managed rotations through `api.py` (its
 Opsgenie schedules move onto the capability in TASK-146.2), and the coordination feature (planned,
-doc-15 E5).
+TASK-165.3).

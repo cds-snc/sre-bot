@@ -90,3 +90,30 @@ class TestGetLeaseStore:
 
     def test_get_lease_store_returns_a_lease_store(self) -> None:
         assert isinstance(get_lease_store(600), LeaseStore)
+
+
+@pytest.mark.usefixtures("base_settings")
+def test_build_idempotency_store_writes_the_callers_lifetimes_to_the_slice_table(mock_get_aws_client) -> None:
+    """A claim expires after the caller's in-progress TTL and a completed record after its record TTL."""
+    _, dynamodb_client = mock_get_aws_client
+    dynamodb_client.put_item.return_value = {}
+
+    store = coordination.build_idempotency_store(record_ttl_seconds=1_296_000, in_progress_ttl_seconds=120)
+    claimed = store.claim("queue:test:message-1")
+    assert claimed.claim_token is not None
+    assert store.complete("queue:test:message-1", {}, claimed.claim_token)
+
+    claim_put, complete_put = (call.kwargs for call in dynamodb_client.put_item.call_args_list)
+    assert claim_put["TableName"] == complete_put["TableName"] == "leases_elsewhere"
+    assert int(claim_put["Item"]["in_progress_expires_at"]["N"]) - int(claim_put["Item"]["claimed_at"]["N"]) == 120
+    assert int(complete_put["Item"]["ttl"]["N"]) - int(complete_put["Item"]["completed_at"]["N"]) == 1_296_000
+
+
+@pytest.mark.usefixtures("mock_get_aws_client", "base_settings")
+def test_build_idempotency_store_fails_closed_on_indeterminate_claim(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An INDETERMINATE claim resolves to IN_PROGRESS: the message is not handled on an unreadable record."""
+    monkeypatch.setattr(DynamoDBConditionalWriteStore, "claim", lambda self, key: ClaimOutcome(result=ClaimResult.INDETERMINATE))
+
+    outcome = coordination.build_idempotency_store(record_ttl_seconds=600, in_progress_ttl_seconds=60).claim("k")
+
+    assert outcome.result is ClaimResult.IN_PROGRESS

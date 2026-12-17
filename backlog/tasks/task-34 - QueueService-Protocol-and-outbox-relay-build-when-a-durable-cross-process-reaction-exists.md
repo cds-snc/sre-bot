@@ -3,10 +3,10 @@ id: TASK-34
 title: >-
   QueueService Protocol and outbox relay (build when a durable cross-process
   reaction exists)
-status: To Do
+status: In Progress
 assignee: []
 created_date: 2026-07-07 19:56
-updated_date: '2026-12-17T17:46:00Z'
+updated_date: '2026-12-17T19:18:00Z'
 labels:
   - infrastructure
   - phase-4
@@ -39,16 +39,16 @@ Steps when triggered:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 QueueService Protocol has an in-memory fake exercised by the integration suite
-- [ ] #2 Consumer template demonstrates: idempotency claim, state re-fetch, visibility-timeout extension honoring retry_after
-- [ ] #3 DLQ alarm exists; replay requires an authenticated principal
-- [ ] #4 grep: no exactly-once claims in code or docs
+- [x] #1 QueueService Protocol has an in-memory fake exercised by the integration suite
+- [x] #2 Consumer template demonstrates: idempotency claim, state re-fetch, visibility-timeout extension honoring retry_after
+- [x] #3 DLQ alarm exists; replay requires an authenticated principal
+- [x] #4 grep: no exactly-once claims in code or docs
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
 - [ ] #1 First real consumer migrated onto it as part of the same series
-- [ ] #2 PR references decisions/reliability.md
+- [x] #2 PR references decisions/reliability.md
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -62,6 +62,12 @@ Slices: TASK-34.1 contracts and fakes; TASK-34.2 terraform (own PR, production);
 
 TASK-34.2 implementation decisions I1-I6 approved 2026-12-17 (human); see TASK-34.2 notes. The SQS grants are a separate IAM policy because the shared task policy is near IAM's 6,144-character limit.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Dark PR (TASK-34.1, 34.3, 34.4, 34.5) built 2026-12-17. DoD #1 stays open: TASK-165.2.5 registers the first handler and sets [queue] enabled in production.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

@@ -1,10 +1,11 @@
 """Integration tests for the hosting slices in lifespan's configuration phase.
 
 The real lifespan runs with every later phase stubbed, so only the configuration phase does
-real work. The directory, audit, coordination and rate-limit store slices are built from a copy of the checked-in base and ci
-files with their caches cleared and the .env file disabled. An unknown or deleted key in
-[directory], [audit], [coordination] or [rate_limit_store] must stop startup with a ConfigurationError naming the
-key, before the lifespan yields and before core services are built; the checked-in files boot.
+real work. The directory, audit, coordination, rate-limit store and queue slices are built from a copy of the checked-in
+base and ci files with their caches cleared and the .env file disabled. An unknown or deleted key in
+[directory], [audit], [coordination], [rate_limit_store] or [queue], or a queue dedup window shorter than the
+dead-letter retention plus its margin, must stop startup with a ConfigurationError naming the key, before the lifespan
+yields and before core services are built; the checked-in files boot.
 """
 
 import shutil
@@ -21,6 +22,7 @@ from capabilities.audit.settings import AuditSettings, get_audit_settings
 from capabilities.directory.settings import DirectorySettings, get_directory_settings
 from contracts.configuration import ConfigurationError
 from infrastructure.coordination.settings import ConditionalWriteSettings, get_conditional_write_settings
+from infrastructure.queue.settings import QueueSettings, get_queue_settings
 from infrastructure.rate_limit.settings import RateLimitStoreSettings, get_rate_limit_store_settings
 from server.configuration import host_configuration
 from server.configuration.loader import CONFIG_DIR, load_configuration_files
@@ -48,12 +50,14 @@ def _directory_slice_without_dotenv(monkeypatch: pytest.MonkeyPatch) -> Iterator
 
 @pytest.fixture(autouse=True)
 def _audit_coordination_and_rate_limit_store_slices_without_dotenv(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Build the audit, coordination and rate-limit store slices from the files only, fresh for each test."""
-    for settings_class in (AuditSettings, ConditionalWriteSettings, RateLimitStoreSettings):
+    """Build the audit, coordination, rate-limit store and queue slices from the files only, fresh for each test."""
+    for settings_class in (AuditSettings, ConditionalWriteSettings, RateLimitStoreSettings, QueueSettings):
         monkeypatch.setitem(settings_class.model_config, "env_file", None)
     for name in ("AUDIT__TABLE_NAME", "COORDINATION__TABLE_NAME", "RATE_LIMIT_STORE__URI", "RATE_LIMIT_STORE__IDENTITY"):
         monkeypatch.delenv(name, raising=False)
-    providers = (get_audit_settings, get_conditional_write_settings, get_rate_limit_store_settings)
+    for name in ("QUEUE__ENABLED", "QUEUE__DEDUP_TTL_SECONDS"):
+        monkeypatch.delenv(name, raising=False)
+    providers = (get_audit_settings, get_conditional_write_settings, get_rate_limit_store_settings, get_queue_settings)
     for provider in providers:
         provider.cache_clear()
     yield
@@ -117,6 +121,7 @@ async def test_unknown_or_deleted_directory_key_fails_boot_naming_the_key(
         ("coordination", "idempotency_in_progress_ttl_seconds"),
         ("coordination", "table"),
         ("rate_limit_store", "url"),
+        ("queue", "queue_url"),
     ],
 )
 async def test_unknown_audit_or_coordination_key_fails_boot_naming_the_key(
@@ -125,6 +130,12 @@ async def test_unknown_audit_or_coordination_key_fails_boot_naming_the_key(
     _with_ci_file_lines(monkeypatch, tmp_path, f"\n[{table}]\n{key} = 1\n")
 
     await _boot_fails_naming(key)
+
+
+async def test_a_queue_dedup_window_shorter_than_a_replay_fails_boot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _with_ci_file_lines(monkeypatch, tmp_path, "\n[queue]\ndedup_ttl_seconds = 3600\n")
+
+    await _boot_fails_naming("dedup_ttl_seconds")
 
 
 async def test_checked_in_files_boot_with_no_startup_warmup() -> None:

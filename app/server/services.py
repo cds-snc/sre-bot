@@ -12,6 +12,7 @@ import threading
 from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
@@ -21,11 +22,14 @@ from structlog.stdlib import BoundLogger
 from contracts.configuration import host_info
 from contracts.coordination import ConditionalWriteStore
 from contracts.languages import LanguagePolicy
+from contracts.queue import DeadLetterRedrive, Outbox, QueueService
 from contracts.records import RecordStore
 from contracts.security import Authenticator, RateLimiter
 from contracts.services import ServiceResolver
 from contracts.workplace import ConfiguredSystems, TenantVerifier
 from infrastructure.coordination import DynamoDBConditionalWriteStore, get_conditional_write_settings
+from infrastructure.queue.settings import get_queue_settings
+from infrastructure.queue.sqs import SqsDeadLetterRedrive, SqsQueueService
 from infrastructure.rate_limit.aws_iam import ambient_credential_provider
 from infrastructure.rate_limit.in_memory import InMemoryRateLimiter
 from infrastructure.rate_limit.settings import IN_PROCESS_SCHEME, get_rate_limit_store_settings, uri_scheme
@@ -34,6 +38,7 @@ from infrastructure.records.service import DynamoDBRecordStore
 from infrastructure.security.jwks import get_jwks_manager
 from infrastructure.security.settings import get_security_settings
 from integrations.aws.client import get_aws_client
+from integrations.aws.settings import get_aws_settings
 from server.configured_systems import read_configured_systems
 from server.languages.policy import ConfiguredLanguagePolicy
 from server.languages.settings import get_language_settings
@@ -71,6 +76,31 @@ def _build_conditional_write_store() -> ConditionalWriteStore:
         table_name=settings.table_name,
         record_ttl_seconds=settings.record_ttl_seconds,
         in_progress_ttl_seconds=settings.in_progress_ttl_seconds,
+    )
+
+
+def _sqs_client() -> Any:
+    # A long poll answers after up to wait_time_seconds, so the read timeout is that plus the usual one.
+    read_timeout = get_queue_settings().wait_time_seconds + get_aws_settings().read_timeout_seconds
+    return get_aws_client("sqs", read_timeout_seconds=read_timeout)
+
+
+def _build_queue_service() -> QueueService:
+    return SqsQueueService(_sqs_client(), queue_name=get_queue_settings().queue_name)
+
+
+def _build_dead_letter_redrive() -> DeadLetterRedrive:
+    return SqsDeadLetterRedrive(_sqs_client(), dead_letter_queue_name=get_queue_settings().dead_letter_queue_name)
+
+
+def _build_outbox(records: RecordStore, queue: QueueService) -> Outbox:
+    settings = get_queue_settings()
+    return Outbox(
+        records,
+        queue,
+        table_name=settings.outbox_table_name,
+        sent_ttl_seconds=settings.outbox_sent_ttl_seconds,
+        clock=lambda: datetime.now(UTC),
     )
 
 
@@ -124,6 +154,9 @@ CORE_SERVICES: tuple[CoreService, ...] = (
     CoreService(LanguagePolicy, _build_language_policy),
     CoreService(Authenticator, _build_authenticator, needs=(RateLimiter,)),
     CoreService(RateLimiter, _build_rate_limiter, close=_close_rate_limiter),
+    CoreService(QueueService, _build_queue_service),
+    CoreService(DeadLetterRedrive, _build_dead_letter_redrive),
+    CoreService(Outbox, _build_outbox, needs=(RecordStore, QueueService)),
 )
 
 

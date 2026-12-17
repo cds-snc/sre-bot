@@ -38,6 +38,7 @@ from infrastructure.logging.setup import (
     configure_logging,
     install_uncaught_exception_hook,
 )
+from infrastructure.queue.settings import QueueSettings, get_queue_settings
 from infrastructure.rate_limit.settings import check_store_allowed_in, get_rate_limit_store_settings
 from infrastructure.security.settings import SecuritySettings, get_security_settings
 from integrations.aws.settings import get_aws_settings
@@ -84,6 +85,7 @@ class HostConfiguration:
     sre_ops: SreOpsSettings
     slack_transport: SlackTransportSettings
     scheduler: SchedulerSettings
+    queue: QueueSettings
     disabled_plugins: frozenset[str]
 
 
@@ -122,6 +124,18 @@ def warn_on_weakened_security(host: HostInfo, security: SecuritySettings) -> Non
         log.warning("security_setting_weakened", phase="configuration", setting="security.dev_bypass_enabled")
     if not security.issuers:
         log.warning("security_setting_weakened", phase="configuration", setting="security.issuers")
+
+
+def validate_queue_scheduler(queue: QueueSettings, scheduler: SchedulerSettings) -> None:
+    """Fail boot when the queue is on and the scheduler is off (decisions/lifecycle.md).
+
+    The outbox relay that sends committed outbox entries is a scheduler job, so the queue
+    without the scheduler would leave every entry pending.
+    """
+    if queue.enabled and not scheduler.enabled:
+        raise ConfigurationError(
+            "[queue] enabled is true but [scheduler] enabled is false; the outbox relay runs on the scheduler"
+        )
 
 
 def validate_slack_transport(transport: SlackTransportSettings, slack: SlackSettings) -> None:
@@ -243,6 +257,8 @@ def _validate_slices(identity: IdentitySettings) -> HostConfiguration:
     slack_transport = get_slack_transport_settings()
     validate_slack_transport(slack_transport, get_slack_settings())
     scheduler = get_scheduler_settings()
+    queue = get_queue_settings()
+    validate_queue_scheduler(queue, scheduler)
     get_aws_settings()
     validate_legacy_incident_google_tenant(slack_transport, get_google_workspace_settings())
     get_openai_settings()
@@ -282,5 +298,6 @@ def _validate_slices(identity: IdentitySettings) -> HostConfiguration:
         sre_ops=sre_ops,
         slack_transport=slack_transport,
         scheduler=scheduler,
+        queue=queue,
         disabled_plugins=plugins.disabled(),
     )

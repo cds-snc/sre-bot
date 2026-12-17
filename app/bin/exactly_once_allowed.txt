@@ -1,0 +1,7 @@
+# Lines that may name exactly-once delivery: denials of it, and call counts (bin/check_exactly_once.py).
+# One "<repository path>: <phrase>" per line; the phrase must appear in the allowed line.
+app/features/incident/comms/entrypoints/slack.py: called exactly once
+app/features/incident/response/entrypoints/slack_roles.py: called exactly once
+decisions/reliability.md: Nothing in this system provides exactly-once delivery
+decisions/reliability.md: no "exactly-once" claims in code or docs
+decisions/reliability.md: no exactly-once (TASK-102)

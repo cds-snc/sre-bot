@@ -219,6 +219,31 @@ probe_timeout_seconds = 5.0
 key_prefix = "sre-bot-rl"
 unavailable_report_interval_seconds = 60
 
+[queue]
+# The work queue and its transactional outbox (decisions/reliability.md, Queuing and Outbox). Off
+# until a feature registers the first handler: with enabled false nothing polls and no relay runs.
+# The names are the resources terraform creates. visibility_timeout_seconds, max_receive_count and
+# dead_letter_retention_seconds copy terraform/variables.tf (a test keeps them equal). A handled
+# message's claim outlives a dead-letter replay: dedup_ttl_seconds is at least the retention plus
+# dedup_margin_seconds, checked at boot.
+enabled = false
+queue_name = "sre-bot-work"
+dead_letter_queue_name = "sre-bot-work-dlq"
+outbox_table_name = "sre_bot_outbox"
+visibility_timeout_seconds = 120
+max_receive_count = 5
+dead_letter_retention_seconds = 1209600
+wait_time_seconds = 10
+max_in_flight = 4
+shutdown_budget_seconds = 15
+dedup_ttl_seconds = 1296000
+dedup_margin_seconds = 86400
+relay_interval_seconds = 30
+relay_min_age_seconds = 10
+relay_batch_size = 25
+outbox_stale_seconds = 120
+outbox_sent_ttl_seconds = 604800
+
 [notify]
 # The GC Notify per-attempt timeout and the retries of a connection that never opened (a sent
 # revocation is never repeated). The API host is the [notify.tenant] entry (api_url), named in the
@@ -460,6 +485,7 @@ cloud_accounts = true
 managed_content = true
 people = true
 directory = true
+queue = true
 
 [plugins.incident_response]
 "incident.comms" = true

@@ -50,6 +50,7 @@ ENABLED_PLUGINS = {
     "directory",
     "managed_content",
     "people",
+    "queue",
     "notify_key_leak",
 }
 RAISING_MODULE = "fake_plugin_raising_i18n"

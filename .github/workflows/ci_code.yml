@@ -109,6 +109,10 @@ jobs:
         working-directory: ./app
         run: make check-task-references
 
+      - name: Exactly-once claim check
+        working-directory: ./app
+        run: make check-exactly-once
+
       - name: Content schema check
         working-directory: ./app
         run: make check-content-schemas

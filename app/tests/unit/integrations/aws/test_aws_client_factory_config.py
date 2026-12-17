@@ -51,6 +51,13 @@ class TestRetryAndTimeoutPolicy:
         assert client.meta.config.connect_timeout == 10
         assert client.meta.config.read_timeout == 10
 
+    def test_a_read_timeout_override_replaces_only_the_read_timeout(self) -> None:
+        client = aws_client.get_aws_client("sqs", read_timeout_seconds=25)
+
+        assert client.meta.config.read_timeout == 25
+        assert client.meta.config.connect_timeout == 10
+        assert client.meta.config.retries == {"mode": "standard", "total_max_attempts": 4}
+
     def test_file_overrides_reach_the_botocore_config(self, tmp_path: Path) -> None:
         install_aws_files(
             tmp_path,

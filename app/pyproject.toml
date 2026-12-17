@@ -60,6 +60,7 @@ managed_content = "capabilities.managed_content.plugin"
 # docs/runbooks/lock-a-security-fix-inside-the-cooldown.md.
 people = "capabilities.people.plugin"
 directory = "capabilities.directory.plugin"
+queue = "capabilities.queue.plugin"
 [tool.uv]
 required-version = ">=0.12.12"
 exclude-newer = "7 days"
@@ -422,7 +423,7 @@ type = "forbidden"
 # infrastructure siblings are listed one by one: "infrastructure" as a source would
 # flag a family importing its own modules. Direct imports only.
 source_modules = ["packages", "features", "api", "jobs", "models", "utils", "modules", "integrations", "contracts", "infrastructure.configuration", "infrastructure.drive", "infrastructure.events", "infrastructure.i18n", "infrastructure.logging", "infrastructure.security", "infrastructure.spreadsheets", "capabilities"]
-forbidden_modules = ["infrastructure.records", "infrastructure.coordination", "infrastructure.content", "infrastructure.rate_limit"]
+forbidden_modules = ["infrastructure.records", "infrastructure.coordination", "infrastructure.content", "infrastructure.rate_limit", "infrastructure.queue"]
 allow_indirect_imports = true
 unmatched_ignore_imports_alerting = "error"
 ignore_imports = [
@@ -468,6 +469,7 @@ protected_modules = [
     "capabilities.managed_content.plugin",
     "capabilities.people.plugin",
     "capabilities.directory.plugin",
+    "capabilities.queue.plugin",
 ]
 allowed_importers = []
 unmatched_ignore_imports_alerting = "error"
@@ -538,7 +540,7 @@ name = "(r) Capabilities are independent of each other, above the audit capabili
 type = "layers"
 containers = ["capabilities"]
 layers = [
-    "ai_writing | oncall | webhooks",
+    "ai_writing | oncall | queue | webhooks",
     "cloud_accounts | managed_content | people",
     "audit | directory",
 ]
