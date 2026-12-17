@@ -123,3 +123,51 @@ resource "aws_cloudwatch_contributor_insight_rule" "sre_bot_waf_blocked_by_clien
     AggregateOn = "Count"
   })
 }
+
+# Work queue (sqs.tf). Any message in the DLQ is work that failed every receive and waits for an
+# operator to look at it and move it back; an old message on the work queue means its consumers
+# are stopped or failing. Both notify the warning topic.
+resource "aws_cloudwatch_metric_alarm" "sre_bot_work_dlq_messages" {
+  provider            = aws.core_services
+  alarm_name          = "SRE Bot Work Queue DLQ Messages"
+  alarm_description   = "Messages in the SRE Bot work queue's dead-letter queue"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+
+  namespace          = "AWS/SQS"
+  metric_name        = "ApproximateNumberOfMessagesVisible"
+  period             = "300"
+  evaluation_periods = "1"
+  statistic          = "Maximum"
+  threshold          = "1"
+  treat_missing_data = "notBreaching"
+
+  dimensions = {
+    QueueName = aws_sqs_queue.sre_bot_work_dlq.name
+  }
+
+  alarm_actions = [aws_sns_topic.cloudwatch_warning.arn]
+  ok_actions    = [aws_sns_topic.cloudwatch_warning.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "sre_bot_work_oldest_message" {
+  provider            = aws.core_services
+  alarm_name          = "SRE Bot Work Queue Oldest Message"
+  alarm_description   = "The SRE Bot work queue's oldest message is older than expected"
+  comparison_operator = "GreaterThanThreshold"
+
+  namespace           = "AWS/SQS"
+  metric_name         = "ApproximateAgeOfOldestMessage"
+  period              = "60"
+  evaluation_periods  = "5"
+  datapoints_to_alarm = "5"
+  statistic           = "Maximum"
+  threshold           = var.work_queue_oldest_message_alarm_seconds
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    QueueName = aws_sqs_queue.sre_bot_work.name
+  }
+
+  alarm_actions = [aws_sns_topic.cloudwatch_warning.arn]
+  ok_actions    = [aws_sns_topic.cloudwatch_warning.arn]
+}

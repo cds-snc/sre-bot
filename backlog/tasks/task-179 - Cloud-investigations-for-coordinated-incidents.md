@@ -4,7 +4,7 @@ title: Cloud investigations for coordinated incidents
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:59:00Z'
-updated_date: '2026-12-16T21:46:00Z'
+updated_date: '2026-12-17T17:35:00Z'
 labels:
   - incident
   - investigations
@@ -40,3 +40,15 @@ Cloud investigations are a downstream, nice-to-have sibling to TASK-165. Start w
 <!-- SECTION:NOTES:BEGIN -->
 Roadmap ruling (human, 2026-12-16): widen the investigation into a context bundle for the affected product: similar past incidents, recent changes (TASK-228) and open security findings (TASK-230.3), gathered into one view. The bot gathers; people decide. Any AI summary follows the [incident_core] security_incident_ai policy.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-17T17:35:00Z
+
+---
+
+2026-12-17 (TASK-34 plan v2, D16, human-approved): provider events arriving through EventBridge get their own SQS ingress queue (never the work queue), its payload parsed with Pydantic at the trust boundary, consumed by TASK-34.4's consumer host as one more queue binding. This task's scope gains that queue, its terraform and its binding.
+
+---
+<!-- COMMENTS:END -->

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-07-07 19:56
-updated_date: '2026-12-09T15:30:00Z'
+updated_date: '2026-12-17T17:46:00Z'
 labels:
   - infrastructure
   - phase-4
@@ -50,6 +50,18 @@ Steps when triggered:
 - [ ] #1 First real consumer migrated onto it as part of the same series
 - [ ] #2 PR references decisions/reliability.md
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Plan v2, approved 2026-12-17 (human), after a program-scope assessment (all ADRs, doc-11, the open stack docs, large-scale-incident-analysis.md, the TASK-168 packet, prior tasks 83.2, 37.2.2, 64.2, 191.1, 207.3, upcoming 165.2.4/.5, 165.3, 60/61, 37.7, 179, and AWS and framework docs). Full decision record D1-D16 with sources: /workspace/tmp/task-34/decisions.md (rides into the ADRs through TASK-34.5).
+
+D1 one SQS Standard work queue and Standard DLQ, not FIFO. D2 delete the idle legacy FIFO queues and sre_bot_sqs_access_role (H185: 0 sent/received/empty receives in 90 days; role never used). D3 SSE-SQS, retention 4 d source / 14 d DLQ, maxReceiveCount 5, redrive allow policy, visibility from [queue] (120 s), names sre-bot-work and sre-bot-work-dlq, URL resolved on first use; no queue resource policy, only the task role's IAM grants SQS (I4). D4 alarms: DLQ visible > 0 and source oldest-message age, to cloudwatch_warning; the outbox_entry_stale ERROR log event is caught by the existing SRE Bot Errors alarm (I1). D5 one shared sre_bot_outbox table, sparse GSI on pending_since, sent entries TTL 7 d; producers add Outbox.entry() to their write_atomically batch. D6 producer-supplied deterministic entry id written MustNotExist; consumers dedup on it, never the SQS MessageId. D7 best-effort flush after commit plus a Tier-2 leased sweeper (30 s, minimum age); no Streams. D8 in-process consumer, one long-poll loop per replica, lifespan host capability behind [queue] enabled (false until TASK-165.2.5); hand back unstarted messages on shutdown. D9 point-to-point: one handler per message type via register_queue_handlers; fan-out is one entry per target, wider than 100 via a batching handler; pub-sub only when a second independent consumer appears. D10 CloudEvents-shaped envelope (id, source, versioned type, subject, time, correlation_id), no entity data or secrets. D11 consumer template: claim, re-fetch, authorize, act, complete; retry_after sets visibility; the queue's dedup record TTL (15 d) outlives DLQ retention, checked at boot. D12 QueueService: send (delay <= 900), receive, delete, change_visibility; fake and one conformance suite. D13 DLQ replay through an authenticated, audited admin route calling StartMessageMoveTask. D14 no SQS emulator; fake in tests, moto for the adapter. D15 item 0's docs-cleanup patch rides with the dark PR. D16 external event ingress (TASK-179 EventBridge, webhooks OQ-R5) gets its own queue per source; the consumer host takes queue bindings.
+
+Slices: TASK-34.1 contracts and fakes; TASK-34.2 terraform (own PR, production); TASK-34.3 SQS adapter, outbox store, settings; TASK-34.4 consumer host and relay; TASK-34.5 redrive route, grep check, ADR lines. 34.1, 34.3, 34.4, 34.5 ship as one dark PR with a size exception (fallback: 34.1+34.3, then 34.4+34.5). First consumer TASK-165.2.5 turns [queue] enabled on (DoD #1). Blast radius: 34.2 adds a queue, a table and alarms and deletes idle resources (one revert); the dark PR changes nothing while the queue is off.
+
+TASK-34.2 implementation decisions I1-I6 approved 2026-12-17 (human); see TASK-34.2 notes. The SQS grants are a separate IAM policy because the shared task policy is near IAM's 6,144-character limit.
+<!-- SECTION:PLAN:END -->
 
 ## Comments
 

@@ -164,3 +164,66 @@ variable "elasticache_monthly_budget_usd" {
     error_message = "elasticache_monthly_budget_usd must be positive."
   }
 }
+
+# Work queue (sqs.tf). A message moves to the DLQ after this many receives without a delete:
+# with the 120 s visibility timeout a stuck message reaches the DLQ in about ten minutes.
+variable "work_queue_max_receive_count" {
+  description = "Receives of one work-queue message before SQS moves it to the DLQ"
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = floor(var.work_queue_max_receive_count) == var.work_queue_max_receive_count && var.work_queue_max_receive_count >= 1 && var.work_queue_max_receive_count <= 1000
+    error_message = "work_queue_max_receive_count must be a whole number between 1 and 1000."
+  }
+}
+
+# The queue's default visibility timeout, sized to the slowest handler; the app also sets one per
+# receive from its [queue] settings.
+variable "work_queue_visibility_timeout_seconds" {
+  description = "Default visibility timeout of the work queue, in seconds"
+  type        = number
+  default     = 120
+
+  validation {
+    condition     = floor(var.work_queue_visibility_timeout_seconds) == var.work_queue_visibility_timeout_seconds && var.work_queue_visibility_timeout_seconds >= 0 && var.work_queue_visibility_timeout_seconds <= 43200
+    error_message = "work_queue_visibility_timeout_seconds must be a whole number between 0 and 43200."
+  }
+}
+
+# Retention: the DLQ keeps a message longer than the work queue, since a Standard DLQ counts from
+# the original enqueue time. The app's dedup record outlives the DLQ retention ([queue] settings).
+variable "work_queue_retention_seconds" {
+  description = "Message retention of the work queue, in seconds (4 days)"
+  type        = number
+  default     = 345600
+
+  validation {
+    condition     = floor(var.work_queue_retention_seconds) == var.work_queue_retention_seconds && var.work_queue_retention_seconds >= 60 && var.work_queue_retention_seconds <= 1209600
+    error_message = "work_queue_retention_seconds must be a whole number between 60 and 1209600."
+  }
+}
+
+variable "work_queue_dlq_retention_seconds" {
+  description = "Message retention of the work queue's DLQ, in seconds (14 days, the SQS maximum)"
+  type        = number
+  default     = 1209600
+
+  validation {
+    condition     = floor(var.work_queue_dlq_retention_seconds) == var.work_queue_dlq_retention_seconds && var.work_queue_dlq_retention_seconds >= 60 && var.work_queue_dlq_retention_seconds <= 1209600
+    error_message = "work_queue_dlq_retention_seconds must be a whole number between 60 and 1209600."
+  }
+}
+
+# The age alarm (alarms.tf) fires when the oldest work-queue message stays older than this for five
+# minutes: by then a stuck message has used its receives (visibility timeout times receive count).
+variable "work_queue_oldest_message_alarm_seconds" {
+  description = "Age in seconds of the oldest work-queue message above which the age alarm fires"
+  type        = number
+  default     = 600
+
+  validation {
+    condition     = floor(var.work_queue_oldest_message_alarm_seconds) == var.work_queue_oldest_message_alarm_seconds && var.work_queue_oldest_message_alarm_seconds > 0
+    error_message = "work_queue_oldest_message_alarm_seconds must be a positive whole number."
+  }
+}

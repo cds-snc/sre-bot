@@ -172,6 +172,28 @@ else
   echo "✓ sre_bot_people table created"
 fi
 
+# sre_bot_outbox table - One entry per committed queue message, with the sparse by_pending GSI the relay reads
+OUTBOX_BY_PENDING_GSI="{\"IndexName\":\"by_pending\",\"KeySchema\":[{\"AttributeName\":\"pending\",\"KeyType\":\"HASH\"},{\"AttributeName\":\"pending_since\",\"KeyType\":\"RANGE\"}],\"Projection\":{\"ProjectionType\":\"ALL\"}}"
+if table_exists "sre_bot_outbox"; then
+  echo "✓ sre_bot_outbox table already exists"
+  add_gsi_if_missing sre_bot_outbox by_pending \
+    "AttributeName=pending,AttributeType=S AttributeName=pending_since,AttributeType=N" "$OUTBOX_BY_PENDING_GSI"
+else
+  echo "Creating sre_bot_outbox table with GSI..."
+  aws dynamodb create-table \
+    --table-name sre_bot_outbox \
+    --attribute-definitions \
+      AttributeName=entry_id,AttributeType=S \
+      AttributeName=pending,AttributeType=S \
+      AttributeName=pending_since,AttributeType=N \
+    --key-schema AttributeName=entry_id,KeyType=HASH \
+    --billing-mode PAY_PER_REQUEST \
+    --global-secondary-indexes "[$OUTBOX_BY_PENDING_GSI]" \
+    --endpoint-url "$ENDPOINT" \
+    --no-cli-pager >/dev/null
+  echo "✓ sre_bot_outbox table created"
+fi
+
 # sre_bot_access table - Generic PK/SK pattern
 if table_exists "sre_bot_access"; then
   echo "✓ sre_bot_access table already exists"
