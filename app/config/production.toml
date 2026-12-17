@@ -147,3 +147,5 @@ failure_notice_group = "S0AQLK5CD88"
 [people]
 # Hourly read-only Google Directory import: counts only, no writes, until its report is read (TASK-83.5).
 google_import_mode = "dry_run"
+# Hourly read-only Slack account import: counts only, no writes, until its report is read (TASK-83.6).
+slack_import_mode = "dry_run"
