@@ -81,7 +81,7 @@ class People(Protocol):
         ...
 
     async def links(self, person_id: str) -> OperationResult[tuple[Link, ...]]:
-        """The person's current identity and account links, oldest key first."""
+        """The person's current identity and account links, in key order (accounts, then identities), not by link time."""
         ...
 
 

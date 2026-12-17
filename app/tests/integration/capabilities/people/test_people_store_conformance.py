@@ -3,7 +3,8 @@
 Every test drives the store through the ``People`` Protocol and reads back through it, the
 records store's items or the in-memory audit trail: a claim is held by one person at a time, a
 refused write changes no item, every link created or removed is audited, a removed link stays as
-history and frees its claim, and reads follow a merged person's tombstone to its survivor. A
+history and frees its claim, a person's links list in key order (accounts before identities,
+whatever order they were linked in), and reads follow a merged person's tombstone to its survivor. A
 merged person is written in the stored layout (``merged_into`` on the person's item), since the
 join that writes it lands with a later consumer.
 """
@@ -84,7 +85,7 @@ async def test_an_account_linked_to_a_person_resolves_to_that_person(harness: Pe
     assert linked.is_success and linked.data is not None
     assert linked.data.provenance is Provenance.SSO_EMAIL
     assert (await harness.people.person_for(SLACK)).data == alice
-    assert {link.target for link in (await harness.people.links(alice.id)).data or ()} == {ALICE, SLACK}
+    assert [link.target for link in (await harness.people.links(alice.id)).data or ()] == [SLACK, ALICE]
     assert _actions(harness)[-1] == ("people.link.create", AuditOutcome.APPLIED, None)
 
 
