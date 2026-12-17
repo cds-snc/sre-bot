@@ -9,20 +9,29 @@ from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
 from contracts.records import (
     READ_LIMIT_EXCEEDED,
+    AtomicWriteResult,
     AttributePath,
+    ConflictReason,
+    Expected,
     ExpectedValue,
     IncrementAttribute,
     KeySchema,
+    MustNotExist,
+    PutRecord,
     RecordChange,
     RecordQuery,
     RecordStore,
     RecordTable,
+    RecordWrite,
     RemoveAttribute,
     SetAttribute,
     SortCondition,
     SortOperator,
     SortOrder,
+    UpdateRecord,
+    WriteConflict,
     resolve_query_key,
+    validate_atomic_writes,
     validate_read_limit,
     validate_record_item,
     validate_record_update,
@@ -80,6 +89,21 @@ def _apply(item: dict[str, Any], change: RecordChange) -> None:
             item.pop(attribute, None)
         case IncrementAttribute(attribute, delta):
             item[attribute] = item.get(attribute, 0) + delta
+
+
+def _conflict(write: RecordWrite, current: dict[str, Any] | None) -> ConflictReason | None:
+    """The reason a write's condition fails against the item it names (``None`` when absent), or ``None``."""
+    match write:
+        case PutRecord(condition=MustNotExist()):
+            return ConflictReason.EXISTS if current is not None else None
+        case PutRecord(condition=Expected(values=values)):
+            return None if _guard_holds(current or {}, values) else ConflictReason.GUARD
+        case PutRecord():
+            return None
+        case UpdateRecord(expected=expected):
+            if current is None:
+                return ConflictReason.MISSING
+            return ConflictReason.GUARD if expected and not _guard_holds(current, expected) else None
 
 
 class InMemoryRecordStore(RecordStore):
@@ -192,6 +216,28 @@ class InMemoryRecordStore(RecordStore):
                 _apply(updated, change)
             self._tables[table.name][full_key] = updated
             return OperationResult.success(data=deepcopy(updated))
+
+    def write_atomically(self, writes: Sequence[RecordWrite]) -> OperationResult:
+        validate_atomic_writes(writes)
+        with self._lock:
+            targets: list[tuple[dict[_FullKey, dict[str, Any]], _FullKey]] = []
+            for index, write in enumerate(writes):
+                named = write.item if isinstance(write, PutRecord) else write.key
+                full_key = tuple(named[attribute] for attribute in _key_attributes(write.table.key))
+                records = self._tables.setdefault(write.table.name, {})
+                reason = _conflict(write, records.get(full_key))
+                if reason is not None:
+                    return OperationResult.success(data=AtomicWriteResult(WriteConflict(index, reason)))
+                targets.append((records, full_key))
+            for write, (records, full_key) in zip(writes, targets, strict=True):
+                if isinstance(write, PutRecord):
+                    records[full_key] = deepcopy(dict(write.item))
+                    continue
+                updated = deepcopy(records[full_key])
+                for change in write.changes:
+                    _apply(updated, change)
+                records[full_key] = updated
+        return OperationResult.success(data=AtomicWriteResult())
 
     def read_all(self, table: RecordTable, *, max_items: int) -> OperationResult:
         validate_read_limit(max_items)

@@ -23,20 +23,29 @@ from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
 from contracts.records import (
     READ_LIMIT_EXCEEDED,
+    AtomicWriteResult,
     AttributePath,
+    ConflictReason,
+    Expected,
     ExpectedValue,
     IncrementAttribute,
     KeySchema,
+    MustNotExist,
+    PutRecord,
     RecordChange,
     RecordQuery,
     RecordStore,
     RecordTable,
+    RecordWrite,
     RemoveAttribute,
     SetAttribute,
     SortCondition,
     SortOperator,
     SortOrder,
+    UpdateRecord,
+    WriteConflict,
     resolve_query_key,
+    validate_atomic_writes,
     validate_read_limit,
     validate_record_item,
     validate_record_update,
@@ -45,6 +54,7 @@ from integrations.aws.client import classify_aws_error, get_aws_client
 
 if TYPE_CHECKING:
     from types_boto3_dynamodb.client import DynamoDBClient
+    from types_boto3_dynamodb.type_defs import TransactWriteItemTypeDef
 
 logger = structlog.get_logger(__name__)
 
@@ -131,6 +141,78 @@ def _guard_name(names: dict[str, str], placeholder: str, attribute: str) -> str:
     return ".".join(operands)
 
 
+def _guard_conditions(names: dict[str, str], values: dict[str, Any], expected: Mapping[str, ExpectedValue]) -> list[str]:
+    """Register an equality guard's placeholders and return one condition per guarded attribute."""
+    conditions = []
+    for index, (attribute, value) in enumerate(expected.items()):
+        name = _guard_name(names, f"#e{index}", attribute)
+        if value is None:
+            values[":null"] = _serializer.serialize(None)
+            # The records contract counts a stored null as absent, on a top-level attribute and at a path.
+            conditions.append(f"(attribute_not_exists({name}) OR {name} = :null)")
+        else:
+            values[f":e{index}"] = _serializer.serialize(value)
+            conditions.append(f"{name} = :e{index}")
+    return conditions
+
+
+def _put_action(write: PutRecord) -> dict[str, Any]:
+    """One transaction Put: the item, and its condition as an expression set."""
+    action: dict[str, Any] = {
+        "TableName": write.table.name,
+        "Item": _serialize_item(dict(write.item)),
+        "ReturnValuesOnConditionCheckFailure": "ALL_OLD",
+    }
+    names: dict[str, str] = {}
+    values: dict[str, Any] = {}
+    match write.condition:
+        case MustNotExist():
+            names["#pk"] = write.table.key.partition
+            conditions = ["attribute_not_exists(#pk)"]
+        case Expected(values=guard):
+            conditions = _guard_conditions(names, values, guard)
+        case None:
+            return {"Put": action}
+    action["ConditionExpression"] = " AND ".join(conditions)
+    action["ExpressionAttributeNames"] = names
+    if values:
+        action["ExpressionAttributeValues"] = values
+    return {"Put": action}
+
+
+def _update_action(write: UpdateRecord) -> dict[str, Any]:
+    """One transaction Update with ``update``'s expression set."""
+    return {
+        "Update": {
+            "TableName": write.table.name,
+            "Key": _serialize_item(dict(write.key)),
+            **_update_request(write.table, write.changes, write.expected),
+            "ReturnValuesOnConditionCheckFailure": "ALL_OLD",
+        }
+    }
+
+
+# Cancellation reasons that mean the batch met a concurrent write or a capacity limit, not a failed condition.
+_TRANSIENT_CANCELLATION_CODES = frozenset(
+    {"TransactionConflict", "ThrottlingError", "ProvisionedThroughputExceeded", "RequestLimitExceeded"}
+)
+
+
+def _conflict(writes: Sequence[RecordWrite], reasons: Sequence[Mapping[str, Any]]) -> WriteConflict | None:
+    """The first write whose condition failed, read from the cancellation reasons in request order."""
+    for index, (write, reason) in enumerate(zip(writes, reasons, strict=False)):
+        if reason.get("Code") != "ConditionalCheckFailed":
+            continue
+        match write:
+            case UpdateRecord():
+                return WriteConflict(index, ConflictReason.GUARD if "Item" in reason else ConflictReason.MISSING)
+            case PutRecord(condition=MustNotExist()):
+                return WriteConflict(index, ConflictReason.EXISTS)
+            case PutRecord():
+                return WriteConflict(index, ConflictReason.GUARD)
+    return None
+
+
 def _update_request(
     table: RecordTable,
     changes: Sequence[RecordChange],
@@ -158,16 +240,7 @@ def _update_request(
                 set_clauses.append(f"{name} = if_not_exists({name}, :zero) + :v{index}")
             case RemoveAttribute():
                 remove_clauses.append(name)
-    conditions = ["attribute_exists(#pk)"]
-    for index, (attribute, value) in enumerate((expected or {}).items()):
-        name = _guard_name(names, f"#e{index}", attribute)
-        if value is None:
-            values[":null"] = _serializer.serialize(None)
-            # The records contract counts a stored null as absent, on a top-level attribute and at a path.
-            conditions.append(f"(attribute_not_exists({name}) OR {name} = :null)")
-        else:
-            values[f":e{index}"] = _serializer.serialize(value)
-            conditions.append(f"{name} = :e{index}")
+    conditions = ["attribute_exists(#pk)", *_guard_conditions(names, values, expected or {})]
     clauses = []
     if set_clauses:
         clauses.append("SET " + ", ".join(set_clauses))
@@ -395,6 +468,64 @@ class DynamoDBRecordStore(RecordStore):
             error=result.message,
             error_code=result.error_code,
         )
+        return result
+
+    def write_atomically(self, writes: Sequence[RecordWrite]) -> OperationResult:
+        """Apply several writes in one TransactWriteItems call.
+
+        Each write returns its stored item on a failed condition (``ALL_OLD``),
+        which tells a missing item from an unmet guard on an update. botocore
+        fills the request token once per call, so its own retry after a lost
+        response is applied once.
+
+        Args:
+            writes: Puts and updates, on items of any table of this store.
+
+        Returns:
+            ``OperationResult[AtomicWriteResult]``: no conflict when every
+            write applied, or the first failing write's conflict with nothing
+            written; ``TRANSIENT_ERROR`` when a concurrent write or throttling
+            cancelled the batch; or error.
+
+        Raises:
+            ValueError: The batch breaks ``validate_atomic_writes``.
+        """
+        validate_atomic_writes(writes)
+        # The actions are built as plain dicts, which the SDK's TypedDicts do not accept without a cast.
+        actions = cast(
+            "list[TransactWriteItemTypeDef]",
+            [_put_action(write) if isinstance(write, PutRecord) else _update_action(write) for write in writes],
+        )
+        log = logger.bind(operation="write_atomically", tables=sorted({write.table.name for write in writes}), writes=len(writes))
+        result: OperationResult[Any]
+        try:
+            self._dynamodb.transact_write_items(TransactItems=actions)
+        except ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code")
+            # ClientError's typed response does not declare the modeled CancellationReasons member.
+            reasons = cast(Mapping[str, Any], exc.response).get("CancellationReasons") or []
+            conflict = _conflict(writes, reasons) if code == "TransactionCanceledException" else None
+            if conflict is not None:
+                log.debug("records_write_atomically_conflict", index=conflict.index, reason=conflict.reason)
+                return OperationResult.success(data=AtomicWriteResult(conflict), message="Condition not satisfied")
+            if code == "TransactionInProgressException" or any(
+                reason.get("Code") in _TRANSIENT_CANCELLATION_CODES for reason in reasons
+            ):
+                result = OperationResult.error(status=OperationStatus.TRANSIENT_ERROR, message=str(exc), error_code=code)
+            elif code == "TransactionCanceledException":
+                # Cancelled for a final reason (ValidationError, an item collection over its size limit): nothing written.
+                causes = [reason.get("Code") for reason in reasons if reason.get("Code") not in (None, "None")]
+                result = OperationResult.error(
+                    status=OperationStatus.PERMANENT_ERROR, message=str(exc), error_code=causes[0] if causes else code
+                )
+            else:
+                result = self._map_sdk_exception(exc)
+        except BotoCoreError as exc:
+            result = self._map_sdk_exception(exc)
+        else:
+            log.debug("records_write_atomically_ok")
+            return OperationResult.success(data=AtomicWriteResult())
+        log.error("records_write_atomically_error", error=result.message, error_code=result.error_code)
         return result
 
     # ------------------------------------------------------------------

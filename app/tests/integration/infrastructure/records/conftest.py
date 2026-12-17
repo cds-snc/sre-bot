@@ -30,6 +30,9 @@ RECORDS_TEST_TABLE = RecordTable(
     },
 )
 
+# A second table with a partition-only key, for writes that span tables.
+RECORDS_CLAIMS_TABLE = RecordTable(name="test-sre-bot-record-claims", key=KeySchema(partition="claim"))
+
 
 def _set_moto_aws_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     """Set dummy AWS credentials so moto never touches real AWS."""
@@ -79,6 +82,12 @@ def record_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[DynamoDBRecordStor
     with moto.mock_aws():
         client = boto3.client("dynamodb", region_name=_REGION)
         _create_records_table(client)
+        client.create_table(
+            TableName=RECORDS_CLAIMS_TABLE.name,
+            KeySchema=[{"AttributeName": "claim", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "claim", "AttributeType": "S"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
         yield DynamoDBRecordStore(dynamodb=client)
 
 
