@@ -15,10 +15,7 @@ from features.incident.common.vocabulary import Severity
 from features.incident.core.api import (
     ConversationReference,
     Incident,
-    MessageReference,
     ReportPlacement,
-    ReportReference,
-    VideoCallReference,
     slack_conversation_link,
 )
 from features.incident.core.api import translate as t
@@ -72,22 +69,9 @@ class SlackDeclareTexts:
             languages, lambda language: _t("post.private_announcement", language, user=f"<@{incident.declared_by}>")
         )
 
-    def severity_warning(self, incident: Incident, languages: tuple[str, ...]) -> MultilingualText | None:
-        """The severity the incident was declared with; ``None`` while not rated."""
-        severity = incident.severity
-        if severity is None:
-            return None
-        return MultilingualText.of(
-            languages, lambda language: _t("post.severity_warning", language, severity=severity_label(severity))
-        )
-
     def report_bookmark(self) -> str:
         """The report bookmark's title."""
         return _t("post.report_bookmark", self._primary)
-
-    def report_posted(self, report: ReportReference, languages: tuple[str, ...]) -> MultilingualText:
-        """The link to the new report."""
-        return MultilingualText.of(languages, lambda language: _t("post.report_posted", language, url=report.url or ""))
 
     def report_placeholders(
         self, incident: Incident, conversation: ConversationReference | None, on_call: tuple[OnCallPerson, ...]
@@ -107,29 +91,13 @@ class SlackDeclareTexts:
         """The video call bookmark's title."""
         return _t("post.video_call_bookmark", self._primary)
 
-    def video_call_posted(self, call: VideoCallReference, languages: tuple[str, ...]) -> MultilingualText:
-        """The link to the new video call."""
-        return MultilingualText.of(languages, lambda language: _t("post.video_call_posted", language, url=call.url or ""))
-
     def source_alert_bookmark(self) -> str:
         """The source alert bookmark's title."""
         return _t("post.source_alert_bookmark", self._primary)
 
-    def source_alert_posted(self, alert: MessageReference, languages: tuple[str, ...]) -> MultilingualText:
-        """The link to the alert; without its permalink, the channel it was posted in."""
-        if alert.url:
-            url = alert.url
-            return MultilingualText.of(languages, lambda language: _t("post.source_alert_posted", language, url=url))
-        channel = f"<#{alert.conversation_id}>"
-        return MultilingualText.of(languages, lambda language: _t("post.source_alert_unlinked", language, channel=channel))
-
     def on_call_unavailable(self, incident: Incident, languages: tuple[str, ...]) -> MultilingualText:
-        """Nobody on call was invited."""
+        """Nobody on call was invited: the card's first thread reply."""
         return MultilingualText.of(languages, lambda language: _t("post.on_call_unavailable", language))
-
-    def next_steps(self, incident: Incident, languages: tuple[str, ...]) -> MultilingualText:
-        """The commands responders use next."""
-        return MultilingualText.of(languages, lambda language: _t("post.next_steps", language))
 
     def _product(self, language: str) -> str:
         return self._placement.label if self._placement is not None else _t("post.no_product", language)

@@ -1,21 +1,23 @@
-"""``declare`` with the incident card on: one pinned card in place of the six declare posts.
+"""``declare`` posts the incident card: one pinned card, the declare's only post in the new conversation.
 
 Runs over the core in-memory fakes (incident store and bindings, conversation with
 its messages, tags, pins and bookmarks, report, video call, list projection,
 placement schedule lookup), the on-call capability's in-memory lookup, real claims
 (``ThreadedClaims``) and test-local texts and card renderer that name what they
 render. A test-local conversation subclass refuses pins as Slack does without
-pins:write. With ``DeclarePorts.cards`` unset, declare's posts are the ones
-test_incident_response_declare_run.py pins, unchanged.
+pins:write. The chat surface carries the card projector, so every declare with a
+conversation posts the card.
 
-Rules under test: with the card on, the new conversation gets one card, pinned and
-stored on its binding, instead of the report, video call, severity, source alert,
-on-call and next-steps posts; the bookmarks and the canvas stay; nobody on call invited is said
+Rules under test: the new conversation gets one card, pinned and stored on its
+binding, and no other post; the bookmarks and the canvas stay; a retry that stores a link
+the first run could not create edits the card posted before to show it, while a first
+declare edits nothing; nobody on call invited is said
 as the card's first thread reply; a rerun with the same key posts no second card; a
 refused pin is logged and the declare still succeeds.
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import pytest
@@ -40,11 +42,9 @@ from features.incident.core.api import (
     Incident,
     MessageReference,
     ReportPlacement,
-    ReportReference,
-    VideoCallReference,
 )
 from features.incident.response.adapters.claims import ThreadedClaims
-from features.incident.response.service.card import CardProjector, IncidentCard, RenderedCard
+from features.incident.response.service.card import CardProjector, CardRenderer, IncidentCard, RenderedCard
 from features.incident.response.service.declare import (
     ChatSurface,
     Declared,
@@ -110,14 +110,8 @@ class Texts:
     def private_announcement(self, incident: Incident, languages: tuple[str, ...]) -> str:
         return "a security incident"
 
-    def severity_warning(self, incident: Incident, languages: tuple[str, ...]) -> str | None:
-        return None if incident.severity is None else f"severity {incident.severity.name}"
-
     def report_bookmark(self) -> str:
         return "Report"
-
-    def report_posted(self, report: ReportReference, languages: tuple[str, ...]) -> str:
-        return f"report {report.vendor_id}"
 
     def report_placeholders(
         self, incident: Incident, conversation: ConversationReference | None, on_call: tuple[OnCallPerson, ...]
@@ -127,25 +121,40 @@ class Texts:
     def video_call_bookmark(self) -> str:
         return "Meet"
 
-    def video_call_posted(self, call: VideoCallReference, languages: tuple[str, ...]) -> str:
-        return f"meet {call.url}"
-
     def source_alert_bookmark(self) -> str:
         return "Alert"
 
-    def source_alert_posted(self, alert: MessageReference, languages: tuple[str, ...]) -> str:
-        return f"alert {alert.message_id}"
-
     def on_call_unavailable(self, incident: Incident, languages: tuple[str, ...]) -> str:
         return "nobody on call invited"
-
-    def next_steps(self, incident: Incident, languages: tuple[str, ...]) -> str:
-        return "next steps"
 
 
 class Renderer:
     def render(self, card: IncidentCard, languages: tuple[str, ...]) -> RenderedCard:
         return RenderedCard(text=f"card {card.title}", blocks=({"type": "section", "text": {"type": "mrkdwn", "text": "x"}},))
+
+
+class LinkRenderer:
+    """Names the video call link too, so a test sees whether the card shows it."""
+
+    def render(self, card: IncidentCard, languages: tuple[str, ...]) -> RenderedCard:
+        meet = f" meet {card.video_call_url}" if card.video_call_url else ""
+        return RenderedCard(
+            text=f"card {card.title}{meet}", blocks=({"type": "section", "text": {"type": "mrkdwn", "text": "x"}},)
+        )
+
+
+class CountedEdits(InMemoryIncidentConversation):
+    """Counts each edit of a held message, then behaves as the fake."""
+
+    def __init__(self, **kwargs: object) -> None:
+        super().__init__(**kwargs)  # type: ignore[arg-type]
+        self.edits = 0
+
+    async def update(
+        self, message: MessageReference, text: object, *, blocks: Sequence[Mapping[str, object]] = ()
+    ) -> OperationResult[MessageReference]:
+        self.edits += 1
+        return await super().update(message, text, blocks=blocks)  # type: ignore[arg-type]
 
 
 class NoPinScope(InMemoryIncidentConversation):
@@ -161,25 +170,31 @@ class World:
     conversations: InMemoryIncidentConversation
     claims: ThreadedClaims
     oncall: InMemoryOnCallLookup
+    video_calls: InMemoryVideoCall = field(default_factory=InMemoryVideoCall)
+    renderer: CardRenderer = field(default_factory=Renderer)
 
     def ports(self) -> DeclarePorts:
         return DeclarePorts(
             incidents=self.incidents,
             reports=InMemoryIncidentReport(next_ids=["D0REPORT"]),
-            video_calls=InMemoryVideoCall(),
+            video_calls=self.video_calls,
             projection=InMemoryIncidentListProjection(),
             claims=self.claims,
             schedules=InMemoryPlacementScheduleLookup({"F0PAYMENTS": SCHEDULE}),
             oncall=self.oncall,
-            chat=ChatSurface(self.conversations, tenant=SLACK_TENANT, languages=Languages()),
-            cards=CardProjector(
-                incidents=self.incidents,
-                conversations=self.conversations,
-                claims=self.claims,
-                renderer=Renderer(),
+            chat=ChatSurface(
+                self.conversations,
+                tenant=SLACK_TENANT,
                 languages=Languages(),
-                lookup_messages=50,
-                refresh_attempts=3,
+                cards=CardProjector(
+                    incidents=self.incidents,
+                    conversations=self.conversations,
+                    claims=self.claims,
+                    renderer=self.renderer,
+                    languages=Languages(),
+                    lookup_messages=50,
+                    refresh_attempts=3,
+                ),
             ),
         )
 
@@ -232,7 +247,7 @@ async def _card(world: World, incident_id: str) -> MessageReference:
     return binding.card
 
 
-async def test_the_card_replaces_the_six_declare_posts_and_is_pinned_and_stored() -> None:
+async def test_the_card_is_the_only_post_and_is_pinned_and_stored() -> None:
     world = _world()
 
     declared = await _declare(world)
@@ -273,6 +288,32 @@ async def test_a_rerun_with_the_same_key_posts_no_second_card() -> None:
     await _declare(world)
 
     assert world.conversations.posts_in(_channel(declared)) == ("card Payments down",)
+
+
+async def test_a_retry_that_creates_the_video_call_puts_its_link_on_the_card_posted_before() -> None:
+    world = _world()
+    world.renderer = LinkRenderer()
+    world.video_calls = InMemoryVideoCall(fail_with=OperationResult.transient_error("Meet down"))
+    first = await _declare(world)
+    world.video_calls = InMemoryVideoCall()
+
+    retried = await _declare(world)
+
+    card = await _card(world, first.incident.id)
+    assert world.conversations.message(card).text == "card Payments down meet https://meet.google.com/call-1"
+    assert world.conversations.posts_in(_channel(retried)) == ("card Payments down",)
+    assert retried.messages.outcome is StageOutcome.DONE
+
+
+async def test_a_first_declare_posts_its_card_with_every_link_and_edits_nothing() -> None:
+    conversations = CountedEdits(tenant=SLACK_TENANT, open_ids=["C0ALERTS"], accounts={"oncall@example.org": "U0ONCALL"})
+    world = _world(conversations=conversations)
+    world.renderer = LinkRenderer()
+
+    declared = await _declare(world)
+
+    assert world.conversations.posts_in(_channel(declared)) == ("card Payments down meet https://meet.google.com/call-1",)
+    assert conversations.edits == 0
 
 
 async def test_a_refused_pin_is_logged_and_declare_succeeds() -> None:

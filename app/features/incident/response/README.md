@@ -100,7 +100,8 @@ submission; `entrypoints/slack_show_views.py` builds the views; `service/fields.
 
 `service/declare.py` holds `declare`; `entrypoints/slack_declare.py` serves it on Slack. It names
 no platform: the caller passes a `DeclareRequest`, the ports (`DeclarePorts`, built by
-`providers.declare_ports`; `chat` is `None` without a chat platform), the `DeclarePolicy` from
+`providers.declare_ports`; `chat` is `None` without a chat platform, and otherwise carries the
+card projector), the `DeclarePolicy` from
 `[incident_response]` and the texts (`DeclareTexts`; `entrypoints/slack_declare_texts.py` on Slack).
 
 - The record first, under `incident_id_for(idempotency_key)`, with the declarer as incident
@@ -108,24 +109,24 @@ no platform: the caller passes a `DeclareRequest`, the ports (`DeclarePorts`, bu
 - Then the conversation (`service/conversation.py`, `ensure_conversation`: the five
   one-conversation rules) and its primary binding, who is on call for the placement's schedule
   (`PlacementScheduleLookup`, then the on-call capability), the report filed in the placement with
-  its placeholders, the video call, the conversation's set-up, links and messages, the invites,
-  and last the list row, written whatever failed before it.
+  its placeholders, the video call, the conversation's set-up, its bookmarks and pinned card, the
+  invites, and last the list row, written whatever failed before it.
 - A failed step leaves its reference empty and is reported in `Declared`; the declare continues.
 - Running it again with the same key is the retry: a step whose reference is set is skipped and
-  each one-time message is posted once (a claim per message through `Claims`). One run per
+  each one-time message is posted once (a claim per message through `Claims`); a report or video
+  call the retry stores is shown on the card the first run posted, by refreshing it. One run per
   incident at a time: a second is refused with `DECLARE_IN_PROGRESS`.
 - Invites, each account once: the declarer, the on-call people (by account, or by email through
   `IncidentConversation.account_ids_for`), the security group for a security incident, the policy
   group when policy help is asked and the Notify management group for the Notify placement, each
   group only when its id is configured. A missing schedule or a failing source invites nobody on
-  call and posts `on_call_unavailable`.
+  call and replies `on_call_unavailable` under the card.
 - The first status is `[incident_response] initial_status` (Open or In Progress, default Open).
 - Each post to a conversation is rendered in that conversation's languages
   (`ChatSurface.languages`, the instance language policy); the announcement channel has its own.
-- The incident card (`service/card.py`, decisions/incident-management.md), behind
-  `[incident_response] card_enabled` (off by default, on in `local.toml`): `DeclarePorts.cards` is
-  then a `CardProjector` and declare keeps the bookmarks and the canvas but posts one card in place
-  of the report, video call, severity, source alert, on-call and next-steps posts. `ensure` returns
+- The incident card (`service/card.py`, decisions/incident-management.md): `ChatSurface.cards` is
+  the `CardProjector`, and declare adds the report, video call and source alert bookmarks and the
+  canvas, then posts one card, its only post in the conversation. `ensure` returns
   the binding's stored card, or, under the claim `incident:card:<incident id>:<binding key>`, finds
   the bot's own tagged card (`find_own_message`, at most `card_lookup_messages` newest messages)
   before posting (a failed lookup posts nothing; the next `ensure` looks again), pins it (a failed pin, a missing `pins:write` included, is logged as
@@ -133,8 +134,8 @@ no platform: the caller passes a `DeclareRequest`, the ports (`DeclarePorts`, bu
   card's first thread reply. `entrypoints/slack_card.py` lays the card out and acknowledges its link
   buttons (`incident.response.card.report`, `incident.response.card.meet`); labels go through
   `entrypoints/slack_labels.py`'s `capped_label`, as do the stale notice's buttons.
-- The card's refresh (`CardProjector.refresh`, built by `providers.card_projector` whatever
-  `card_enabled` says; the entry points get it from `entrypoints/scope.py`'s `incident_card_scope`):
+- The card's refresh (`CardProjector.refresh`, built by `providers.card_projector`; the entry
+  points get it from `entrypoints/scope.py`'s `incident_card_scope`):
   status (`change_status`, the close included), fields (`update_fields`) and roles (`assign_roles`)
   rebuild every active card from the record after their write, then post their notice as a reply
   under the primary card, or on their own when there is none. The refresh reads the record again

@@ -4,11 +4,13 @@ Runs over the core in-memory fakes (incident store, conversation, report, video 
 list projection and placement schedule lookup, each held to its adapter by a core
 suite), the on-call capability's in-memory lookup, real claims (``ThreadedClaims``
 over the in-memory conditional-write store) and test-local texts that render each
-message from its inputs. A test-local subclass fails one port where a test needs it.
+message from its inputs, with a test-local card renderer that names the title,
+severity and source alert it shows (the card's own projector, ``CardProjector``, over
+the same fakes). A test-local subclass fails one port where a test needs it.
 Assertions read the fakes back in domain terms: the stored record and its
-references, the channel's posts, bookmarks and invites, the list rows and the stage
-outcomes the service returns, since the cutover's entry points render their replies
-from those.
+references, the channel's card, thread reply, bookmarks and invites, the list rows and
+the stage outcomes the service returns, since the cutover's entry points render their
+replies from those.
 
 Rules under test (decisions/incident-management.md, oncall.md; TASK-145.7.9 plan):
 the record is the commit point, written first under the id derived from the
@@ -21,7 +23,7 @@ its reference empty and the declare continues; a rerun with the same key is the
 retry: it fills only what is missing and posts nothing twice; one run per incident
 at a time; the declarer, on-call people and the configured groups are invited once
 each, a group only when its id is configured; a failing on-call source invites
-nobody and says so; the initial status comes from the policy; the caller's progress
+nobody and says so under the card; the initial status comes from the policy; the caller's progress
 is told once the declarer is invited, and never when there is no conversation (a
 recording progress reads the conversation's invites at the moment it is told). In the
 later phase the on-call lookup, the report copy, the video call create and the
@@ -29,9 +31,10 @@ channel's set-up run at the same time while the record is written one reference 
 time: gated fakes (each waits on an ``asyncio.Event`` the other sets, bounded by a
 timeout) only finish when both calls run at once, and a test-local store refuses a
 reference write that starts while another is running, as a versioned store refuses a
-stale one. The channel's posts keep one order whichever call finishes first; an
-exception in one call is raised only once every other call finished, each created
-reference is stored, the stored report is filled and the channel's posts are made, so a
+stale one. The channel's bookmarks, card and its first reply keep one order whichever
+call finishes first; an exception in one call is raised only once every other call
+finished, each created reference is stored, the stored report is filled and the card
+is posted, so a
 retry, which skips what the record already names, leaves nothing undone. The run logs
 its duration and each step's duration in seconds
 (decisions/observability.md; the later phase's steps overlap), and how long after its
@@ -82,6 +85,7 @@ from features.incident.core.api import (
     VideoCallReference,
 )
 from features.incident.response.adapters.claims import ThreadedClaims
+from features.incident.response.service.card import CardProjector, IncidentCard, RenderedCard
 from features.incident.response.service.conversation import name_claim_key
 from features.incident.response.service.declare import (
     ChatSurface,
@@ -176,14 +180,8 @@ class Texts:
     def private_announcement(self, incident: Incident, languages: tuple[str, ...]) -> str:
         return f"a security incident, ask {incident.declared_by}{_in(languages)}"
 
-    def severity_warning(self, incident: Incident, languages: tuple[str, ...]) -> str | None:
-        return None if incident.severity is None else f"severity {incident.severity.name}{_in(languages)}"
-
     def report_bookmark(self) -> str:
         return "Report"
-
-    def report_posted(self, report: ReportReference, languages: tuple[str, ...]) -> str:
-        return f"report {report.vendor_id}{_in(languages)}"
 
     def report_placeholders(
         self, incident: Incident, conversation: ConversationReference | None, on_call: tuple[OnCallPerson, ...]
@@ -194,20 +192,21 @@ class Texts:
     def video_call_bookmark(self) -> str:
         return "Meet"
 
-    def video_call_posted(self, call: VideoCallReference, languages: tuple[str, ...]) -> str:
-        return f"meet {call.url}{_in(languages)}"
-
     def source_alert_bookmark(self) -> str:
         return "Alert"
-
-    def source_alert_posted(self, alert: MessageReference, languages: tuple[str, ...]) -> str:
-        return f"alert {alert.message_id}{_in(languages)}"
 
     def on_call_unavailable(self, incident: Incident, languages: tuple[str, ...]) -> str:
         return f"nobody on call invited{_in(languages)}"
 
-    def next_steps(self, incident: Incident, languages: tuple[str, ...]) -> str:
-        return f"next steps{_in(languages)}"
+
+class Renderer:
+    """Names the card's title, then its severity and source alert when set, so a test sees what the card shows."""
+
+    def render(self, card: IncidentCard, languages: tuple[str, ...]) -> RenderedCard:
+        severity = f" severity {card.severity.name}" if card.severity is not None else ""
+        alert = f" alert {card.source_alert.message_id}" if card.source_alert is not None else ""
+        text = f"card {card.title}{severity}{alert}"
+        return RenderedCard(text=text, blocks=({"type": "section", "text": {"type": "mrkdwn", "text": text}},))
 
 
 @dataclass
@@ -232,7 +231,18 @@ class World:
             claims=self.claims,
             schedules=self.schedules,
             oncall=self.oncall,
-            chat=ChatSurface(self.conversations, tenant=SLACK_TENANT, languages=LANGUAGES) if chat else None,
+            chat=ChatSurface(self.conversations, tenant=SLACK_TENANT, languages=LANGUAGES, cards=self.cards()) if chat else None,
+        )
+
+    def cards(self) -> CardProjector:
+        return CardProjector(
+            incidents=self.incidents,
+            conversations=self.conversations,
+            claims=self.claims,
+            renderer=Renderer(),
+            languages=LANGUAGES,
+            lookup_messages=50,
+            refresh_attempts=3,
         )
 
 
@@ -334,7 +344,7 @@ async def test_the_conversation_is_named_set_up_bookmarked_and_announced() -> No
         ("Report", "https://docs.google.com/document/d/D0REPORT/edit"),
         ("Meet", "https://meet.google.com/call-1"),
     )
-    assert world.conversations.posts_in(channel) == ("report D0REPORT", "meet https://meet.google.com/call-1", "next steps")
+    assert world.conversations.posts_in(channel) == ("card Payments down",)
     announcements = ConversationReference(system=WorkplaceSystem.SLACK, tenant=SLACK_TENANT, vendor_id=ANNOUNCEMENTS)
     assert world.conversations.posts_in(announcements) == (f"announce {declared.incident.id} in C0NEW1 [fr-FR, en-US]",)
 
@@ -489,14 +499,13 @@ async def test_a_rotation_answered_as_on_call_invites_its_person() -> None:
     assert declared.on_call.outcome is StageOutcome.DONE
 
 
-async def test_a_severity_and_a_source_alert_are_posted_and_the_alert_bookmarked() -> None:
+async def test_a_severity_and_a_source_alert_are_on_the_card_and_the_alert_bookmarked() -> None:
     world = _world()
 
     declared = await _declare(world, _request(severity=Severity.SEV2, source_alert=ALERT))
 
     channel = _channel(declared)
-    assert "severity SEV2" in world.conversations.posts_in(channel)
-    assert f"alert {ALERT.message_id}" in world.conversations.posts_in(channel)
+    assert world.conversations.posts_in(channel) == (f"card Payments down severity SEV2 alert {ALERT.message_id}",)
     assert ("Alert", ALERT.url) in world.conversations.bookmarks_of(channel)
     assert declared.incident.source_alert == ALERT
 
@@ -770,7 +779,7 @@ async def test_a_failing_video_call_leaves_its_reference_empty_and_the_declare_c
     assert declared.incident.video_call is None
     assert declared.video_call.outcome is StageOutcome.FAILED
     assert declared.incident.report is not None
-    assert "next steps" in world.conversations.posts_in(_channel(declared))
+    assert world.conversations.posts_in(_channel(declared)) == ("card Payments down",)
 
 
 async def test_a_failing_list_row_is_reported_and_the_incident_stays_declared() -> None:
@@ -794,10 +803,10 @@ async def test_a_rerun_with_the_same_key_fills_what_is_missing_and_posts_nothing
     assert not second.created
     assert second.incident.video_call is not None
     assert world.reports.filed_in(second.incident.report) == "F0PAYMENTS"  # type: ignore[arg-type]
-    assert world.conversations.posts_in(channel) == (
-        "report D0REPORT",
-        "next steps",
-        "meet https://meet.google.com/call-1",
+    assert world.conversations.posts_in(channel) == ("card Payments down",)
+    assert world.conversations.bookmarks_of(channel) == (
+        ("Report", "https://docs.google.com/document/d/D0REPORT/edit"),
+        ("Meet", "https://meet.google.com/call-1"),
     )
     announcements = ConversationReference(system=WorkplaceSystem.SLACK, tenant=SLACK_TENANT, vendor_id=ANNOUNCEMENTS)
     assert len(world.conversations.posts_in(announcements)) == 1
@@ -992,19 +1001,15 @@ class SlowReports(InMemoryIncidentReport):
         return await super().create_from_template(title, placement)
 
 
-async def test_the_channels_posts_keep_their_order_whichever_call_finishes_first() -> None:
+async def test_the_bookmarks_card_and_on_call_reply_keep_their_order_whichever_call_finishes_first() -> None:
     world = _world(oncall=InMemoryOnCallLookup())
     world.reports = SlowReports(next_ids=["D0REPORT"])
 
     declared = await _declare(world, _request(severity=Severity.SEV2, source_alert=ALERT))
 
     assert world.conversations.posts_in(_channel(declared)) == (
-        "report D0REPORT",
-        "meet https://meet.google.com/call-1",
-        "severity SEV2",
-        f"alert {ALERT.message_id}",
+        f"card Payments down severity SEV2 alert {ALERT.message_id}",
         "nobody on call invited",
-        "next steps",
     )
     assert world.conversations.bookmarks_of(_channel(declared)) == (
         ("Report", "https://docs.google.com/document/d/D0REPORT/edit"),
@@ -1031,7 +1036,8 @@ async def test_a_failed_report_copy_still_stores_the_video_call() -> None:
     assert declared.video_call.outcome is StageOutcome.DONE
     stored = (await world.incidents.get(declared.incident.id)).data
     assert stored is not None and stored.video_call is not None
-    assert world.conversations.posts_in(_channel(declared)) == ("meet https://meet.google.com/call-1", "next steps")
+    assert world.conversations.posts_in(_channel(declared)) == ("card Payments down",)
+    assert world.conversations.bookmarks_of(_channel(declared)) == (("Meet", "https://meet.google.com/call-1"),)
 
 
 @pytest.mark.parametrize(
@@ -1063,7 +1069,7 @@ class RaisingOnCall(InMemoryOnCallLookup):
         raise RuntimeError("on-call client bug")
 
 
-async def test_a_raising_video_call_still_fills_the_stored_report_and_makes_the_posts_before_raising() -> None:
+async def test_a_raising_video_call_still_fills_the_stored_report_and_posts_the_card_before_raising() -> None:
     world = _gated_world(Gates(), video_call_raises=True)
 
     with pytest.raises(RuntimeError, match="Meet client bug"):
@@ -1072,7 +1078,7 @@ async def test_a_raising_video_call_still_fills_the_stored_report_and_makes_the_
     stored = (await world.incidents.get(incident_id_for(KEY))).data
     assert stored is not None and stored.report is not None and stored.conversation is not None
     assert world.reports.placeholders_of(stored.report)["{{on-call}}"] == "2"
-    assert world.conversations.posts_in(stored.conversation) == ("report D0REPORT", "next steps")
+    assert world.conversations.posts_in(stored.conversation) == ("card Payments down",)
     assert world.conversations.bookmarks_of(stored.conversation) == (
         ("Report", "https://docs.google.com/document/d/D0REPORT/edit"),
     )
@@ -1087,12 +1093,7 @@ async def test_a_raising_on_call_lookup_still_fills_the_report_and_posts_that_no
     stored = (await world.incidents.get(incident_id_for(KEY))).data
     assert stored is not None and stored.report is not None and stored.conversation is not None
     assert world.reports.placeholders_of(stored.report)["{{on-call}}"] == "0"
-    assert world.conversations.posts_in(stored.conversation) == (
-        "report D0REPORT",
-        "meet https://meet.google.com/call-1",
-        "nobody on call invited",
-        "next steps",
-    )
+    assert world.conversations.posts_in(stored.conversation) == ("card Payments down", "nobody on call invited")
 
 
 async def test_a_retry_after_a_raise_leaves_the_report_filled_and_posts_nothing_twice() -> None:
@@ -1106,8 +1107,11 @@ async def test_a_retry_after_a_raise_leaves_the_report_filled_and_posts_nothing_
     stored = (await world.incidents.get(retried.incident.id)).data
     assert stored is not None and stored.report is not None and stored.video_call is not None
     assert world.reports.placeholders_of(stored.report)["{{on-call}}"] == "2"
-    assert world.conversations.posts_in(_channel(retried)).count("report D0REPORT") == 1
-    assert "meet https://meet.google.com/call-1" in world.conversations.posts_in(_channel(retried))
+    assert world.conversations.posts_in(_channel(retried)) == ("card Payments down",)
+    assert world.conversations.bookmarks_of(_channel(retried)) == (
+        ("Report", "https://docs.google.com/document/d/D0REPORT/edit"),
+        ("Meet", "https://meet.google.com/call-1"),
+    )
 
 
 PRIVATE = replace(POLICY, security_incident_conversation=SecurityIncidentConversation.PRIVATE)

@@ -3,8 +3,7 @@
 Pure rendering over the real EN and FR catalogues (the directory's conftest loads
 them). Assertions are on the text Slack would show: a post has one block per
 language in the order given (decisions/languages.md), the product is the
-placement's label, SEV0 renders as a severity (value 0 is not unset), and the
-report placeholders carry the day, product, channel link, on-call people and status.
+placement's label, and the report placeholders carry the day, product, channel link, on-call people and status.
 """
 
 from datetime import UTC, datetime
@@ -13,8 +12,8 @@ import pytest
 
 from capabilities.oncall.api import Account, OnCallPerson
 from contracts.workplace import WorkplaceSystem
-from features.incident.common.vocabulary import IncidentStatus, Severity
-from features.incident.core.api import ConversationReference, Incident, MessageReference, ReportPlacement
+from features.incident.common.vocabulary import IncidentStatus
+from features.incident.core.api import ConversationReference, Incident, ReportPlacement
 from features.incident.response.entrypoints.slack_declare_texts import SlackDeclareTexts
 from tests.factories.incident import GOOGLE_TENANT, SLACK_TENANT
 
@@ -59,14 +58,6 @@ def test_without_a_placement_the_product_reads_as_none_chosen() -> None:
     assert texts.report_placeholders(INCIDENT, None, ())["{{team}}"] == ""
 
 
-def test_an_unrated_incident_has_no_severity_warning_and_sev0_has_one() -> None:
-    texts = SlackDeclareTexts(PLACEMENT, primary="en-US")
-
-    assert texts.severity_warning(INCIDENT, ("en-US",)) is None
-    warning = texts.severity_warning(Incident(**{**INCIDENT.__dict__, "severity": Severity.SEV0}), ("en-US",))
-    assert warning is not None and "SEVERITY WARNING: SEV-0" in warning.plain_text()
-
-
 def test_the_report_placeholders_carry_the_day_product_channel_link_on_call_and_status() -> None:
     on_call = (
         OnCallPerson(email="oncall@example.org", account=None),
@@ -83,17 +74,6 @@ def test_the_report_placeholders_carry_the_day_product_channel_link_on_call_and_
         "{{slack-channel}}": "https://slack.test/C0NEW",
         "{{status}}": "Open",
     }
-
-
-def test_a_source_alert_without_its_permalink_names_its_channel() -> None:
-    texts = SlackDeclareTexts(PLACEMENT, primary="en-US")
-    alert = MessageReference(system=WorkplaceSystem.SLACK, tenant=SLACK_TENANT, conversation_id="C0ALERTS", message_id="1.2")
-
-    assert texts.source_alert_posted(alert, ("en-US",)).plain_text() == "Source alert: a message in <#C0ALERTS>"
-    linked = MessageReference(**{**alert.__dict__, "url": "https://slack.test/p12"})
-    assert (
-        texts.source_alert_posted(linked, ("en-US",)).plain_text() == "Source alert: <https://slack.test/p12|View original alert>"
-    )
 
 
 def test_single_text_slots_use_the_primary_language() -> None:

@@ -73,7 +73,6 @@ class IncidentResponseSettings(ConfigurationSlice):
         list_rebuild_lease_ttl_seconds: lease one rebuild run holds, sized to the job's longest run.
         api_page_size_default: incidents on a page of the incident API's listing when none is asked for.
         api_page_size_max: most incidents one page may ask for.
-        card_enabled: whether a declare posts the incident card in place of its separate posts; default off.
         card_lookup_messages: newest messages read when looking for the bot's own card after an uncertain post.
         card_refresh_attempts: most renders of each card one refresh makes, each from a fresh read of the record.
 
@@ -143,11 +142,6 @@ class IncidentResponseSettings(ConfigurationSlice):
     summary_max_output_tokens: int = Field(default=3000, ge=1, description="Completion budget of one summary.")
     api_page_size_default: int = Field(default=50, ge=1, description="Incidents on an API listing page when none is asked.")
     api_page_size_max: int = Field(default=200, ge=1, description="Most incidents one API listing page may ask for.")
-    # TODO(TASK-208.6): delete this flag with the separate declare posts it switches off.
-    card_enabled: bool = Field(
-        default=False,
-        description="Whether a declare posts and pins one incident card in place of its separate posts.",
-    )
     card_lookup_messages: int = Field(
         default=50,
         ge=1,

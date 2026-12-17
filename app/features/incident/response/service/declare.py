@@ -7,7 +7,8 @@ declare's idempotency key, with the declarer as incident commander, and never ro
 later step is retriable and leaves its reference empty when it fails; the declare
 continues and reports each step's outcome. Running the declare again with the same key
 is the retry: the record write replays, each step is skipped when its reference is set,
-and each one-time message is posted once (a claim per message). One run per incident
+and each one-time message is posted once (a claim per message); a report or video call
+the retry stores is shown on the card the first run posted, by refreshing it. One run per incident
 holds the run claim at a time; a second is refused with ``DECLARE_IN_PROGRESS``.
 
 Steps, in order: the record; the conversation (``ensure_conversation``) and its primary
@@ -20,13 +21,11 @@ conversation's topic, purpose and canvas set, all at the same time; the report's
 the video call's references written to the record one at a time (each write needs the
 version the last one returned); the report's placeholders filled and a second invite
 of the on-call people not invited already, at the same time; then, in the
-conversation and in this order, the report and video call bookmarks and links, the
-severity warning, the source alert, the on-call notice when nobody on call could be
-invited, and the next steps; last, the list row, written whatever failed before it
-(decisions/incident-management.md, Declare). With a card projector in the ports
-(``[incident_response] card_enabled``), the bookmarks stay and one pinned incident
-card takes the place of those posts; the on-call notice is the card's first thread
-reply, or a post of its own when there is no card.
+conversation and in this order, the report, video call and source alert bookmarks,
+the pinned incident card (the chat surface's ``CardProjector``) and, when nobody on
+call could be invited, the on-call notice as the card's first thread reply, or a post
+of its own when the card could not be posted; last, the list row, written whatever
+failed before it (decisions/incident-management.md, Declare and The incident card).
 
 The later phase's calls run with ``asyncio.gather(..., return_exceptions=True)``: a
 call that raises does not cancel the others, since a cancelled await does not stop a
@@ -84,7 +83,7 @@ from features.incident.core.api import (
 from features.incident.response.interfaces import Claims, DeclareTexts
 from features.incident.response.service.card import CardProjector
 from features.incident.response.service.conversation import ensure_conversation
-from features.incident.response.service.status import StageOutcome, StageResult, stage_result
+from features.incident.response.service.status import StageOutcome, StageResult, card_stage, stage_result
 from features.incident.response.settings import IncidentResponseSettings, SecurityIncidentConversation
 
 logger = structlog.get_logger()
@@ -126,19 +125,19 @@ class DeclareRequest:
 
 @dataclass(frozen=True)
 class ChatSurface:
-    """The chat platform declare creates the conversation on, its tenant, and the languages each conversation is written in."""
+    """The chat platform declare creates the conversation on, its tenant, its conversations' languages and its incident card."""
 
     conversations: IncidentConversation
     tenant: str
     languages: LanguagePolicy
+    cards: CardProjector
 
 
 @dataclass(frozen=True)
 class DeclarePorts:
     """The ports a declare writes and reads through.
 
-    ``chat`` is ``None`` on an instance without a chat platform; ``cards`` is ``None``
-    while the incident card is off, and declare then makes its separate posts.
+    ``chat`` is ``None`` on an instance without a chat platform, which has no incident card either.
     """
 
     incidents: IncidentStore
@@ -149,7 +148,6 @@ class DeclarePorts:
     schedules: PlacementScheduleLookup
     oncall: OnCallLookup
     chat: ChatSurface | None
-    cards: CardProjector | None = None
 
 
 @dataclass(frozen=True)
@@ -297,7 +295,7 @@ async def _run(
         )
     incident = written.data
     created = incident == new
-    step = _Steps(incident, request, ports, policy, texts, clock)
+    step = _Steps(incident, request, ports, policy, texts, clock, retry=not created)
 
     conversation = await step.conversation()
     clock.lap("conversation")
@@ -415,9 +413,12 @@ class _Steps:
         policy: DeclarePolicy,
         texts: DeclareTexts,
         clock: _Clock,
+        *,
+        retry: bool,
     ) -> None:
         self.incident = incident
         self.announced_after_s: float | None = None
+        self._retry = retry
         self._clock = clock
         self._request = request
         self._ports = ports
@@ -640,7 +641,11 @@ class _Steps:
         return await self._invite_on_call(chat.conversations, conversation, people)
 
     async def _posts(self, set_up: list[StageResult] | None, on_call: StageResult) -> StageResult:
-        """Link and post in the conversation, one at a time in a fixed order; skipped without a conversation."""
+        """Add the bookmarks, then post and pin the card, the on-call notice its first thread reply; skipped without a conversation.
+
+        A retry that stored a report or video call the first run could not create
+        refreshes the card that run posted, so it shows the new link.
+        """
         chat = self._ports.chat
         conversation = self.incident.conversation
         if chat is None or conversation is None or set_up is None:
@@ -648,44 +653,7 @@ class _Steps:
         talk = chat.conversations
         texts = self._texts
         incident = self.incident
-        here = _languages(chat, conversation)
         results = list(set_up)
-        cards = self._ports.cards
-        if cards is not None:
-            results.extend(await self._card(cards, talk, conversation, on_call, here))
-            return _first_failure(results)
-        if self._new_report and incident.report is not None and incident.report.url:
-            results.append(stage_result(await talk.add_bookmark(conversation, texts.report_bookmark(), incident.report.url)))
-            results.append(stage_result(await talk.post(conversation, texts.report_posted(incident.report, here))))
-        if self._new_video_call and incident.video_call is not None and incident.video_call.url:
-            link = incident.video_call.url
-            results.append(stage_result(await talk.add_bookmark(conversation, texts.video_call_bookmark(), link)))
-            results.append(stage_result(await talk.post(conversation, texts.video_call_posted(incident.video_call, here))))
-        warning = texts.severity_warning(incident, here)
-        if warning is not None:
-            results.append(await self._once("severity_warning", lambda: talk.post(conversation, warning)))
-        alert = incident.source_alert
-        if alert is not None:
-            results.append(await self._once("source_alert", lambda: self._post_source_alert(talk, conversation, alert, here)))
-        if on_call.outcome is not StageOutcome.DONE:
-            notice = texts.on_call_unavailable(incident, here)
-            results.append(await self._once("on_call_unavailable", lambda: talk.post(conversation, notice)))
-        steps = texts.next_steps(incident, here)
-        results.append(await self._once("next_steps", lambda: talk.post(conversation, steps)))
-        return _first_failure(results)
-
-    async def _card(
-        self,
-        cards: CardProjector,
-        talk: IncidentConversation,
-        conversation: ConversationReference,
-        on_call: StageResult,
-        here: tuple[str, ...],
-    ) -> list[StageResult]:
-        """Add the bookmarks, then post and pin the card; the on-call notice is its first thread reply."""
-        texts = self._texts
-        incident = self.incident
-        results: list[StageResult] = []
         if self._new_report and incident.report is not None and incident.report.url:
             results.append(stage_result(await talk.add_bookmark(conversation, texts.report_bookmark(), incident.report.url)))
         if self._new_video_call and incident.video_call is not None and incident.video_call.url:
@@ -695,27 +663,17 @@ class _Steps:
         if alert_url:
             bookmark = texts.source_alert_bookmark()
             results.append(await self._once("source_alert", lambda: talk.add_bookmark(conversation, bookmark, alert_url)))
-        card = await cards.ensure(incident)
+        card = await chat.cards.ensure(incident)
         results.append(stage_result(card))
+        thread = card.data if card.is_success else None
+        if thread is not None and self._retry and (self._new_report or self._new_video_call):
+            refreshed, current = await card_stage(chat.cards, incident)
+            results.append(refreshed)
+            thread = current or thread
         if on_call.outcome is not StageOutcome.DONE:
-            notice = texts.on_call_unavailable(incident, here)
-            thread = card.data if card.is_success else None
+            notice = texts.on_call_unavailable(incident, _languages(chat, conversation))
             results.append(await self._once("on_call_unavailable", lambda: talk.post(conversation, notice, thread=thread)))
-        return results
-
-    async def _post_source_alert(
-        self,
-        talk: IncidentConversation,
-        conversation: ConversationReference,
-        alert: MessageReference,
-        languages: tuple[str, ...],
-    ) -> OperationResult[None]:
-        if alert.url:
-            bookmarked = await talk.add_bookmark(conversation, self._texts.source_alert_bookmark(), alert.url)
-            if not bookmarked.is_success:
-                return bookmarked
-        posted = await talk.post(conversation, self._texts.source_alert_posted(alert, languages))
-        return OperationResult.success() if posted.is_success else _as_none(posted)
+        return _first_failure(results)
 
     async def _invite_declarer_and_groups(self, talk: IncidentConversation, conversation: ConversationReference) -> StageResult:
         """Invite the declarer and each configured group's members in one call, each account once."""
@@ -855,9 +813,3 @@ def _settled[T](result: T | BaseException) -> T:
 
 def _first_failure(results: Sequence[StageResult]) -> StageResult:
     return next((result for result in results if result.outcome is StageOutcome.FAILED), _DONE)
-
-
-def _as_none[T](result: OperationResult[T]) -> OperationResult[None]:
-    return OperationResult.error(
-        status=result.status, message=result.message or "", error_code=result.error_code, retry_after=result.retry_after
-    )

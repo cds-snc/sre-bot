@@ -37,9 +37,6 @@ policy_group_id = "S0CHP1YRQNQ"
 # Only invited people can find and read a security incident's channel. Needs the Slack app's
 # groups:history scope; without it the bot cannot read the channel's messages.
 security_incident_conversation = "private"
-# The incident card is pinned: needs the Slack app's pins:write scope; without it the card is
-# posted unpinned.
-card_enabled = true
 
 [rate_limit_store]
 # The ElastiCache serverless Valkey cache terraform creates (terraform/elasticache.tf; its endpoint
