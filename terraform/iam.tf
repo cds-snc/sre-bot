@@ -59,7 +59,8 @@ data "aws_iam_policy_document" "sre-bot_secrets_manager" {
       "${aws_dynamodb_table.sre_bot_incident_bindings.arn}/index/*",
       "${aws_dynamodb_table.sre_bot_audit_trail.arn}/index/*",
       "${aws_dynamodb_table.webhooks_table.arn}/index/*",
-      "${aws_dynamodb_table.sre_bot_webhook_inbox.arn}/index/*"
+      "${aws_dynamodb_table.sre_bot_webhook_inbox.arn}/index/*",
+      "${aws_dynamodb_table.sre_bot_outbox.arn}/index/*"
     ]
   }
 
@@ -83,6 +84,59 @@ resource "aws_iam_policy" "sre-bot_secrets_manager" {
   provider = aws.core_services
   path     = "/"
   policy   = data.aws_iam_policy_document.sre-bot_secrets_manager.json
+}
+
+# The work queue's grants, in their own policy: the shared table and secret policy above is close to
+# IAM's 6,144-character limit for a managed policy.
+data "aws_iam_policy_document" "sre_bot_work_queue" {
+  # The work queue (sqs.tf): the outbox relay sends, the in-process consumers receive, delete and
+  # extend visibility; the URL is resolved on first use.
+  statement {
+    effect = "Allow"
+
+    actions = [
+      "sqs:SendMessage",
+      "sqs:ReceiveMessage",
+      "sqs:DeleteMessage",
+      "sqs:ChangeMessageVisibility",
+      "sqs:GetQueueUrl",
+      "sqs:GetQueueAttributes"
+    ]
+
+    resources = [aws_sqs_queue.sre_bot_work.arn]
+  }
+
+  # The operator's redrive moves DLQ messages back to the work queue (StartMessageMoveTask): the
+  # move reads and deletes on the DLQ and sends to the work queue under the statement above.
+  statement {
+    effect = "Allow"
+
+    actions = [
+      "sqs:StartMessageMoveTask",
+      "sqs:ListMessageMoveTasks",
+      "sqs:CancelMessageMoveTask",
+      "sqs:ReceiveMessage",
+      "sqs:DeleteMessage",
+      "sqs:GetQueueAttributes",
+      "sqs:GetQueueUrl",
+      "sqs:ListDeadLetterSourceQueues"
+    ]
+
+    resources = [aws_sqs_queue.sre_bot_work_dlq.arn]
+  }
+}
+
+resource "aws_iam_policy" "sre_bot_work_queue" {
+  name     = "sre-botWorkQueue"
+  provider = aws.core_services
+  path     = "/"
+  policy   = data.aws_iam_policy_document.sre_bot_work_queue.json
+}
+
+resource "aws_iam_role_policy_attachment" "sre_bot_work_queue" {
+  role       = aws_iam_role.sre-bot.name
+  provider   = aws.core_services
+  policy_arn = aws_iam_policy.sre_bot_work_queue.arn
 }
 
 resource "aws_iam_role" "sre-bot" {
@@ -140,44 +194,4 @@ resource "aws_iam_role_policy_attachment" "sre_bot_bucket" {
   role       = aws_iam_role.sre-bot.name
   provider   = aws.core_services
   policy_arn = aws_iam_policy.sre_bot_bucket.arn
-}
-
-# Create an IAM role and policy to allow the SRE Bot to access the SQS queue
-resource "aws_iam_role" "sre_bot_sqs_access_role" {
-  name     = "sre_bot_sqs_access_role"
-  provider = aws.core_services
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17",
-    Statement = [
-      {
-        Effect = "Allow",
-        Principal = {
-          Service = "ecs-tasks.amazonaws.com",
-        },
-        Action = "sts:AssumeRole",
-      },
-    ],
-  })
-}
-
-# Create an IAM policy to allow the SRE Bot to access the SQS queue via the role
-resource "aws_iam_role_policy" "sre_bot_sqs_access_policy" {
-  name     = "sre_bot_sqs_access_policy"
-  provider = aws.core_services
-  role     = aws_iam_role.sre_bot_sqs_access_role.id
-
-  policy = jsonencode({
-    Version = "2012-10-17",
-    Statement = [
-      {
-        Effect = "Allow",
-        Action = [
-          "sqs:SendMessage",
-          "sqs:ReceiveMessage",
-          "sqs:DeleteMessage",
-        ],
-        Resource = aws_sqs_queue.sre_bot_fifo_queue.arn,
-      },
-    ],
-  })
 }

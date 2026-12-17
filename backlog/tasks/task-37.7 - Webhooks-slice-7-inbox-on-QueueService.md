@@ -4,7 +4,7 @@ title: 'Webhooks slice 7: inbox on QueueService'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-11-30T18:56:00Z'
+updated_date: '2026-12-17T17:35:00Z'
 labels:
   - migration
   - webhooks
@@ -54,3 +54,15 @@ Change notice: none expected (no caller-visible change); confirm at planning.
 
 2026-11-30 hand-off from TASK-37.3.1 (plan v2 R1-R5, human-approved): handler and consumer results (OperationResult) and the steps recorded on the item carry onto the queue.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-17T17:35:00Z
+
+---
+
+2026-12-17 (TASK-34 plan v2, D12): the inbox processor uses QueueService.send directly (the inbox item is the durable record, no outbox entry), with delay_seconds up to 900 for retry_at; longer delays stay on the item's retry_at and the sweeper. Consumers dedup on the delivery id, never the SQS MessageId.
+
+---
+<!-- COMMENTS:END -->

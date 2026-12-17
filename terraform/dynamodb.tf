@@ -241,6 +241,70 @@ resource "aws_dynamodb_table" "sre_bot_people" {
   }
 }
 
+# Outbox: one entry per message a producer commits with its state change, in the same atomic
+# write (decisions/reliability.md, Outbox), keyed by the producer's deterministic entry id; owned by
+# the queue infrastructure. pending (one constant value) and pending_since (epoch milliseconds) are
+# set only while an entry waits to be sent, so by_pending holds only what the relay must send,
+# oldest first. Sent entries expire through expires_at (7 days, kept for diagnosis); pending entries
+# never expire. The recovery window equals that life, and the table is left out of the AWS Backup
+# selection below (decisions/deployment.md Tables).
+resource "aws_dynamodb_table" "sre_bot_outbox" {
+  name                        = "sre_bot_outbox"
+  hash_key                    = "entry_id"
+  billing_mode                = "PAY_PER_REQUEST"
+  deletion_protection_enabled = true
+
+  on_demand_throughput {
+    max_read_request_units  = var.dynamodb_max_read_request_units
+    max_write_request_units = var.dynamodb_max_write_request_units
+  }
+
+  attribute {
+    name = "entry_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "pending"
+    type = "S"
+  }
+
+  attribute {
+    name = "pending_since"
+    type = "N"
+  }
+
+  ttl {
+    attribute_name = "expires_at"
+    enabled        = true
+  }
+
+  point_in_time_recovery {
+    enabled                 = true
+    recovery_period_in_days = 7
+  }
+
+  global_secondary_index {
+    name            = "by_pending"
+    projection_type = "ALL"
+
+    on_demand_throughput {
+      max_read_request_units  = var.dynamodb_max_read_request_units
+      max_write_request_units = var.dynamodb_max_write_request_units
+    }
+
+    key_schema {
+      attribute_name = "pending"
+      key_type       = "HASH"
+    }
+
+    key_schema {
+      attribute_name = "pending_since"
+      key_type       = "RANGE"
+    }
+  }
+}
+
 resource "aws_dynamodb_table" "aws_access_requests_table" {
   name           = "aws_access_requests"
   hash_key       = "account_id"
@@ -595,6 +659,7 @@ locals {
     aws_dynamodb_table.sre_bot_managed_content.arn,
     aws_dynamodb_table.sre_bot_managed_content_expiring.arn,
     aws_dynamodb_table.sre_bot_people.arn,
+    aws_dynamodb_table.sre_bot_outbox.arn,
   ]
 
   dynamodb_backup_excluded_arns = [
@@ -604,6 +669,9 @@ locals {
     # The expiring managed kinds (declared time off, rotation overrides) are personal data that must
     # not outlive its expiry; 7 days of point-in-time recovery is their only recovery copy.
     aws_dynamodb_table.sre_bot_managed_content_expiring.arn,
+    # The outbox is a relay log whose sent entries expire after 7 days, and its point-in-time
+    # recovery covers the same window; 30-day backups would keep entries past it.
+    aws_dynamodb_table.sre_bot_outbox.arn,
   ]
 }
 
