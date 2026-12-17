@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-16T16:25:00Z'
-updated_date: '2026-12-17T16:44:00Z'
+updated_date: '2026-12-17T16:55:00Z'
 labels:
   - oncall
   - capabilities
@@ -59,4 +59,6 @@ Approved 2026-12-17 (human): implementation decisions K1-K15 (tmp/task-221.4.2/d
 2026-12-17 (human): the ATC post channel is C095RPGK3C4, pending the human's confirmation; the block ships with enabled false, so the post job is not registered and nothing is posted. Turning it on is a one-line change to cl-atc-website.json (enabled true, the id corrected if needed); the task stays In Progress until then (AC #9).
 
 2026-12-17 (#2037 Copilot review): a Slack code the classification table does not name is a result on the DM and locale path, so a saved swap is still confirmed (the channel post still raises to the job boundary); a reversed time-off range is 422 at request validation; the current substitute may hand a shift, the one in progress included, back to its scheduled member, never on to another (human ruling, 2026-12-17; oncall.md Changes).
+
+2026-12-17 (human, i18n check): RotationRefusal values are stable codes (operator text only); Slack answers from refusal.<code> in the reader's language, the HTTP routes from their own English detail per code and per error code, never result.message (errors-and-http.md: problem text is English protocol text); a test fails a code without both catalogue keys or an HTTP detail.
 <!-- SECTION:NOTES:END -->

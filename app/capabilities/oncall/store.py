@@ -19,7 +19,7 @@ an item key, until person ids exist (decisions/people-and-accounts.md Migration)
 
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, time, timedelta
-from enum import StrEnum
+from enum import StrEnum, auto
 from typing import Any, Self
 from uuid import uuid4
 
@@ -58,25 +58,26 @@ type Clock = Callable[[], datetime]
 
 
 class RotationRefusal(StrEnum):
-    """Why a swap or a time off is refused for every caller: the value is the sentence an API problem shows.
+    """Why a swap or a time off is refused for every caller, as a stable code.
 
-    Surfaces that answer in the reader's language translate the member's name; the writer carries
-    the value as the refusal's message (``INVALID_STATE``).
+    The writer carries the code as the refusal's message (``INVALID_STATE``), for operators. No
+    surface shows it: Slack answers from the ``refusal.<code>`` catalogue keys in the reader's
+    language, and the HTTP routes give their own English problem detail per code.
     """
 
-    NO_SUCH_SHIFT = "no shift of this rotation starts on that day"
-    SHIFT_OVER = "the shift is over; a past shift never changes"
-    SWAP_BACK_INSTEAD = "the shift has started; swap back to the scheduled member instead of removing the swap"
-    SHIFT_MISMATCH = "the override's shift does not match its id"
-    NOT_ON_ROTATION = "the substitute is not on this rotation"
-    WHOLE_SHIFT = "a future shift is swapped whole"
-    FROM_NOW = "a swap of the shift in progress applies from the time it is made"
-    MEMBER_ON_NO_ROTATION = "the member is on no rotation"
-    TIME_OFF_ENDED = "the time off has already ended"
+    NO_SUCH_SHIFT = auto()
+    SHIFT_OVER = auto()
+    SWAP_BACK_INSTEAD = auto()
+    SHIFT_MISMATCH = auto()
+    NOT_ON_ROTATION = auto()
+    WHOLE_SHIFT = auto()
+    FROM_NOW = auto()
+    MEMBER_ON_NO_ROTATION = auto()
+    TIME_OFF_ENDED = auto()
 
     @classmethod
     def of(cls, message: str | None) -> Self | None:
-        """The refusal a writer's message carries, or ``None`` for any other message."""
+        """The refusal whose code a writer's message carries, or ``None`` for any other message."""
         try:
             return cls(message) if message is not None else None
         except ValueError:

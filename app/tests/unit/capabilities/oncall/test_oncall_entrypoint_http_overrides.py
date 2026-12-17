@@ -130,8 +130,8 @@ def test_if_match_any_needs_a_live_swap() -> None:
 @pytest.mark.parametrize(
     ("shift", "substitute", "detail"),
     [
-        (BOBS_WEEK, "UNOBODY", "the substitute is not on this rotation"),
-        (date(2027, 1, 12), "UCAROL", "no shift of this rotation starts on that day"),
+        (BOBS_WEEK, "UNOBODY", "The substitute is not on this rotation."),
+        (date(2027, 1, 12), "UCAROL", "No shift of this rotation starts on that day."),
     ],
     ids=["off-roster", "mid-shift-date"],
 )
@@ -147,7 +147,7 @@ def test_a_past_shift_is_409() -> None:
     with api(now=date(2027, 1, 20)) as a:
         response = _put(a, BOBS_WEEK, "UCAROL")
 
-    assert (response.status_code, response.json()["detail"]) == (409, "the shift is over; a past shift never changes")
+    assert (response.status_code, response.json()["detail"]) == (409, "The shift is over; a past shift never changes.")
 
 
 def test_on_the_shift_in_progress_the_swap_applies_from_now_and_cannot_be_removed() -> None:
@@ -162,7 +162,7 @@ def test_on_the_shift_in_progress_the_swap_applies_from_now_and_cannot_be_remove
     ((handover),) = swapped.json()["handovers"]
     assert handover["at"] is not None and handover["person"]["subject"] == "UCAROL"
     assert removed.status_code == 409
-    assert "swap back to the scheduled member" in removed.json()["detail"]
+    assert "swap it back to the scheduled member" in removed.json()["detail"]
     assert [h["person"]["subject"] for h in back.json()["handovers"]] == ["UCAROL", "UBOB"]
 
 
@@ -235,5 +235,5 @@ def test_time_off_for_someone_on_no_rotation_or_already_over_is_409() -> None:
             f"{PREFIX}/time-off", json={"member": "UBOB", "first_day": "2027-01-01", "last_day": "2027-01-02"}, headers=a.auth
         )
 
-    assert (stranger.status_code, stranger.json()["detail"]) == (409, "the member is on no rotation")
+    assert (stranger.status_code, stranger.json()["detail"]) == (409, "The member is on no rotation.")
     assert past.status_code == 409

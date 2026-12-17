@@ -10,6 +10,7 @@ from datetime import date
 import pytest
 
 from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
+from capabilities.oncall.store import RotationRefusal
 from contracts.operations import ErrorCode, OperationStatus
 from tests.unit.capabilities.oncall.managed_fixtures import (
     ADMIN,
@@ -78,8 +79,8 @@ async def test_someone_else_needs_the_permission_to_declare_a_members_time_off()
     ("member", "first", "last", "code", "reason"),
     [
         ("UCAROL", date(2027, 1, 13), date(2027, 1, 12), ErrorCode.INVALID_REQUEST, "not valid"),
-        ("UCAROL", date(2027, 1, 4), date(2027, 1, 5), ErrorCode.INVALID_STATE, "already ended"),
-        ("UNOBODY", date(2027, 1, 12), date(2027, 1, 13), ErrorCode.INVALID_STATE, "on no rotation"),
+        ("UCAROL", date(2027, 1, 4), date(2027, 1, 5), ErrorCode.INVALID_STATE, RotationRefusal.TIME_OFF_ENDED),
+        ("UNOBODY", date(2027, 1, 12), date(2027, 1, 13), ErrorCode.INVALID_STATE, RotationRefusal.MEMBER_ON_NO_ROTATION),
     ],
 )
 async def test_an_inverted_ended_or_unrostered_time_off_is_refused_with_a_reason(

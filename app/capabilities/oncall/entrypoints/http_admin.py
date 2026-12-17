@@ -8,8 +8,9 @@ is a person's, read by every rotation they are on, so it has its own collection.
 
 Writes follow decisions/errors-and-http.md: a single item answers a strong ETag and the same value in
 its ``etag`` field; ``If-Match`` is optional, false is 412, and a write that named no version and lost
-its guard is 409. A refusal for every caller (a past shift, someone off the roster) is 409 with the
-reason as its detail.
+its guard is 409. A refusal for every caller (a past shift, someone off the roster) is 409. A 4xx
+``detail`` is this module's English caller text, chosen by the refusal's code or the status, never the
+result's operator message (decisions/errors-and-http.md: problem text is English protocol text).
 """
 
 from datetime import date, datetime
@@ -27,6 +28,7 @@ from capabilities.oncall.api import (
     PersonKey,
     RotationDesk,
     RotationOverride,
+    RotationRefusal,
     TimeOff,
     VersionCondition,
     build_rotation_desk,
@@ -39,7 +41,25 @@ TAG = "oncall"
 _SLACK_USER = r"^[UW][A-Z0-9]{2,}$"
 
 _bearer = HTTPBearer(auto_error=False)
-_DETAILED_STATUSES = frozenset({OperationStatus.PERMANENT_ERROR, OperationStatus.NOT_FOUND})
+# Caller-facing problem detail per refusal code; Slack words the same refusals from its catalogue.
+_REFUSAL_DETAIL: dict[RotationRefusal, str] = {
+    RotationRefusal.NO_SUCH_SHIFT: "No shift of this rotation starts on that day.",
+    RotationRefusal.SHIFT_OVER: "The shift is over; a past shift never changes.",
+    RotationRefusal.SWAP_BACK_INSTEAD: (
+        "The shift has started: swap it back to the scheduled member instead of removing the swap."
+    ),
+    RotationRefusal.SHIFT_MISMATCH: "The swap's shift does not match the shift in the path.",
+    RotationRefusal.NOT_ON_ROTATION: "The substitute is not on this rotation.",
+    RotationRefusal.WHOLE_SHIFT: "A future shift is swapped whole.",
+    RotationRefusal.FROM_NOW: "A swap of the shift in progress applies from the time it is made.",
+    RotationRefusal.MEMBER_ON_NO_ROTATION: "The member is on no rotation.",
+    RotationRefusal.TIME_OFF_ENDED: "The time off has already ended.",
+}
+_CODE_DETAIL: dict[str, str] = {
+    ErrorCode.NOT_FOUND: "No such rotation, swap or time off.",
+    ErrorCode.WRITE_CONFLICT: "The item changed while it was being written; read it again and retry.",
+    ErrorCode.PRECONDITION_FAILED: "The item no longer matches If-Match; read it again for its current ETag.",
+}
 _ETAG_HEADER = {"ETag": {"description": "The strong entity tag of the item's version.", "schema": {"type": "string"}}}
 _IF_MATCH = "The item's ETag as read; a list matches through any tag, * matches any live version. Optional."
 
@@ -273,11 +293,11 @@ def _condition(if_match: list[str] | None) -> VersionCondition | None:
 
 
 def _fail(result: OperationResult[Any]) -> NoReturn:
-    """Raise ``result`` as the route's problem; a registered code's message is a 4xx detail."""
-    code = result.error_code
-    registered = code is not None and code in ErrorCode.__members__
-    detail = result.message if registered and result.status in _DETAILED_STATUSES else None
-    raise OperationFailed(result, detail)
+    """Raise ``result`` as the route's problem, with this module's caller text as a 4xx detail."""
+    refusal = RotationRefusal.of(result.message) if result.error_code == ErrorCode.INVALID_STATE else None
+    if refusal is not None:
+        raise OperationFailed(result, _REFUSAL_DETAIL[refusal])
+    raise OperationFailed(result, None if result.error_code is None else _CODE_DETAIL.get(result.error_code))
 
 
 def _data[T](result: OperationResult[T]) -> T:
