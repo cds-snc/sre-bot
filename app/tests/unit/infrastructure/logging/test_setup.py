@@ -273,16 +273,24 @@ class TestStdlibLoggingBridge:
         assert record["level"] == "error"
         assert record["api_token"] == "***REDACTED***"
 
-    def test_transient_socket_mode_error_renders_as_info(self, production_logging):
-        """A Socket Mode broken-pipe ERROR renders as ``"level": "info"``, which the CloudWatch error filter skips."""
-        logging.getLogger("slack_sdk.socket_mode").error(
-            "on_error invoked (session id: abc, error: BrokenPipeError, message: [Errno 32] Broken pipe)"
-        )
+    @pytest.mark.parametrize(
+        ("message", "error_type"),
+        [
+            ("on_error invoked (session id: abc, error: BrokenPipeError, message: [Errno 32] Broken pipe)", "BrokenPipeError"),
+            (
+                "on_error invoked (session id: abc, error: ConnectionResetError, message: [Errno 104] Connection reset by peer)",
+                "ConnectionResetError",
+            ),
+        ],
+    )
+    def test_transient_socket_mode_error_renders_as_info(self, production_logging, message, error_type):
+        """A Socket Mode broken-pipe or connection-reset ERROR renders as ``"level": "info"``, which the CloudWatch error filter skips."""
+        logging.getLogger("slack_sdk.socket_mode").error(message)
 
         record = json.loads(production_logging.getvalue().strip())
         assert record["level"] == "info"
         assert record["logger"] == "slack_sdk.socket_mode"
-        assert record["error_type"] == "BrokenPipeError"
+        assert record["error_type"] == error_type
         assert record["socket_mode_transient"] is True
 
     def test_non_transient_socket_mode_error_still_renders_as_error(self, production_logging):
