@@ -2,11 +2,11 @@
 id: TASK-221.5
 title: >-
   Conflict check proposes a substitute weeks ahead when an assignee is away more
-  than the rotation allows, and announces each week's point of contact
+  than the rotation allows (deferred)
 status: To Do
 assignee: []
 created_date: '2026-12-15T21:50:00Z'
-updated_date: '2026-12-17T14:32:00Z'
+updated_date: '2026-12-17T16:20:00Z'
 labels:
   - oncall
   - capabilities
@@ -49,4 +49,6 @@ OPEN for the plan: L and the freeze point; what happens if nobody confirms by th
 2026-12-16 (TASK-221.3 plan v2, human H137): (1) the Monday announcement shows times per decisions/i18n.md's rule for times shown to a reader (TASK-221.3.2, G2): each member's hours in their own zone as text, the reader's time through Slack date tokens; no team zone. (2) Answered: a Slack usergroup cannot be emptied (usergroups.users.update refuses an empty list, no_users_provided; usergroups.disable is the only way), so the sync keeps a group through a coverage gap. (3) The federal-holiday port extends on_call_now and coverage_resumes, so a holiday counts as outside coverage before TASK-165.1 reads them.
 
 2026-12-17 (TASK-221.4.1 built): read time off through RotationAdmin.list_time_off and write a confirmed substitute through RotationAdmin.swap. Human direction 2026-12-17: rotation work is kept basic (GoAlert likely takes schedules after the holidays via TASK-146); trim this task to what the website cutover needs.
+
+2026-12-17 (TASK-221.4.2 K4, K5, K14, human): the weekly announcement is folded into TASK-221.4.2: a rotation file's announcement block posts each handover in its channel (AC #5's first clause: it reads build_oncall_lookup, so it names the person the usergroup holds). Deferred with the rest of this task, until rotation work resumes (GoAlert may take schedules through TASK-146): the conflict check and substitute proposals (AC #1-#4), the holiday notice on a Monday holiday and the re-post when the current shift is swapped (AC #5's other clauses), and the website's team-zone line (no team zone, H137). AC #6 holds for the post already: it never names a reason.
 <!-- SECTION:NOTES:END -->

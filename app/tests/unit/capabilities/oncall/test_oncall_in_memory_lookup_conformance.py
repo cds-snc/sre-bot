@@ -27,7 +27,7 @@ from capabilities.oncall.domain import (
     SchedulePurpose,
     ScheduleReference,
 )
-from capabilities.oncall.service import OnCallService
+from capabilities.oncall.service.lookup import OnCallService
 from contracts.operations.codes import ErrorCode
 from contracts.operations.status import OperationStatus
 from integrations.opsgenie.settings import OpsGenieSettings, OpsGenieTenant

@@ -10,7 +10,7 @@ import pytest
 
 from capabilities.oncall.domain import OnCallPerson, Schedule, SchedulePurpose, ScheduleReference
 from capabilities.oncall.interfaces import ScheduleSource
-from capabilities.oncall.service import OnCallService
+from capabilities.oncall.service.lookup import OnCallService
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus

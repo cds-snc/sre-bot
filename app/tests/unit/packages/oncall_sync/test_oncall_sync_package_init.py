@@ -14,6 +14,7 @@ def _reload_pkg():
 class _Registry:
     def __init__(self) -> None:
         self.calls: list[dict] = []
+        self.service_scopes = object()
 
     def register_interval(self, *, job_name, every, job) -> None:
         self.calls.append({"job_name": job_name, "every": every, "job": job})
