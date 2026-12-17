@@ -470,7 +470,7 @@ class DynamoDBRecordStore(RecordStore):
         )
         return result
 
-    def write_atomically(self, writes: Sequence[RecordWrite]) -> OperationResult:
+    def write_atomically(self, writes: Sequence[RecordWrite]) -> OperationResult[AtomicWriteResult]:
         """Apply several writes in one TransactWriteItems call.
 
         Each write returns its stored item on a failed condition (``ALL_OLD``),

@@ -217,7 +217,7 @@ class InMemoryRecordStore(RecordStore):
             self._tables[table.name][full_key] = updated
             return OperationResult.success(data=deepcopy(updated))
 
-    def write_atomically(self, writes: Sequence[RecordWrite]) -> OperationResult:
+    def write_atomically(self, writes: Sequence[RecordWrite]) -> OperationResult[AtomicWriteResult]:
         validate_atomic_writes(writes)
         with self._lock:
             targets: list[tuple[dict[_FullKey, dict[str, Any]], _FullKey]] = []

@@ -14,6 +14,7 @@ Concrete implementations can vary by backing store.
 """
 
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
@@ -314,14 +315,14 @@ type PutCondition = MustNotExist | Expected
 
 @dataclass(frozen=True, slots=True)
 class PutRecord:
-    """Write a whole item, with an optional condition; the item is copied at construction."""
+    """Write a whole item, with an optional condition; the item is deep-copied at construction."""
 
     table: RecordTable
     item: Mapping[str, Any]
     condition: PutCondition | None = None
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "item", MappingProxyType(dict(self.item)))
+        object.__setattr__(self, "item", MappingProxyType(deepcopy(dict(self.item))))
 
 
 @dataclass(frozen=True, slots=True)
@@ -515,4 +516,4 @@ class RecordStore(Protocol):
 
     def read_all(self, table: RecordTable, *, max_items: int) -> OperationResult: ...
 
-    def write_atomically(self, writes: Sequence[RecordWrite]) -> OperationResult: ...
+    def write_atomically(self, writes: Sequence[RecordWrite]) -> OperationResult[AtomicWriteResult]: ...

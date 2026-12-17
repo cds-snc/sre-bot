@@ -119,6 +119,16 @@ def test_put_item_is_copied_at_construction() -> None:
     assert write.item["value"] == 1
 
 
+def test_put_item_nested_values_are_copied_at_construction() -> None:
+    item: dict[str, Any] = {"pk": "a", "card": {"version": 1, "tags": ["x"]}}
+    write = PutRecord(OTHER, item)
+
+    item["card"]["version"] = 2
+    item["card"]["tags"].append("y")
+
+    assert write.item["card"] == {"version": 1, "tags": ["x"]}
+
+
 def test_outcome_reports_committed_only_without_a_conflict() -> None:
     assert AtomicWriteResult().committed
     assert not AtomicWriteResult(WriteConflict(index=1, reason=ConflictReason.EXISTS)).committed
