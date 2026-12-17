@@ -194,12 +194,7 @@ def card_projector(
     languages: LanguagePolicy,
     renderer: CardRenderer,
 ) -> CardProjector:
-    """Return the projector that posts and refreshes incident cards over the scope's stores.
-
-    Built whatever ``[incident_response] card_enabled`` says: the flag gates only a
-    declare creating a card, so a card that exists keeps being refreshed and threaded
-    under after the flag is turned off (decisions/incident-management.md).
-    """
+    """Return the projector that posts and refreshes incident cards over the scope's stores (decisions/incident-management.md)."""
     settings = get_incident_response_settings()
     return CardProjector(
         incidents=incidents,
@@ -218,20 +213,21 @@ def declare_ports(
     systems: ConfiguredSystems,
     languages: LanguagePolicy,
     *,
-    card_renderer: CardRenderer | None = None,
+    card_renderer: CardRenderer,
 ) -> DeclarePorts:
     """Return the ports one declare runs through, built over the scope's stores.
 
-    No chat surface without a Slack tenant; a card projector only with a chat surface,
-    ``[incident_response] card_enabled`` on and a ``card_renderer`` from the caller.
+    No chat surface without a Slack tenant; with one, the surface carries the card
+    projector over the same conversation port, rendering with the caller's ``card_renderer``.
     """
-    slack_tenant = systems.tenants().get(WorkplaceSystem.SLACK)
-    chat = ChatSurface(incident_conversation(), tenant=slack_tenant, languages=languages) if slack_tenant is not None else None
     incidents = build_incident_store(records, systems, get_incident_core_settings())
     claims_port = claims(claims_store)
-    cards = None
-    if chat is not None and card_renderer is not None and get_incident_response_settings().card_enabled:
-        cards = card_projector(incidents, chat.conversations, claims_port, languages, card_renderer)
+    slack_tenant = systems.tenants().get(WorkplaceSystem.SLACK)
+    chat = None
+    if slack_tenant is not None:
+        conversations = incident_conversation()
+        cards = card_projector(incidents, conversations, claims_port, languages, card_renderer)
+        chat = ChatSurface(conversations, tenant=slack_tenant, languages=languages, cards=cards)
     return DeclarePorts(
         incidents=incidents,
         reports=incident_report(),
@@ -241,5 +237,4 @@ def declare_ports(
         schedules=placement_schedule_lookup(),
         oncall=oncall_lookup(),
         chat=chat,
-        cards=cards,
     )

@@ -44,7 +44,7 @@ _REBUILD_KEYS = {"list_rebuild_mode": "off", "list_rebuild_schedule": "07:00", "
 _DECLARE_KEYS = {"initial_status": "Open"}
 _SECURITY_KEYS = {"security_flag_change_roles": ["incident_commander"], "security_incident_conversation": "public"}
 _API_KEYS = {"api_page_size_default": 50, "api_page_size_max": 200}
-_CARD_KEYS = {"card_enabled": False, "card_lookup_messages": 50, "card_refresh_attempts": 3}
+_CARD_KEYS = {"card_lookup_messages": 50, "card_refresh_attempts": 3}
 _NUDGE_KEYS = {"stale_nudge_schedule": "16:00", "stale_after_days": 14, "stale_nudge_lease_ttl_seconds": 1800}
 _SUMMARY_KEYS = {
     "summary_history_limit": 750,

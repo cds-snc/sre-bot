@@ -9,13 +9,7 @@ from capabilities.oncall.api import OnCallPerson
 from contracts.coordination import ClaimOutcome
 from contracts.languages import MultilingualText
 from contracts.operations import OperationResult
-from features.incident.core.api import (
-    ConversationReference,
-    Incident,
-    MessageReference,
-    ReportReference,
-    VideoCallReference,
-)
+from features.incident.core.api import ConversationReference, Incident
 
 
 @dataclass(frozen=True)
@@ -88,16 +82,8 @@ class DeclareTexts(Protocol):
         """The announcement of an incident whose conversation is private: whom to ask, never its title, product or conversation."""
         ...
 
-    def severity_warning(self, incident: Incident, languages: tuple[str, ...]) -> str | MultilingualText | None:
-        """The warning posted when the incident is declared with a severity; ``None`` when there is none."""
-        ...
-
     def report_bookmark(self) -> str:
         """The report bookmark's title."""
-        ...
-
-    def report_posted(self, report: ReportReference, languages: tuple[str, ...]) -> str | MultilingualText:
-        """The message that links the new report."""
         ...
 
     def report_placeholders(
@@ -110,24 +96,12 @@ class DeclareTexts(Protocol):
         """The video call bookmark's title."""
         ...
 
-    def video_call_posted(self, call: VideoCallReference, languages: tuple[str, ...]) -> str | MultilingualText:
-        """The message that links the new video call."""
-        ...
-
     def source_alert_bookmark(self) -> str:
         """The source alert bookmark's title."""
         ...
 
-    def source_alert_posted(self, alert: MessageReference, languages: tuple[str, ...]) -> str | MultilingualText:
-        """The message that links the alert the incident was declared from."""
-        ...
-
     def on_call_unavailable(self, incident: Incident, languages: tuple[str, ...]) -> str | MultilingualText:
-        """The message saying nobody on call was invited (no schedule, or the source failed)."""
-        ...
-
-    def next_steps(self, incident: Incident, languages: tuple[str, ...]) -> str | MultilingualText:
-        """The closing message listing what responders do next."""
+        """The card's first thread reply saying nobody on call was invited (no schedule, or the source failed)."""
         ...
 
 

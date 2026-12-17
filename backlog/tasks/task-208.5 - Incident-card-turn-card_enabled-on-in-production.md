@@ -4,7 +4,7 @@ title: 'Incident card: turn card_enabled on in production'
 status: In Progress
 assignee: []
 created_date: '2026-12-15T23:44:00Z'
-updated_date: '2026-12-16T20:21:00Z'
+updated_date: '2026-12-17T14:18:00Z'
 labels:
   - incident
   - features
@@ -27,7 +27,7 @@ Slice 5 of TASK-208 (plan v3). As soon as TASK-208.4 merges (human 2026-12-16: t
 - [x] #1 pins:write is on both Slack apps (human, confirmed by a pin in a TEST incident) and a dev workspace check passed before the merge
 - [x] #2 production.toml sets card_enabled = true; make check-deploy-configuration passes
 - [ ] #3 After the deploy, a production declare shows the pinned card (human-confirmed or from the declare's events)
-- [ ] #4 The user announcement and screenshot list are in the PR body and posted
+- [x] #4 The user announcement and screenshot list are in the PR body and posted
 - [x] #5 The dev workspace check also deletes a card and confirms chat.update's error code and the repost (pinned, reference replaced)
 - [x] #6 The dev workspace check clicks Roles, Status, Severity and Details / Détails as a French-language user (each modal opens in French) and confirms a closed card shows only its link and Details buttons
 <!-- AC:END -->
@@ -40,6 +40,8 @@ Slice 5 of TASK-208 (plan v3). As soon as TASK-208.4 merges (human 2026-12-16: t
 Open after the deploy: AC #3 from the first production declare's events (incident_card_posted for its incident_id and no incident_card_pin_failed, Logs Insights on /ecs/sre-bot-app); AC #4 once the announcement is posted. The task closes when both are checked.
 
 2026-12-16 (human): the user announcement covers all of TASK-208's user-visible changes (208.1 to 208.5), since none reached production users before the flip. Announcement and screenshot list are in the PR body (draft tmp/task-208/pr-208.5.md); they replace the draft in TASK-208's notes, whose buttons predate TASK-208.4.
+
+2026-12-17 (AC #4): #2031 merged 2026-12-16 21:43 UTC (a52f9429); production serves #2032 (a4c1f8c0), which contains it (GitHub compare: ahead by 1), built 21:48 UTC. The user announcement is posted (human, 2026-12-17). Open: AC #3 from the first production declare's events.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

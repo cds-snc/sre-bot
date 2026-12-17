@@ -1,16 +1,15 @@
-"""``declare`` with the incident card on: one pinned card in place of the six declare posts.
+"""``declare`` posts the incident card: one pinned card, the declare's only post in the new conversation.
 
 Runs over the core in-memory fakes (incident store and bindings, conversation with
 its messages, tags, pins and bookmarks, report, video call, list projection,
 placement schedule lookup), the on-call capability's in-memory lookup, real claims
 (``ThreadedClaims``) and test-local texts and card renderer that name what they
 render. A test-local conversation subclass refuses pins as Slack does without
-pins:write. With ``DeclarePorts.cards`` unset, declare's posts are the ones
-test_incident_response_declare_run.py pins, unchanged.
+pins:write. The chat surface carries the card projector, so every declare with a
+conversation posts the card.
 
-Rules under test: with the card on, the new conversation gets one card, pinned and
-stored on its binding, instead of the report, video call, severity, source alert,
-on-call and next-steps posts; the bookmarks and the canvas stay; nobody on call invited is said
+Rules under test: the new conversation gets one card, pinned and stored on its
+binding, and no other post; the bookmarks and the canvas stay; nobody on call invited is said
 as the card's first thread reply; a rerun with the same key posts no second card; a
 refused pin is logged and the declare still succeeds.
 """
@@ -40,8 +39,6 @@ from features.incident.core.api import (
     Incident,
     MessageReference,
     ReportPlacement,
-    ReportReference,
-    VideoCallReference,
 )
 from features.incident.response.adapters.claims import ThreadedClaims
 from features.incident.response.service.card import CardProjector, IncidentCard, RenderedCard
@@ -110,14 +107,8 @@ class Texts:
     def private_announcement(self, incident: Incident, languages: tuple[str, ...]) -> str:
         return "a security incident"
 
-    def severity_warning(self, incident: Incident, languages: tuple[str, ...]) -> str | None:
-        return None if incident.severity is None else f"severity {incident.severity.name}"
-
     def report_bookmark(self) -> str:
         return "Report"
-
-    def report_posted(self, report: ReportReference, languages: tuple[str, ...]) -> str:
-        return f"report {report.vendor_id}"
 
     def report_placeholders(
         self, incident: Incident, conversation: ConversationReference | None, on_call: tuple[OnCallPerson, ...]
@@ -127,20 +118,11 @@ class Texts:
     def video_call_bookmark(self) -> str:
         return "Meet"
 
-    def video_call_posted(self, call: VideoCallReference, languages: tuple[str, ...]) -> str:
-        return f"meet {call.url}"
-
     def source_alert_bookmark(self) -> str:
         return "Alert"
 
-    def source_alert_posted(self, alert: MessageReference, languages: tuple[str, ...]) -> str:
-        return f"alert {alert.message_id}"
-
     def on_call_unavailable(self, incident: Incident, languages: tuple[str, ...]) -> str:
         return "nobody on call invited"
-
-    def next_steps(self, incident: Incident, languages: tuple[str, ...]) -> str:
-        return "next steps"
 
 
 class Renderer:
@@ -171,15 +153,19 @@ class World:
             claims=self.claims,
             schedules=InMemoryPlacementScheduleLookup({"F0PAYMENTS": SCHEDULE}),
             oncall=self.oncall,
-            chat=ChatSurface(self.conversations, tenant=SLACK_TENANT, languages=Languages()),
-            cards=CardProjector(
-                incidents=self.incidents,
-                conversations=self.conversations,
-                claims=self.claims,
-                renderer=Renderer(),
+            chat=ChatSurface(
+                self.conversations,
+                tenant=SLACK_TENANT,
                 languages=Languages(),
-                lookup_messages=50,
-                refresh_attempts=3,
+                cards=CardProjector(
+                    incidents=self.incidents,
+                    conversations=self.conversations,
+                    claims=self.claims,
+                    renderer=Renderer(),
+                    languages=Languages(),
+                    lookup_messages=50,
+                    refresh_attempts=3,
+                ),
             ),
         )
 
@@ -232,7 +218,7 @@ async def _card(world: World, incident_id: str) -> MessageReference:
     return binding.card
 
 
-async def test_the_card_replaces_the_six_declare_posts_and_is_pinned_and_stored() -> None:
+async def test_the_card_is_the_only_post_and_is_pinned_and_stored() -> None:
     world = _world()
 
     declared = await _declare(world)
