@@ -1,0 +1,83 @@
+name: Environment-name audit
+
+# Plans only: names and states, never a value; applying a plan stays a human step and this
+# workflow changes nothing. GitHub and Codespaces secrets and variables stay a manual audit
+# (decisions/deployment.md, Post-deploy checks).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 11 * * 1"
+  push:
+    branches:
+      - main
+    paths:
+      - app/infrastructure/**/settings.py
+      - app/packages/*/settings.py
+      - app/config/**
+      - terraform/ssm.tf
+      - .devcontainer/**
+      - .github/**
+      - bin/env-checks.zsh
+      - app/bin/audit_env_names.py
+      - app/bin/audit_env_coverage.py
+
+permissions: {}
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Audit DNS requests
+        uses: cds-snc/dns-proxy-action@db1dcfd7d049041985df926671cae9d356738008 # v1.2.2
+        env:
+          DNS_PROXY_FORWARDTOSENTINEL: "true"
+          DNS_PROXY_LOGANALYTICSWORKSPACEID: ${{ secrets.LOG_ANALYTICS_WORKSPACE_ID }}
+          DNS_PROXY_LOGANALYTICSSHAREDKEY: ${{ secrets.LOG_ANALYTICS_WORKSPACE_KEY }}
+
+      # Full history: a name nothing reads is shown with its last reference in git history
+      - name: Checkout
+        uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3.7.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Setup python
+        uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c # v4.9.1
+        with:
+          python-version: "3.14"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: false
+
+      - name: Install dependencies
+        working-directory: ./app
+        run: make install-ci
+
+      - name: Install zsh
+        run: command -v zsh || { sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh; }
+
+      - name: Configure aws credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: arn:aws:iam::283582579564:role/sre-bot-checks
+          role-session-name: SREBotEnvChecks
+          aws-region: "ca-central-1"
+
+      - name: Audit the environment names
+        env:
+          ENV_CHECKS_OUT_DIR: ${{ runner.temp }}/env-checks
+        run: zsh bin/env-checks.zsh --ci
+
+      - name: Publish the report and plan
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: env-checks
+          path: ${{ runner.temp }}/env-checks
+          retention-days: 30

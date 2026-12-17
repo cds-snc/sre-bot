@@ -140,6 +140,8 @@ jobs:
     permissions:
       id-token: write
       contents: read
+    outputs:
+      git_sha: ${{ steps.image.outputs.git_sha }}
     # Deploys and rollbacks run one at a time in arrival order; none is dropped
     concurrency:
       group: ecs-deploy
@@ -237,18 +239,22 @@ jobs:
           # The SDK waiter backs off to 600 s between polls and stops early once one more poll would pass 15 min
           wait-max-delay-seconds: 30
 
+      # Polls past the waiter: the deployment alarms' bake time keeps the rollout IN_PROGRESS after steady state
       - name: Verify the deployed revision
         id: verify
         env:
           REGISTERED: ${{ steps.deploy.outputs.task-definition-arn }}
+          VERIFY_CLUSTER: sre-bot-cluster
+          VERIFY_SERVICE: sre-bot-service
+          VERIFY_POLL_SECONDS: "15"
+          VERIFY_TIMEOUT_SECONDS: "600"
         run: |
-          aws ecs describe-services --cluster sre-bot-cluster --services sre-bot-service > services.json
-          if ! result=$(.github/workflows/scripts/verify-ecs-deployment.sh "$REGISTERED" services.json 2>&1); then
+          if ! .github/workflows/scripts/verify-ecs-deployment.sh "$REGISTERED" 2> verify-error.txt; then
+            result=$(tr '\n' ' ' < verify-error.txt)
             echo "message=$result" >> "$GITHUB_OUTPUT"
             echo "::error::$result"
             exit 1
           fi
-          echo "$result"
 
       # The rehearsal revision would otherwise be the latest revision, and the next deploy renders from it.
       # Runs even when the run is cancelled; tasks already on the revision keep running after deregistration.
@@ -294,6 +300,53 @@ jobs:
           log_type: CDS_Product_Deployment_Data
           log_analytics_workspace_id: ${{ secrets.LOG_ANALYTICS_WORKSPACE_ID }}
           log_analytics_workspace_key: ${{ secrets.LOG_ANALYTICS_WORKSPACE_KEY }}
+
+  # Read-only checks after every verified deploy; a FAIL verdict fails the run (decisions/deployment.md).
+  # The run logs are public, so the script prints names, counts and verdicts only.
+  post-deploy-checks:
+    needs: deploy
+    if: ${{ needs.deploy.result == 'success' && !inputs.rehearse_rollback }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Audit DNS requests
+        uses: cds-snc/dns-proxy-action@db1dcfd7d049041985df926671cae9d356738008 # v1.2.2
+        env:
+          DNS_PROXY_FORWARDTOSENTINEL: "true"
+          DNS_PROXY_LOGANALYTICSWORKSPACEID: ${{ secrets.LOG_ANALYTICS_WORKSPACE_ID }}
+          DNS_PROXY_LOGANALYTICSSHAREDKEY: ${{ secrets.LOG_ANALYTICS_WORKSPACE_KEY }}
+
+      - name: Checkout
+        uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3.7.0
+        with:
+          persist-credentials: false
+
+      - name: Configure aws credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: arn:aws:iam::283582579564:role/sre-bot-checks
+          role-session-name: SREBotPostDeployChecks
+          aws-region: "ca-central-1"
+
+      - name: Install zsh
+        run: command -v zsh || { sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh; }
+
+      - name: Run the post-deploy checks
+        env:
+          EXPECTED_SHA: ${{ needs.deploy.outputs.git_sha }}
+          DEPLOY_CHECKS_OUT_DIR: ${{ runner.temp }}/deploy-checks
+        run: zsh bin/deploy-checks.zsh post edge
+
+      - name: Slack Notify Failure
+        if: failure()
+        env:
+          SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          jq -n --arg text "❌ Post-deploy checks for sre-bot failed: see the run's summary. $RUN_URL" '{text: $text}' \
+          | curl -X POST -H 'Content-type: application/json' --data @- "$SLACK_WEBHOOK"
 
   # Runs beside the deploy so a scanner outage never blocks or fails a deploy
   sbom:

@@ -9,6 +9,11 @@
 #   zsh bin/env-checks.zsh                 # full audit; rows needing no action are hidden
 #   zsh bin/env-checks.zsh --all           # also list the rows needing no action
 #   zsh bin/env-checks.zsh ACCESS_ SLACK   # only names starting with any argument
+#   zsh bin/env-checks.zsh --ci            # the scheduled workflow (env_checks.yml, role sre-bot-checks): SSM parameter
+#                                          # names only (describe-parameters, state present, never a value), no env file,
+#                                          # no GitHub listing; the report also goes to GITHUB_STEP_SUMMARY when set.
+# GitHub secrets and variables, Codespaces secrets and the SSM placeholder state stay manual: run this by hand when a
+# PR adds, renames or removes a secret or variable (decisions/deployment.md, Post-deploy checks).
 # GitHub listings need your own login where the Codespace token is refused (Actions secrets, repo admin):
 #   env -u GITHUB_TOKEN -u GH_TOKEN gh auth login --web; the script then retries with it automatically.
 # User Codespaces secrets need the codespace scope once: gh auth refresh -h github.com -s codespace
@@ -58,7 +63,7 @@ REPO_SLUG=cds-snc/sre-bot
 ORG=cds-snc
 REGION=ca-central-1
 PLACEHOLDER=set-outside-terraform   # terraform/ssm.tf value_wo
-OUT_DIR=$ROOT/tmp/env-checks
+OUT_DIR=${ENV_CHECKS_OUT_DIR:-$ROOT/tmp/env-checks}
 mkdir -p $OUT_DIR
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 OUT=$OUT_DIR/$STAMP.txt
@@ -68,7 +73,14 @@ REFS=$(mktemp)
 trap 'rm -f $NAMES $REFS' EXIT
 show=()
 filters=()
-for a in "$@"; do [[ $a == --all ]] && show=(--all) || filters+=($a); done
+ci=0
+for a in "$@"; do
+  case $a in
+    --all) show=(--all) ;;
+    --ci) ci=1 ;;
+    *) filters+=($a) ;;
+  esac
+done
 
 keep() { (( ${#filters} == 0 )) && return 0; local f; for f in $filters; do [[ $1 == $f* ]] && return 0; done; return 1; }
 emit() { keep $2 && print -r -- "$1	$2	$3" >> $NAMES; }
@@ -112,11 +124,17 @@ scan_lines() {
   print "run_at=$(date -u +%Y-%m-%dT%H:%M:%SZ) filters=${filters:-none}"
 
   # app/.env.example is generated (make env-example) and a test fails when it drifts, so only app/.env is scanned.
-  for f in $APP/.env; do
-    [[ -r $f ]] && scan_lines "file ${f#$ROOT/}" < $f || note "skipped ${f#$ROOT/}: not readable"
-  done
+  if (( ci )); then
+    note "CI: env files, Codespaces, Actions and Dependabot names are not read (they stay a manual audit)"
+  else
+    for f in $APP/.env; do
+      [[ -r $f ]] && scan_lines "file ${f#$ROOT/}" < $f || note "skipped ${f#$ROOT/}: not readable"
+    done
+  fi
 
-  if gh auth status >/dev/null 2>&1 || env -u GITHUB_TOKEN -u GH_TOKEN gh auth status >/dev/null 2>&1; then
+  if (( ci )); then
+    :
+  elif gh auth status >/dev/null 2>&1 || env -u GITHUB_TOKEN -u GH_TOKEN gh auth status >/dev/null 2>&1; then
     list_names "codespaces repo $REPO_SLUG" present api repos/$REPO_SLUG/codespaces/secrets --paginate --jq '.secrets[].name' \
       || note "skipped repo Codespaces secrets (needs repo admin)"
     list_names "codespaces org $ORG (may not reach this repo)" present api orgs/$ORG/codespaces/secrets --paginate --jq '.secrets[].name' \
@@ -150,7 +168,12 @@ scan_lines() {
   fi
 
   # The /sre-bot/<NAME> parameters: set, empty or still on the terraform placeholder.
-  if aws sts get-caller-identity >/dev/null 2>&1; then
+  if (( ci )); then
+    # Names only: describe-parameters returns metadata, never a value, so the state is present.
+    for p in $(aws ssm describe-parameters --region $REGION --parameter-filters Key=Path,Values=/sre-bot --query 'Parameters[].Name' --output text); do
+      print -r -- "ssm-param	${p#/sre-bot/}	present" >> $NAMES
+    done
+  elif aws sts get-caller-identity >/dev/null 2>&1; then
     for p in $(aws ssm get-parameters-by-path --region $REGION --path /sre-bot --query 'Parameters[].Name' --output text); do
       v=$(aws ssm get-parameter --region $REGION --name $p --with-decryption --query Parameter.Value --output text)
       [[ $v == $PLACEHOLDER ]] && s=placeholder || { [[ -z $v ]] && s=empty || s=set; }
@@ -170,6 +193,9 @@ scan_lines() {
 } 2>&1 | tee $OUT
 
 print "\nwritten: $OUT"
+if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+  { print "### Environment-name audit\n\nNames and states only; applying a plan stays a human step.\n\n\`\`\`"; cat $OUT; print "\`\`\`"; } >> $GITHUB_STEP_SUMMARY
+fi
 if [[ -s $PLAN ]]; then
   print "plan: $PLAN ($(grep -cvE '^[[:space:]]*(#|$)' $PLAN) command(s); nothing has run)"
   print "apply: zsh bin/env-checks.zsh apply ${PLAN#$ROOT/}   (or make env-checks-apply PLAN=${PLAN#$ROOT/})"
