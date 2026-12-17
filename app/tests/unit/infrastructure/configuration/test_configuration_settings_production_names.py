@@ -19,6 +19,7 @@ import pytest
 from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings
 
+from capabilities.people.settings import PeopleSettings
 from capabilities.webhooks.settings import WebhooksSettings
 from features.cloud_operations.spending.settings import CloudOperationsSpendingSettings
 from features.incident.common.settings import IncidentCoreSettings
@@ -76,6 +77,13 @@ PRODUCTION_NAMES: list[tuple[type[BaseSettings], str, str, str, Any]] = [
         "sns_sender_excluded_account_groups",
         '["group-b", "group-c"]',
         ("group-b", "group-c"),
+    ),
+    (
+        PeopleSettings,
+        "PEOPLE__GOOGLE_NON_HUMAN_ORG_UNITS",
+        "google_non_human_org_units",
+        '["/Shared mailboxes", "/Bots"]',
+        ("/Shared mailboxes", "/Bots"),
     ),
     (IdentitySettings, "ENVIRONMENT", "environment", "production", "production"),
     (IdentitySettings, "GIT_SHA", "git_sha", "sentinel-sha", "sentinel-sha"),

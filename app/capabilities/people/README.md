@@ -54,7 +54,17 @@ configured Google tenant through the directory capability's `api.py` and brings 
 - `[people] google_import_mode` is `off` (default: not registered), `dry_run` (one report of counts,
   no write) or `apply`; it runs every `google_import_interval_minutes` (60) under a
   `google_import_lease_ttl_seconds` (900) lease. Each run logs `people_google_import_run` with
-  counts only. A run is cut off a little before its lease ends and logs
+  counts only. In production the non-human units are the SSM parameter
+  `/sre-bot/PEOPLE__GOOGLE_NON_HUMAN_ORG_UNITS`, a JSON list of unit paths (`[]` for none).
+  terraform's placeholder is not a JSON list and fails boot, so set it right after the apply that
+  creates it, before any deploy reads it:
+
+  ```zsh
+  aws ssm put-parameter --region ca-central-1 --overwrite --type SecureString \
+    --name /sre-bot/PEOPLE__GOOGLE_NON_HUMAN_ORG_UNITS --value '["<unit path>", "<unit path>"]'
+  ```
+
+  A run is cut off a little before its lease ends and logs
   `people_google_import_timed_out` at ERROR. Identity claims also carry `email_key` (the trimmed,
   ASCII-lowercased primary email, hashed and versioned; no key for a non-ASCII email), written on
   create and refresh and backfilled once; it is never logged.
