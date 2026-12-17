@@ -6,8 +6,6 @@
 # code does, or turn a real removal point into TODO(TASK-<id>). Never add an entry.
 bin/check_aws_platform_seam.py:TASK-88
 bin/check_settings_key_ownership.py:TASK-111
-bin/new_package.py:TASK-122
-bin/new_package.py:TASK-83.4
 contracts/services/scope.py:TASK-33
 features/cloud_operations/spending/__init__.py:TASK-88
 features/incident/core/adapters/legacy_items.py:TASK-145.5.7

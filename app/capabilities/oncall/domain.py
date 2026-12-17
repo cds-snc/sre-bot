@@ -24,6 +24,8 @@ from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
+from capabilities.people.api import Account
+
 OPSGENIE = "opsgenie"
 ROTATIONS = "rotations"
 SLACK_PLATFORM = "slack"
@@ -48,15 +50,6 @@ class ScheduleReference:
 
     system: str
     id: str
-
-
-@dataclass(frozen=True)
-class Account:
-    """A person's account on one platform, in one tenant when the platform has tenants."""
-
-    platform: str
-    tenant: str | None
-    account_id: str
 
 
 @dataclass(frozen=True)

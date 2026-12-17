@@ -458,6 +458,7 @@ sheet_id = ""
 audit = true
 cloud_accounts = true
 managed_content = true
+people = true
 
 [plugins.incident_response]
 "incident.comms" = true
@@ -589,3 +590,8 @@ handover_post_grace_minutes = 30
 handover_post_lease_seconds = 120
 failure_notice_channel = ""
 failure_notice_group = ""
+
+[people]
+# The people table (decisions/people-and-accounts.md, Records) and how many merged-into tombstones a lookup follows.
+table_name = "sre_bot_people"
+max_merge_hops = 5

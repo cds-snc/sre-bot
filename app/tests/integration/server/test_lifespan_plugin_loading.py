@@ -48,6 +48,7 @@ ENABLED_PLUGINS = {
     "audit",
     "cloud_accounts",
     "managed_content",
+    "people",
     "notify_key_leak",
 }
 RAISING_MODULE = "fake_plugin_raising_i18n"

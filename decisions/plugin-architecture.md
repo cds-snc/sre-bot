@@ -24,7 +24,7 @@ Established practice separates these concerns:
 
 Current state:
 - Features import `infrastructure` Protocols and provider functions directly ([dependency-injection.md](dependency-injection.md)). `contracts.operations` (`OperationResult`, `OperationStatus`, `ErrorCode`) is the only shared kernel so far.
-- No entry points are declared yet; plugin discovery walks `app/packages/`. No module path or class name is stored as data, so moving a package changes imports only.
+- Plugins are declared by `pyproject.toml` entry points and loaded at startup ([plugins.md](plugins.md)). No module path or class name is stored as data, so moving a package changes imports only.
 - Legacy `modules/`, `jobs/` and `api/` import `packages/`, mostly `packages/aws_platform`.
 - [feature-packages.md](feature-packages.md) defines a package shape, but nothing enforces it, and the legacy modules predate it. `modules/sre/` and `modules/aws/` became grab-bags, and `modules/incident/` is built around Google Workspace resources rather than around the incident itself.
 
@@ -91,7 +91,7 @@ Runtime orchestration (loops, schedulers, error boundaries) stays in `server/`. 
 
 Whether it is generic or supporting is recorded in its README, not by its directory.
 
-**A capability's public surface** is `api.py` (Protocol, domain types, provider function) plus its own hookspecs module. Everything else in it is private.
+**A capability's public surface** is `api.py` (Protocol, domain types, provider function) plus its own hookspecs module once a hook has a consumer (pluggy refuses a spec class with no hook). Everything else in it is private.
 - An extension point belongs to one capability. Features register into it at startup, before that capability initializes.
 - A capability may import a lower capability's `api.py`, in a declared order, with no cycles. The declared order is its extension point's `depends_on` ([plugins.md](plugins.md)); the first task in which one capability imports another adds an import-linter layers contract enforcing it.
 
@@ -172,3 +172,4 @@ Tolerated until then:
 - 2026-11-30: `summarize` moved to response as a designed optional use of AI writing (TASK-145.9.3).
 - 2026-12-14: the README check accepts another capability as a consumer; cloud accounts is consumed by webhooks alone (TASK-210.2.2).
 - 2026-12-15: the report draft moved to `postmortem` as a designed optional use of AI writing (TASK-145.11.1); no incident plugin requires the capability's model.
+- 2026-12-17: a capability's hookspecs module lands with its first hook's consumer; the stale current-state line on plugin discovery now names entry points (TASK-83.4 plan D9, D14, human).

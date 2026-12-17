@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T15:15:00Z'
-updated_date: '2026-12-16T15:35:00Z'
+updated_date: '2026-12-17T16:43:00Z'
 labels:
   - people
   - capabilities
@@ -28,3 +28,9 @@ WHY. A person's working hours are read in their own time zone (the CanadaLogin w
 - [ ] #2 The person record carries an optional IANA working time zone, validated, never a fixed offset
 - [ ] #3 Self-managed rosters (rotation files, or managed roster records once TASK-146 makes them managed content) read a member's zone from the person record; the per-member zone is removed from the roster model and the tolerated entry in people-and-accounts.md deleted
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17 (TASK-83.4 plan v1, human-approved): Person has no time_zone field yet; this task adds it as an optional validated IANA attribute (additive, read tolerantly).
+<!-- SECTION:NOTES:END -->
