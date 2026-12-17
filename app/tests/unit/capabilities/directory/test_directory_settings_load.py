@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from capabilities.directory.settings import DirectorySettings, get_directory_settings
 from contracts.configuration import ConfigurationError, ConfigurationSlice, install_configuration_files
-from infrastructure.directory.settings import DirectorySettings, get_directory_settings
 from server.configuration.loader import CONFIG_DIR, TomlConfigurationFiles
 
 pytestmark = pytest.mark.unit

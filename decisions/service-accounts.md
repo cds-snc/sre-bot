@@ -25,7 +25,7 @@ The naive unblock — reuse a real employee's personal admin account to mint the
 
 4. **The service account is a driven-adapter concern, decoupled from the IDP and the Directory port (hexagonal).** Three actors must not be conflated:
    - the **organization's IDP** (Google Workspace *in this deployment*; could be Entra ID/Okta) — the source of human/machine identities. The app must not assume which one ([cloud-portability.md](cloud-portability.md): env-selected providers, IDP-neutral ports);
-   - the **`Directory`** port — the app's IDP-neutral "who is a person here" Protocol, exposed by the people capability's `api.py` in `capabilities/` (today `app/infrastructure/directory/`);
+   - the **`Directory`** port — the app's IDP-neutral "who is a person here" Protocol, `DirectoryProvider` in `app/capabilities/directory/api.py`, which the people capability reads each IdP through;
    - the **SaaS-local service identity** — a non-human principal that exists *inside the vendor* to hold the credential the vendor's authz model demands.
 
    These are different positions on the hexagon: `Directory` is a driven port the app reads; the SaaS service identity is a provisioning property of a *specific driven adapter*. Where a service *user* needs a login/mailbox to exist, that is supplied by whatever IDP the deployment runs — the app depends on the *capability* ("an identity that can authenticate to this SaaS"), never on Google Workspace specifically. An IDP move re-homes the identity's login; it does not touch the adapter's contract, and each SaaS service account stays its own vendor-scoped artifact.
@@ -84,3 +84,4 @@ Tolerated until then:
 - 2026-11-05: developers with Workspace access only reach the development account through a group-bound Token Creator grant on the account, in a dedicated project, with Google Cloud turned on for that group only; every developer needs it, because the local boot requires the Google tenant (TASK-185 scope, human).
 - 2026-11-06: rule 5: the pool stays in the organisation's project when only a few administrators hold Google Cloud access (CDS); the runbook states Google's generic federation practices for every adopter (dedicated pool project, provider administration limited, one provider per pool, Data Access audit logs) (TASK-180.1, human).
 - 2026-11-25: rule 5 meetings line: the bot user owns the calendar the meetings live on, people's calendars are read for free/busy only, and invitees cannot modify or invite, so changes go through the bot and are recorded (TASK-145.10.2, human).
+- 2026-12-17: the Directory port is `app/capabilities/directory/api.py` (TASK-119), not the people capability's `api.py`; people reads it.

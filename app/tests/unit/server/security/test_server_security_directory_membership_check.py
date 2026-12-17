@@ -9,10 +9,10 @@ identity that is unknown, suspended or has no email.
 
 import pytest
 
+from capabilities.directory.api import DirectoryUser, MembershipCheckResult
 from contracts.operations import OperationResult, OperationStatus
 from contracts.security import ActorKind, ActorReference
 from contracts.security.membership import GroupReference, IdentityProviderKind
-from infrastructure.directory.models import DirectoryUser, MembershipCheckResult
 from server.security.directory_membership import DirectoryGroupMembership, TenantMismatchError, directory_membership_for
 from server.security.settings import GroupEntry, RoleEntry
 

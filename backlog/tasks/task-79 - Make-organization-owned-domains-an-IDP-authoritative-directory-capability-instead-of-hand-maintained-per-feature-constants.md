@@ -5,8 +5,8 @@ title: >-
   instead of hand-maintained per-feature constants
 status: To Do
 assignee: []
-created_date: '2026-09-04 14:19'
-updated_date: '2026-10-15 17:46'
+created_date: 2026-09-04 14:19
+updated_date: '2026-12-17T17:53:00Z'
 labels:
   - layering
 milestone: m-3
@@ -14,7 +14,7 @@ dependencies:
   - TASK-76.4
 references:
   - decisions/plugin-architecture.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1618'
+  - https://github.com/cds-snc/sre-bot/issues/1618
 priority: medium
 ordinal: 152000
 ---
@@ -57,6 +57,8 @@ Do the decision work before the code; this is architecture-mode work first. It i
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-09-25: decisions/workplace-systems.md, people-and-accounts.md and platform-entrypoints.md are Accepted. Earlier mentions of their Draft status in this task are historical. people-and-accounts.md links a Slack or Backstage account through the sso_email rule only when the email is in an allowed domain of a trusted IdP. That allowed-domain list is organization-owned domain data, so this task's IdP-authoritative domain capability should feed it instead of a separate hand-maintained setting.
+
+2026-12-17 (TASK-119): app/infrastructure/directory/ moved to app/capabilities/directory/. Import DirectoryProvider, the domain types and get_directory_provider() from capabilities.directory.api; the settings class is capabilities.directory.settings ([directory] and DIRECTORY__ unchanged); the Google adapter is capabilities/directory/adapters/google.py and the fake adapters/in_memory.py (InMemoryDirectoryProvider).
 <!-- SECTION:NOTES:END -->
 
 ## Comments

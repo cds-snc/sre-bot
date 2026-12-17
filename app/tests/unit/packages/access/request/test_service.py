@@ -10,12 +10,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from contracts.operations import OperationResult, OperationStatus
-from infrastructure.directory.models import (
+from capabilities.directory.api import (
     DirectoryGroup,
     DirectoryMember,
     MembershipCheckResult,
 )
+from contracts.operations import OperationResult, OperationStatus
 from infrastructure.events import Event
 from packages.access.common.config import AccessRuntimeConfig, PlatformPolicy
 from packages.access.common.events import SYNC_COMPLETED, SYNC_FAILED
@@ -841,7 +841,7 @@ def test_retry_request_should_keep_failed_state_when_idp_write_fails_again():
     directory.get_group_members.return_value = OperationResult.success(
         data=[
             __import__(
-                "infrastructure.directory.models",
+                "capabilities.directory.api",
                 fromlist=["DirectoryMember"],
             ).DirectoryMember(email="approver@example.com", role="OWNER")
         ]

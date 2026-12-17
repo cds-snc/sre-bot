@@ -3,9 +3,9 @@
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from capabilities.directory.api import get_directory_provider
 from contracts.security.authorizer import Authorizer
 from contracts.security.permissions import Permission
-from infrastructure.directory.factory import get_directory_provider
 from integrations.google_workspace.settings import get_google_workspace_settings
 from server.security.authorizer import DecisionLifetime, HostAuthorizer
 from server.security.directory_membership import directory_membership_for

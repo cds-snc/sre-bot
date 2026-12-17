@@ -9,7 +9,7 @@ module scope — never bypass providers.
 
 from functools import lru_cache
 
-from infrastructure.directory import get_directory_provider
+from capabilities.directory.api import get_directory_provider
 from packages.access.catalog.parsers import (
     AwsCatalogSlugParser,
     CatalogSlugParser,

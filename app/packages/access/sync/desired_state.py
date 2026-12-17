@@ -23,7 +23,7 @@ from packages.access.sync.domain import DesiredPlatformState, DesiredUserState
 from packages.access.sync.policies import EffectivePlatformPolicy, EntitlementRule
 
 if TYPE_CHECKING:
-    from infrastructure.directory.provider import DirectoryProvider
+    from capabilities.directory.api import DirectoryProvider
     from packages.access.common.config import AccessRuntimeConfig
 
 logger = structlog.get_logger()
@@ -34,7 +34,7 @@ class DirectoryMembershipBuilder:
 
     Injected into ``AccessSyncApplicationService`` at startup via ``providers.py``.
     Calls ``DirectoryProvider`` (the IDP abstraction from
-    ``infrastructure.directory``) exclusively; it never touches platform adapters.
+    ``capabilities.directory``) exclusively; it never touches platform adapters.
 
     All public methods return ``OperationResult`` so callers can handle IDP
     failures through the standard result contract without catching exceptions.

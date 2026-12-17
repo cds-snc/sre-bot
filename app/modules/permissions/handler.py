@@ -1,6 +1,6 @@
 from structlog import get_logger
 
-from infrastructure.directory import get_directory_provider
+from capabilities.directory.api import get_directory_provider
 
 logger = get_logger()
 

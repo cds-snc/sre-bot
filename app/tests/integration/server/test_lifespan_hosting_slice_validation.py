@@ -18,9 +18,9 @@ from fastapi import FastAPI
 from structlog.testing import capture_logs
 
 from capabilities.audit.settings import AuditSettings, get_audit_settings
+from capabilities.directory.settings import DirectorySettings, get_directory_settings
 from contracts.configuration import ConfigurationError
 from infrastructure.coordination.settings import ConditionalWriteSettings, get_conditional_write_settings
-from infrastructure.directory.settings import DirectorySettings, get_directory_settings
 from infrastructure.rate_limit.settings import RateLimitStoreSettings, get_rate_limit_store_settings
 from server.configuration import host_configuration
 from server.configuration.loader import CONFIG_DIR, load_configuration_files

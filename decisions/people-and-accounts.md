@@ -79,7 +79,7 @@ Deferred: whether the Backstage resolver adds the IdP subject as a claim or the 
 
 **No person kind, no permissions on the person.** The person record holds its identity, its links and the profile attributes refreshed from its primary identity, and no kind and no permissions. Whether someone is an employee or a contractor is an organization-level concern the app doesn't model. Access to a feature or role comes from membership in IdP groups, evaluated per linked identity, decided in TASK-129.
 
-**Home.** People and accounts is a capability at `app/capabilities/people/` ([plugin-architecture.md](plugin-architecture.md)). Its public surface is `api.py` (the Protocol, `Person`, `Identity` and `Account` types, and a provider function) plus its hookspecs once a hook has a consumer; everything else in it is private. Each IdP is read through a directory adapter behind the capability, per [workplace-systems.md](workplace-systems.md) rule 2.
+**Home.** People and accounts is a capability at `app/capabilities/people/` ([plugin-architecture.md](plugin-architecture.md)). Its public surface is `api.py` (the Protocol, `Person`, `Identity` and `Account` types, and a provider function) plus its hookspecs once a hook has a consumer; everything else in it is private. Each IdP is read through the directory capability's `api.py` (`app/capabilities/directory/`), whose adapters are one per system, per [workplace-systems.md](workplace-systems.md) rule 2.
 
 **Records.** People, identities, accounts and links live in a dedicated table owned by the people capability, written through the records contract in `contracts/`. Each identity and each account is claimed by exactly one person: the claim and the link go in one atomic conditional write, so two people can never hold the same identity or account. The table is keyed by two strings, `pk` and `sk`: a person's record, links and homes share the person's partition, and each identity or account is claimed by an item in its `(idp, tenant)` or `(platform, tenant)` partition, so every lookup is a key read and the claim and its link span two partitions (atomic on DynamoDB and PostgreSQL, rule 4 of [cloud-portability.md](cloud-portability.md) for other stores). IdPs and platforms are only read; the people table is the only place the app writes identity data.
 
@@ -129,7 +129,7 @@ Coordinator: TASK-83. Its slices follow the Decision's adoption order (expand, s
 
 Tolerated until then:
 - no person record;
-- email-based resolution in legacy modules, in `infrastructure/directory/` lookups and in `infrastructure/security/current_user.py`;
+- email-based resolution in legacy modules, in directory lookups (`capabilities/directory/`) and in `infrastructure/security/current_user.py`;
 - chat adapters resolving an email to a platform account for invites and usergroup sync (the incident core's `IncidentConversation.account_ids_for`, `oncall_sync`'s Slack adapter), until TASK-83.6 links Slack accounts through the IdP-asserted email;
 - Backstage callers resolved by `sso_email` until the deferred resolver-claim question is settled;
 - no retention period set: inactive people keep their profile attributes until the privacy office agrees one (TASK-83);
@@ -158,3 +158,4 @@ Tolerated until then:
 - 2026-12-17: a person named in a managed rotation record is stored by the Slack actor key, never in an item key, until TASK-83 (TASK-221.4.1, human).
 - 2026-12-17: the people table exists, one table keyed `pk` and `sk`, links in the person's partition and claims in their tenant's, no index; empty until TASK-83.4 (TASK-83.3 plan D1-D2, human).
 - 2026-12-17: `app/capabilities/people/` exists, with no consumer: a person carries its refreshed profile attributes (no kind, no permissions); removing a link clears the claim and keeps the link as history, so no delete is needed; hookspecs land with their first consumer (TASK-83.4 plan D2, D5, D9, human).
+- 2026-12-17: the people capability reads each IdP through `app/capabilities/directory/api.py`, a capability below it (TASK-119).

@@ -2,8 +2,7 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-from contracts.operations import OperationResult, OperationStatus
-from infrastructure.directory.models import (
+from capabilities.directory.api import (
     DirectoryGroup,
     DirectoryGroupFailure,
     DirectoryGroupsWithMembers,
@@ -11,6 +10,7 @@ from infrastructure.directory.models import (
     DirectoryMember,
     DirectoryUser,
 )
+from contracts.operations import OperationResult, OperationStatus
 from modules.provisioning import groups, users
 
 

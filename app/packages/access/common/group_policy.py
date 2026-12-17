@@ -7,7 +7,7 @@ where those decisions live for the access feature.
 
 from dataclasses import dataclass
 
-from infrastructure.directory.models import DirectoryGroup
+from capabilities.directory.api import DirectoryGroup
 from packages.access.common.config.settings import AccessRuntimeConfig
 from packages.access.common.naming import AccessGroupNaming
 

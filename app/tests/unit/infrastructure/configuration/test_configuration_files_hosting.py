@@ -13,9 +13,9 @@ from collections.abc import Iterator
 import pytest
 
 from capabilities.audit.settings import AuditSettings
+from capabilities.directory.settings import DirectorySettings
 from contracts.configuration import install_configuration_files
 from infrastructure.coordination.settings import ConditionalWriteSettings
-from infrastructure.directory.settings import DirectorySettings
 from server.configuration.loader import CONFIG_DIR, load_configuration_files
 
 pytestmark = pytest.mark.unit

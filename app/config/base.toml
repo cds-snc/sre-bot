@@ -459,6 +459,7 @@ audit = true
 cloud_accounts = true
 managed_content = true
 people = true
+directory = true
 
 [plugins.incident_response]
 "incident.comms" = true

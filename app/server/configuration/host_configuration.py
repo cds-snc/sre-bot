@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from capabilities.ai_writing.settings import get_ai_writing_settings
 from capabilities.audit.settings import get_audit_settings
 from capabilities.cloud_accounts.settings import get_cloud_accounts_settings
+from capabilities.directory.settings import DirectorySettings, get_directory_settings
 from capabilities.managed_content.settings import get_managed_content_settings
 from capabilities.oncall.settings import get_oncall_settings
 from contracts.configuration import (
@@ -31,7 +32,6 @@ from infrastructure.configuration.features.aws_ops import get_aws_feature_settin
 from infrastructure.configuration.features.sre_ops import SreOpsSettings, get_sre_ops_settings
 from infrastructure.content.settings import get_content_settings
 from infrastructure.coordination.settings import get_conditional_write_settings
-from infrastructure.directory import DirectorySettings, get_directory_settings
 from infrastructure.logging.settings import get_logging_settings
 from infrastructure.logging.setup import (
     configure_bootstrap_logging,

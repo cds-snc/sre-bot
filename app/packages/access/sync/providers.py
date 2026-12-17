@@ -1,8 +1,8 @@
 import functools
 
+from capabilities.directory.api import get_directory_provider
 from contracts.coordination import LeaseStore
 from infrastructure.coordination import build_lease_store
-from infrastructure.directory import get_directory_provider
 from infrastructure.events import get_event_dispatcher
 from infrastructure.records import get_record_store
 from packages.access.common.group_policy import ManagedGroupPolicy
