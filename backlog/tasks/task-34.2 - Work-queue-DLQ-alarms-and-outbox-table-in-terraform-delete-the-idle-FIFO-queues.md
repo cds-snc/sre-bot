@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-17T17:34:00Z'
-updated_date: '2026-12-17T17:46:00Z'
+updated_date: '2026-12-17T18:04:00Z'
 labels:
   - infrastructure
   - reliability
@@ -32,7 +32,7 @@ TASK-34 D1-D5 with I1-I6 (approved 2026-12-17): terraform/sqs.tf replaced by a S
 - [x] #2 The devcontainer table script matches terraform (test_bin_dynamodb_create_matches_terraform passes)
 - [ ] #3 bin/deploy-checks.zsh pre before merge and post after the apply show no rollback and no boot or runtime errors
 - [x] #4 The DLQ alarm and the oldest-message alarm notify cloudwatch_warning on alarm and recovery
-- [ ] #5 terraform validate passes and the PR's tf_plan shows only the new queue, DLQ, redrive allow policy, alarms, outbox table, the sre-botWorkQueue IAM policy and its attachment, the task policy update, and the deletion of the two legacy queues, the legacy role and its inline policy
+- [x] #5 terraform validate passes and the PR's tf_plan shows only the new queue, DLQ, redrive allow policy, alarms, outbox table, the sre-botWorkQueue IAM policy and its attachment, the task policy update, and the deletion of the two legacy queues, the legacy role and its inline policy
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -43,4 +43,8 @@ Implementation decisions I1-I6 approved 2026-12-17 (human): I1 no separate stale
 Found while implementing: the shared task policy sre-botSecretsManagerKeyRetrieval renders to about 5,950 of IAM's 6,144 managed-policy characters with the outbox table (estimate from the 41 SSM names and 15 table ARNs); the SQS statements would have taken it to about 6,600 and failed the apply, so they are a separate policy sre-botWorkQueue (5 attachments on the role, quota 10). The next table or SSM names leave about 190 characters: the follow-up is to split the shared policy before the next table (TASK-165.2.6 adds incident members).
 
 Verified: 16 declaration tests in tests/unit/infrastructure/queue/ plus the devcontainer script test and the other tables' declaration tests (55 passed); terraform fmt and validate (init -backend=false); tflint has no finding in the changed files; ruff, check-settings-key-ownership, check-package-shape, check-test-seams, check-task-references, lint-imports (20 kept); full mypy 28 errors in 8 files (main's baseline), the new tests clean.
+
+PR #2039 tf_plan (run 50119666781): 9 to add (the two queues, the redrive allow policy, two alarms, the outbox table, sre-botWorkQueue and its attachment), 1 to change (sre-botSecretsManagerKeyRetrieval), 5 to destroy (the two FIFO queues, the legacy role and its inline policy, and the backup selection's replacement half). The backup selection is recreated because the new table's ARN is unknown at plan time, as for the people table (TASK-83.3 A2); its contents are unchanged. The shared policy measured from the plan's statements renders to 5,949 minified characters, 195 under the limit.
+
+Copilot review on #2039: a plan-time precondition keeps the DLQ retention above the work queue's; every queue variable is a whole number (floor check); the age alarm's test pins its recovery action. Tests added for each (22 in tests/unit/infrastructure/queue/).
 <!-- SECTION:NOTES:END -->

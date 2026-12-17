@@ -25,6 +25,13 @@ resource "aws_sqs_queue" "sre_bot_work_dlq" {
   provider                  = aws.core_services
   sqs_managed_sse_enabled   = true
   message_retention_seconds = var.work_queue_dlq_retention_seconds
+
+  lifecycle {
+    precondition {
+      condition     = var.work_queue_dlq_retention_seconds > var.work_queue_retention_seconds
+      error_message = "work_queue_dlq_retention_seconds must exceed work_queue_retention_seconds: a Standard DLQ counts from the original enqueue time."
+    }
+  }
 }
 
 # Only the work queue may use this DLQ. A separate resource, because the work queue's

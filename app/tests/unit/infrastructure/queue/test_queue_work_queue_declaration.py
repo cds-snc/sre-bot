@@ -95,6 +95,34 @@ def test_the_dlq_keeps_messages_longer_than_the_work_queue() -> None:
     assert _variable_default("work_queue_dlq_retention_seconds") == 14 * 24 * 3600
 
 
+def test_a_dlq_retention_not_above_the_work_queue_retention_fails_the_plan() -> None:
+    """A precondition on the DLQ rejects an override that would let dead messages expire before the work queue's own retention."""
+    dlq = _block(SQS, "aws_sqs_queue", "sre_bot_work_dlq")
+
+    assert re.search(
+        r"precondition \{\s*condition\s*=\s*var\.work_queue_dlq_retention_seconds\s*>\s*var\.work_queue_retention_seconds",
+        dlq,
+    )
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "work_queue_max_receive_count",
+        "work_queue_visibility_timeout_seconds",
+        "work_queue_retention_seconds",
+        "work_queue_dlq_retention_seconds",
+        "work_queue_oldest_message_alarm_seconds",
+    ],
+)
+def test_each_queue_variable_rejects_a_fraction(name: str) -> None:
+    """Every queue variable is a whole number: SQS and the alarm take integers, so a fractional override fails at plan time."""
+    match = re.search(rf'^variable "{name}" \{{\n(.*?)^\}}', VARIABLES.read_text(encoding="utf-8"), re.DOTALL | re.MULTILINE)
+    assert match is not None
+
+    assert re.search(rf"floor\(var\.{name}\)\s*==\s*var\.{name}", match.group(1))
+
+
 def test_the_work_queue_default_visibility_comes_from_a_variable() -> None:
     """The queue's default visibility timeout is a variable defaulting to 120 seconds."""
     block = _block(SQS, "aws_sqs_queue", "sre_bot_work")
@@ -140,6 +168,7 @@ def test_an_old_work_queue_message_raises_the_warning_alarm() -> None:
     assert re.search(r'evaluation_periods\s*=\s*"?5"?', block)
     assert re.search(r'datapoints_to_alarm\s*=\s*"?5"?', block)
     assert re.search(r"alarm_actions\s*=\s*\[aws_sns_topic\.cloudwatch_warning\.arn\]", block)
+    assert re.search(r"ok_actions\s*=\s*\[aws_sns_topic\.cloudwatch_warning\.arn\]", block)
     assert _variable_default("work_queue_oldest_message_alarm_seconds") == 600
 
 

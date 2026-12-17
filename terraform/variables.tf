@@ -173,8 +173,8 @@ variable "work_queue_max_receive_count" {
   default     = 5
 
   validation {
-    condition     = var.work_queue_max_receive_count >= 1 && var.work_queue_max_receive_count <= 1000
-    error_message = "work_queue_max_receive_count must be between 1 and 1000."
+    condition     = floor(var.work_queue_max_receive_count) == var.work_queue_max_receive_count && var.work_queue_max_receive_count >= 1 && var.work_queue_max_receive_count <= 1000
+    error_message = "work_queue_max_receive_count must be a whole number between 1 and 1000."
   }
 }
 
@@ -186,8 +186,8 @@ variable "work_queue_visibility_timeout_seconds" {
   default     = 120
 
   validation {
-    condition     = var.work_queue_visibility_timeout_seconds >= 0 && var.work_queue_visibility_timeout_seconds <= 43200
-    error_message = "work_queue_visibility_timeout_seconds must be between 0 and 43200."
+    condition     = floor(var.work_queue_visibility_timeout_seconds) == var.work_queue_visibility_timeout_seconds && var.work_queue_visibility_timeout_seconds >= 0 && var.work_queue_visibility_timeout_seconds <= 43200
+    error_message = "work_queue_visibility_timeout_seconds must be a whole number between 0 and 43200."
   }
 }
 
@@ -199,8 +199,8 @@ variable "work_queue_retention_seconds" {
   default     = 345600
 
   validation {
-    condition     = var.work_queue_retention_seconds >= 60 && var.work_queue_retention_seconds <= 1209600
-    error_message = "work_queue_retention_seconds must be between 60 and 1209600."
+    condition     = floor(var.work_queue_retention_seconds) == var.work_queue_retention_seconds && var.work_queue_retention_seconds >= 60 && var.work_queue_retention_seconds <= 1209600
+    error_message = "work_queue_retention_seconds must be a whole number between 60 and 1209600."
   }
 }
 
@@ -210,8 +210,8 @@ variable "work_queue_dlq_retention_seconds" {
   default     = 1209600
 
   validation {
-    condition     = var.work_queue_dlq_retention_seconds >= 60 && var.work_queue_dlq_retention_seconds <= 1209600
-    error_message = "work_queue_dlq_retention_seconds must be between 60 and 1209600."
+    condition     = floor(var.work_queue_dlq_retention_seconds) == var.work_queue_dlq_retention_seconds && var.work_queue_dlq_retention_seconds >= 60 && var.work_queue_dlq_retention_seconds <= 1209600
+    error_message = "work_queue_dlq_retention_seconds must be a whole number between 60 and 1209600."
   }
 }
 
@@ -223,7 +223,7 @@ variable "work_queue_oldest_message_alarm_seconds" {
   default     = 600
 
   validation {
-    condition     = var.work_queue_oldest_message_alarm_seconds > 0
-    error_message = "work_queue_oldest_message_alarm_seconds must be positive."
+    condition     = floor(var.work_queue_oldest_message_alarm_seconds) == var.work_queue_oldest_message_alarm_seconds && var.work_queue_oldest_message_alarm_seconds > 0
+    error_message = "work_queue_oldest_message_alarm_seconds must be a positive whole number."
   }
 }
