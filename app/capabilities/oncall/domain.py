@@ -140,6 +140,14 @@ class Rotation:
 
 
 @dataclass(frozen=True)
+class HandoverPost:
+    """Where a rotation announces each handover: a conversation of the configured Slack workspace, by its id."""
+
+    channel_id: str
+    enabled: bool = True
+
+
+@dataclass(frozen=True)
 class Schedule:
     """A schedule with its purpose, its rotations and the shifts from the active one through the horizon."""
 

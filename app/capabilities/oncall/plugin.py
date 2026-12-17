@@ -7,11 +7,16 @@ Registration is startup-driven and side effect free at import time.
 
 from pathlib import Path
 
+from fastapi import FastAPI
+
 from capabilities.oncall.domain import MANAGE_PERMISSION
+from capabilities.oncall.entrypoints.handover_post import register_handover_post_job
+from capabilities.oncall.entrypoints.http_admin import router as admin_router
 from capabilities.oncall.entrypoints.slack import register_commands
 from contracts.i18n.resources import I18nResourceRegistrar, I18nResourceSpec
 from contracts.plugins.namespace import hookimpl
 from contracts.plugins.requirements import Requirement
+from contracts.scheduler.registry import BackgroundJobRegistry
 from contracts.security import Permission, PermissionAction, PermissionLevel
 from contracts.slack.registrar import SlackCommandRegistrar
 
@@ -33,8 +38,20 @@ def register_permissions() -> list[Permission]:
 
 
 @hookimpl
+def register_routes(app: FastAPI) -> None:
+    """Mount /api/v1/oncall: swaps and declared time off of the self-managed rotations."""
+    app.include_router(admin_router)
+
+
+@hookimpl
+def register_background_jobs(registry: BackgroundJobRegistry) -> None:
+    """Register the handover post when a rotation file has an enabled post (a leased five-minute job)."""
+    register_handover_post_job(registry)
+
+
+@hookimpl
 def register_slack_commands(registrar: SlackCommandRegistrar) -> None:
-    """Register the ``/sre rotations`` commands."""
+    """Register the ``/sre rotations`` commands: view, swap and time off."""
     register_commands(registrar)
 
 

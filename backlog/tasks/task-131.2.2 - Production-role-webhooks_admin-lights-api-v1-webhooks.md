@@ -4,7 +4,7 @@ title: 'Production role webhooks_admin: lights /api/v1/webhooks'
 status: To Do
 assignee: []
 created_date: '2026-12-09T20:11:00Z'
-updated_date: '2026-12-11T01:19:00Z'
+updated_date: '2026-12-17T16:20:00Z'
 labels:
   - security
   - authorization
@@ -39,4 +39,6 @@ Rollback: one revert closes the API again (403 for everyone). Change notice: fol
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-11 (TASK-37.6.4): the legacy Slack create now writes instance_ref and the version marker at birth, so records it creates after this merge are listed by the API; the pre-merge recount stays as the check for records created before it.
+
+2026-12-17 (TASK-221.4.2 K11, human): the second production group role, oncall.rotation.manage for the SRE group (TASK-221.4.3), follows this task's pattern once it merges.
 <!-- SECTION:NOTES:END -->

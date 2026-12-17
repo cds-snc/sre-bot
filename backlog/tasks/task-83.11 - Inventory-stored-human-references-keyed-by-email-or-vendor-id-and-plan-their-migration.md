@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-17T14:32:00Z'
+updated_date: '2026-12-17T16:20:00Z'
 labels:
   - identity
 dependencies:
@@ -44,6 +44,8 @@ Each reference migration follows the shared legacy backfill rule set described i
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-17 (TASK-221.4.1): two managed kinds store people by the Slack actor key (issuer slack:<team id>, subject the user id): oncall/rotation-overrides body substitute, oncall/time-off body member; never in an item key. Both expire (expiring table).
+
+2026-12-17 (TASK-221.4.2 K11, human): Slack callers carry no email (slack_actor_reference), so a group role such as oncall.rotation.manage (TASK-221.4.3) never reaches them; SRE admins swapping others' rotation shifts from Slack wait for this unit's people resolution. Until then Slack rotation changes are self-service only.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

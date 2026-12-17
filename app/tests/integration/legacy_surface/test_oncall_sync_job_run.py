@@ -2,12 +2,13 @@
 
 The job entry point is called directly. A real ``OnCallSyncService`` runs over
 fakes of its three ports (on-call schedule source, user-group target and
-user-rotations source), swapped in at ``providers.get_oncall_sync_service``,
-the provider seam the job resolves its service through. Assertions are on the
+user-rotations source), swapped in at ``providers.build_oncall_sync_service``,
+the provider seam the job builds its service through in each run's service scope. Assertions are on the
 user-group syncs the target received, never on logging.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 
 import pytest
 
@@ -72,11 +73,26 @@ class Edges:
         )
 
 
+class Scopes:
+    """The scheduler's scope opener: each run opens one scope, which the swapped provider ignores."""
+
+    def __init__(self) -> None:
+        self.opened = 0
+
+    @contextmanager
+    def create_scope(self) -> Iterator[object]:
+        self.opened += 1
+        yield object()
+
+
+SCOPES = Scopes()
+
+
 @pytest.fixture
 def edges(monkeypatch: pytest.MonkeyPatch) -> Edges:
     """Swap the service provider so the job runs a real service over the fake ports."""
     fakes = Edges()
-    monkeypatch.setattr("packages.oncall_sync.providers.get_oncall_sync_service", fakes.service)
+    monkeypatch.setattr("packages.oncall_sync.providers.build_oncall_sync_service", lambda services: fakes.service())
     return fakes
 
 
@@ -98,7 +114,7 @@ def test_each_rotation_group_gets_its_on_call_user_and_the_schedule_group_gets_a
     edges.schedules = [schedule(rotation("primary", "oncall-primary"), rotation("secondary", "oncall-secondary"))]
     edges.source.on_call = {"primary": "ann@example.org", "secondary": "ben@example.org"}
 
-    run_oncall_sync_job()
+    run_oncall_sync_job(SCOPES)
 
     assert edges.target.email_syncs == {
         "oncall-primary": ["ann@example.org"],
@@ -112,7 +128,7 @@ def test_rotation_without_a_current_participant_leaves_its_group_untouched(edges
     edges.schedules = [schedule(rotation("primary", "oncall-primary"), rotation("secondary", "oncall-secondary"))]
     edges.source.on_call = {"primary": "ann@example.org", "secondary": None}
 
-    run_oncall_sync_job()
+    run_oncall_sync_job(SCOPES)
 
     assert edges.target.email_syncs == {
         "oncall-primary": ["ann@example.org"],
@@ -124,7 +140,7 @@ def test_schedule_with_no_one_on_call_syncs_no_groups(edges: Edges) -> None:
     """When every rotation is a gap, neither rotation nor schedule groups are touched."""
     edges.schedules = [schedule(rotation("primary", "oncall-primary"))]
 
-    run_oncall_sync_job()
+    run_oncall_sync_job(SCOPES)
 
     assert edges.target.email_syncs == {}
 
@@ -134,7 +150,7 @@ def test_failed_rotation_skips_the_schedule_group_but_not_the_other_rotations(ed
     edges.schedules = [schedule(rotation("primary", "oncall-primary"), rotation("secondary", "oncall-secondary"))]
     edges.source.on_call = {"primary": OnCallSyncError("opsgenie down"), "secondary": "ben@example.org"}
 
-    run_oncall_sync_job()
+    run_oncall_sync_job(SCOPES)
 
     assert edges.target.email_syncs == {"oncall-secondary": ["ben@example.org"]}
 
@@ -145,7 +161,7 @@ def test_failed_rotation_group_write_skips_the_schedule_group(edges: Edges) -> N
     edges.source.on_call = {"primary": "ann@example.org", "secondary": "ben@example.org"}
     edges.target.fail_handles = {"oncall-primary"}
 
-    run_oncall_sync_job()
+    run_oncall_sync_job(SCOPES)
 
     assert edges.target.email_syncs == {"oncall-secondary": ["ben@example.org"]}
 
@@ -162,7 +178,7 @@ def test_failure_in_one_schedule_does_not_abort_the_next_schedule(edges: Edges) 
     edges.schedules = [first, second]
     edges.source.on_call = {"primary": OnCallSyncError("opsgenie down"), "other": "cy@example.org"}
 
-    run_oncall_sync_job()
+    run_oncall_sync_job(SCOPES)
 
     assert edges.target.email_syncs == {"oncall-other": ["cy@example.org"], "second-oncall": ["cy@example.org"]}
 
@@ -172,7 +188,7 @@ def test_schedule_without_slack_group_details_still_syncs_its_rotations(edges: E
     edges.schedules = [schedule(rotation("primary", "oncall-primary"), handle=None)]
     edges.source.on_call = {"primary": "ann@example.org"}
 
-    run_oncall_sync_job()
+    run_oncall_sync_job(SCOPES)
 
     assert edges.target.email_syncs == {"oncall-primary": ["ann@example.org"]}
 
@@ -184,7 +200,7 @@ def test_user_rotations_are_synced_by_slack_user_id(edges: Edges) -> None:
         CurrentUserRotation(slack_usergroup_handle="review", slack_usergroup_name="Review", slack_user_id="U0REVIEW"),
     )
 
-    run_oncall_sync_job()
+    run_oncall_sync_job(SCOPES)
 
     assert edges.target.id_syncs == {"triage": ["U0TRIAGE"], "review": ["U0REVIEW"]}
     assert edges.target.email_syncs == {}
@@ -198,6 +214,6 @@ def test_failed_user_rotation_write_does_not_stop_the_next_one(edges: Edges) -> 
     )
     edges.target.fail_handles = {"triage"}
 
-    run_oncall_sync_job()
+    run_oncall_sync_job(SCOPES)
 
     assert edges.target.id_syncs == {"review": ["U0REVIEW"]}

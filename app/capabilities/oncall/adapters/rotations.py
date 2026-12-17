@@ -32,6 +32,7 @@ from capabilities.oncall.domain import (
     SLACK_PLATFORM,
     Account,
     Coverage,
+    HandoverPost,
     OnCallPerson,
     Override,
     Rotation,
@@ -51,6 +52,8 @@ from contracts.operations.status import OperationStatus
 ROTATIONS_DIRECTORY = "rotation_files"
 _HANDLE_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+# A Slack conversation id: public (C) or private (G) channel; never a name, which can change.
+_CHANNEL_PATTERN = r"^[CG][A-Z0-9]{8,}$"
 type WeekdayName = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
@@ -117,6 +120,21 @@ class MemberFile(BaseModel):
         return _iana_zone(value, "time_zone")
 
 
+class AnnouncementFile(BaseModel):
+    """The post at each handover: the channel it goes to, and whether it is on."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    channel: str = Field(
+        pattern=_CHANNEL_PATTERN, description="The Slack channel id (C... or G...) of the rotation's team, never its name."
+    )
+    enabled: bool = Field(default=True, description="Whether the handover post is sent; false stops it.")
+
+    def to_post(self) -> HandoverPost:
+        """The domain value."""
+        return HandoverPost(channel_id=self.channel, enabled=self.enabled)
+
+
 class RotationFile(BaseModel):
     """One weekly, self-managed rotation as written in its JSON file."""
 
@@ -133,6 +151,9 @@ class RotationFile(BaseModel):
     time_zone: str = Field(description="IANA time zone the rotation's shifts start in, such as America/Toronto.")
     rotation_start: datetime = Field(description="Start of the first shift, local time in time_zone, without a UTC offset.")
     coverage: CoverageFile | None = Field(default=None, description="Covered weekdays and hours; every hour when absent.")
+    announcement: AnnouncementFile | None = Field(
+        default=None, description="Post who holds the shift in a channel at each handover; no post when absent."
+    )
 
     @field_validator("handle")
     @classmethod
@@ -199,6 +220,16 @@ def _slack_person(member_id: str) -> OnCallPerson:
 
 
 def load_rotation_schedules(directory: Traversable | None = None) -> tuple[Schedule, ...]:
+    """Load and validate every rotation file of ``directory`` and map each to its schedule (``load_rotation_files``)."""
+    return tuple(file.to_schedule() for file in load_rotation_files(directory))
+
+
+def handover_posts(rotation_files: tuple[RotationFile, ...]) -> dict[str, HandoverPost]:
+    """The handover post of each rotation that has one, by handle."""
+    return {file.handle: file.announcement.to_post() for file in rotation_files if file.announcement is not None}
+
+
+def load_rotation_files(directory: Traversable | None = None) -> tuple[RotationFile, ...]:
     """Load and validate every ``*.json`` rotation file of ``directory``, sorted by file name.
 
     ``directory`` defaults to ``rotation_files/`` beside this module; an absent directory is no rotations.
@@ -227,7 +258,7 @@ def load_rotation_schedules(directory: Traversable | None = None) -> tuple[Sched
     duplicates = sorted({handle for handle in handles if handles.count(handle) > 1})
     if duplicates:
         raise ValueError(f"duplicate slack-usergroup-handle values: {duplicates}")
-    return tuple(file.to_schedule() for file in parsed)
+    return tuple(parsed)
 
 
 def _line_errors(error: ValidationError) -> list[InitErrorDetails]:

@@ -21,7 +21,7 @@ from capabilities.oncall.adapters.rotations import RotationsSource, load_rotatio
 from capabilities.oncall.api import configured_rotations, get_oncall_lookup
 from capabilities.oncall.domain import OPSGENIE, ROTATIONS, ScheduleReference
 from capabilities.oncall.providers import get_oncall_service, get_rotation_schedules
-from capabilities.oncall.service import OnCallService
+from capabilities.oncall.service.lookup import OnCallService
 from contracts.operations.codes import ErrorCode
 from integrations.opsgenie.settings import OpsGenieSettings
 from server.plugins.manager import get_plugin_manager
