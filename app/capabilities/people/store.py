@@ -33,7 +33,7 @@ from capabilities.people.api import (
     Profile,
     Provenance,
 )
-from capabilities.people.domain import is_person_id, new_person_id
+from capabilities.people.domain import IdentityState, is_person_id, new_person_id
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
@@ -143,6 +143,15 @@ def parse_link_sort(sort: str) -> LinkTarget | None:
 PERSON_ID = "person_id"
 MERGED_INTO = "merged_into"
 REMOVED_AT = "removed_at"
+STATUS = "status"
+INACTIVE_SINCE = "inactive_since"
+MANAGER_ID = "manager_id"
+# On an identity claim: whether its IdP still has it active (absent counts as active), since when it is
+# not, and the fingerprint of the profile an import last read from it.
+IDP_ACTIVE = "idp_active"
+IDP_INACTIVE_SINCE = "idp_inactive_since"
+PROFILE_FINGERPRINT = "profile_fingerprint"
+PROFILE_ATTRIBUTES = ("display_name", "email", MANAGER_ID)
 LINK_TARGET = "person_link"
 PERSON_TARGET = "person"
 
@@ -189,9 +198,31 @@ def _person_from(item: dict[str, Any]) -> Person:
         id=item[PERSON_ID],
         status=PersonStatus(item["status"]),
         primary_identity=Identity(IdentityProvider(item["primary_idp"]), item["primary_tenant"], item["primary_subject"]),
-        profile=Profile(display_name=item.get("display_name"), email=item.get("email")),
+        profile=Profile(display_name=item.get("display_name"), email=item.get("email"), manager_id=item.get(MANAGER_ID)),
         created_at=datetime.fromisoformat(item["created_at"]),
         merged_into=item.get(MERGED_INTO),
+        inactive_since=datetime.fromisoformat(item[INACTIVE_SINCE]) if item.get(INACTIVE_SINCE) else None,
+    )
+
+
+def _profile_values(profile: Profile) -> dict[str, str]:
+    """The profile's stored attributes; an empty one is left out."""
+    return {
+        name: value
+        for name, value in zip(PROFILE_ATTRIBUTES, (profile.display_name, profile.email, profile.manager_id), strict=True)
+        if value
+    }
+
+
+def _state_from(idp: IdentityProvider, tenant: str, item: dict[str, Any]) -> IdentityState:
+    """The identity state a claim item holds; raises ``ValueError`` on an empty subject."""
+    holder = item.get(PERSON_ID)
+    fingerprint = item.get(PROFILE_FINGERPRINT)
+    return IdentityState(
+        identity=Identity(idp, tenant, unquote(str(item.get(SORT, "")))),
+        person_id=holder if isinstance(holder, str) else None,
+        active=item.get(IDP_ACTIVE) is not False,
+        fingerprint=fingerprint if isinstance(fingerprint, str) else None,
     )
 
 
@@ -215,24 +246,30 @@ class RecordPeople(People):
         self._clock = clock
         self._new_id = new_id
 
-    async def create_person(self, caller: AuditCaller, identity: Identity, profile: Profile) -> OperationResult[Person]:
-        """Write the person, the identity's claim and its ``idp`` link in one atomic step."""
+    async def create_person(
+        self, caller: AuditCaller, identity: Identity, profile: Profile, *, fingerprint: str | None = None
+    ) -> OperationResult[Person]:
+        """Write the person, the identity's claim and its ``idp`` link in one atomic step.
+
+        An import passes the fingerprint of the profile it read, kept on the claim so its next run
+        can tell the profile unchanged without reading the person.
+        """
         now = self._clock()
         person = Person(id=self._new_id(), status=PersonStatus.ACTIVE, primary_identity=identity, profile=profile, created_at=now)
         item: dict[str, Any] = {
             **person_key(person.id),
             PERSON_ID: person.id,
-            "status": person.status.value,
+            STATUS: person.status.value,
             "primary_idp": identity.idp.value,
             "primary_tenant": identity.tenant,
             "primary_subject": identity.subject,
             "created_at": now.isoformat(),
             "updated_at": now.isoformat(),
         }
-        item |= {name: value for name, value in (("display_name", profile.display_name), ("email", profile.email)) if value}
+        item |= _profile_values(profile)
         writes = [
             PutRecord(self._table, item, MustNotExist()),
-            *self._link_writes(person.id, identity, Provenance.IDP, now),
+            *self._link_writes(person.id, identity, Provenance.IDP, now, fingerprint=fingerprint),
         ]
         claim_target = AuditTarget(kind="identity", id=link_sort(identity))
         written = await self._write(writes)
@@ -365,9 +402,202 @@ class RecordPeople(People):
                 found.append(link)
         return OperationResult.success(data=tuple(found))
 
-    def _link_writes(self, person_id: str, target: LinkTarget, provenance: Provenance, now: datetime) -> list[RecordWrite]:
+    async def identities_in(
+        self, idp: IdentityProvider, tenant: str, *, max_items: int
+    ) -> OperationResult[tuple[IdentityState, ...]]:
+        """Every identity claimed in the IdP tenant, with its holder, IdP state and profile fingerprint.
+
+        One query on the tenant's claim partition, strongly consistent; more than ``max_items``
+        claims fail with ``PEOPLE_IDENTITIES_LIMIT_EXCEEDED`` rather than a truncated list.
+        """
+        idp = IdentityProvider(idp)
+        partition = _join(IDENTITY_PREFIX, idp.value, _part(tenant))
+        read = await asyncio.to_thread(self._records.query, self._table, RecordQuery(partition=partition, limit=max_items + 1))
+        if not read.is_success:
+            return _relay(read)
+        items = list(read.data or [])
+        if len(items) > max_items:
+            return OperationResult.permanent_error(
+                message=f"the tenant holds more than {max_items} identities",
+                error_code=ErrorCode.PEOPLE_IDENTITIES_LIMIT_EXCEEDED,
+            )
+        states: list[IdentityState] = []
+        for item in items:
+            try:
+                states.append(_state_from(idp, tenant, item))
+            except ValueError:
+                logger.warning(LINK_RECORD_UNREADABLE, partition=item.get(PARTITION), sort=item.get(SORT))
+        return OperationResult.success(data=tuple(states))
+
+    async def set_identity_active(
+        self, caller: AuditCaller, identity: Identity, *, active: bool, reason: str
+    ) -> OperationResult[PersonStatus]:
+        """Record whether the IdP still has the identity active, and the person's status that follows.
+
+        The person goes inactive when no identity linked to it stays active, and active again when
+        one returns; the claim and the person change in one atomic write, guarded on the holder, the
+        person's status and, when the status is decided from them, the person's other identity claims
+        as read, so a concurrent change to any of them is a ``WRITE_CONFLICT`` the caller retries and
+        writes nothing. A status change is audited with ``reason`` (never personal data).
+        Returns the person's status; ``NOT_FOUND`` when no person holds the identity.
+        """
+        holder = await self._holder(identity)
+        if not holder.is_success:
+            return _relay(holder)
+        if holder.data is None:
+            return _not_found("no person holds this identity")
+        found = await self.get_person(holder.data)
+        if not found.is_success:
+            return _relay(found)
+        if found.data is None:
+            return _not_found("no person holds this identity")
+        person = found.data
+        now = self._clock()
+        claim_changes: list[SetAttribute | RemoveAttribute] = (
+            [SetAttribute(IDP_ACTIVE, True), RemoveAttribute(IDP_INACTIVE_SINCE)]
+            if active
+            else [SetAttribute(IDP_ACTIVE, False), SetAttribute(IDP_INACTIVE_SINCE, now.isoformat())]
+        )
+        writes: list[RecordWrite] = [
+            UpdateRecord(self._table, claim_key(identity), claim_changes, expected={PERSON_ID: holder.data})
+        ]
+        status = person.status
+        changes: list[Any] = []
+        if active and person.status is PersonStatus.INACTIVE:
+            status = PersonStatus.ACTIVE
+            changes = [SetAttribute(STATUS, status.value), RemoveAttribute(INACTIVE_SINCE)]
+        elif not active and person.status is PersonStatus.ACTIVE:
+            others = await self._other_identities(person.id, identity, now)
+            if not others.is_success or others.data is None:
+                return _relay(others)
+            any_active, guards = others.data
+            writes.extend(guards)
+            if not any_active:
+                status = PersonStatus.INACTIVE
+                changes = [SetAttribute(STATUS, status.value), SetAttribute(INACTIVE_SINCE, now.isoformat())]
+        if status is not person.status:
+            changes.append(SetAttribute("updated_at", now.isoformat()))
+            writes.append(
+                UpdateRecord(
+                    self._table,
+                    person_key(person.id),
+                    changes,
+                    expected={MERGED_INTO: None, STATUS: person.status.value},
+                )
+            )
+        action = "people.person.reactivate" if active else "people.person.deactivate"
+        target = AuditTarget(kind=PERSON_TARGET, id=person.id)
+        written = await self._write(writes)
+        if not written.is_success or (written.data is not None and not written.data.committed):
+            if status is not person.status:
+                code = _audit_code(written.error_code) if not written.is_success else ErrorCode.WRITE_CONFLICT
+                await self._record(caller, action, target, AuditOutcome.FAILED, code, reason=reason)
+            if not written.is_success:
+                return _relay(written)
+            return OperationResult.transient_error(
+                message="the identity or its person changed during the write", error_code=ErrorCode.WRITE_CONFLICT
+            )
+        if status is not person.status:
+            await self._record(caller, action, target, AuditOutcome.APPLIED, reason=reason)
+        return OperationResult.success(data=status)
+
+    async def refresh_profile(
+        self, caller: AuditCaller, identity: Identity, profile: Profile, *, fingerprint: str
+    ) -> OperationResult[bool]:
+        """Keep the fingerprint on the claim and, from the person's primary identity, write a changed profile.
+
+        Returns whether the profile changed; the change is audited with the changed attributes'
+        names, never their values. ``NOT_FOUND`` when no person holds the identity.
+        """
+        holder = await self._holder(identity)
+        if not holder.is_success:
+            return _relay(holder)
+        if holder.data is None:
+            return _not_found("no person holds this identity")
+        found = await self.get_person(holder.data)
+        if not found.is_success:
+            return _relay(found)
+        if found.data is None:
+            return _not_found("no person holds this identity")
+        person = found.data
+        now = self._clock()
+        writes: list[RecordWrite] = [
+            UpdateRecord(
+                self._table,
+                claim_key(identity),
+                [SetAttribute(PROFILE_FINGERPRINT, fingerprint)],
+                expected={PERSON_ID: holder.data},
+            )
+        ]
+        stored, wanted = _profile_values(person.profile), _profile_values(profile)
+        changed = [name for name in PROFILE_ATTRIBUTES if stored.get(name) != wanted.get(name)]
+        if person.primary_identity != identity:
+            changed = []
+        if changed:
+            changes: list[Any] = [
+                SetAttribute(name, wanted[name]) if name in wanted else RemoveAttribute(name) for name in changed
+            ]
+            changes.append(SetAttribute("updated_at", now.isoformat()))
+            writes.append(UpdateRecord(self._table, person_key(person.id), changes, expected={MERGED_INTO: None}))
+        target = AuditTarget(kind=PERSON_TARGET, id=person.id)
+        reason = f"changed: {', '.join(changed)}"
+        written = await self._write(writes)
+        if not written.is_success or (written.data is not None and not written.data.committed):
+            if changed:
+                code = _audit_code(written.error_code) if not written.is_success else ErrorCode.WRITE_CONFLICT
+                await self._record(caller, "people.person.update", target, AuditOutcome.FAILED, code, reason=reason)
+            if not written.is_success:
+                return _relay(written)
+            return OperationResult.transient_error(
+                message="the identity or its person changed during the write", error_code=ErrorCode.WRITE_CONFLICT
+            )
+        if changed:
+            await self._record(caller, "people.person.update", target, AuditOutcome.APPLIED, reason=reason)
+        return OperationResult.success(data=bool(changed))
+
+    async def _other_identities(
+        self, person_id: str, identity: Identity, now: datetime
+    ) -> OperationResult[tuple[bool, list[RecordWrite]]]:
+        """Whether another identity of the person is held by it and active, with a guard on each claim as read.
+
+        Each guard touches the claim under the holder and active state just read, so a write that
+        decides the person's status from them fails whole when any of them changed meanwhile.
+        """
+        linked = await self.links(person_id)
+        if not linked.is_success:
+            return _relay(linked)
+        any_active = False
+        guards: list[RecordWrite] = []
+        for link in linked.data or ():
+            if not isinstance(link.target, Identity) or link.target == identity:
+                continue
+            read = await asyncio.to_thread(self._records.get, self._table, claim_key(link.target))
+            if read.status is OperationStatus.NOT_FOUND:
+                continue
+            if not read.is_success:
+                return _relay(read)
+            claim = read.data or {}
+            if claim.get(PERSON_ID) != person_id:
+                continue
+            state = claim.get(IDP_ACTIVE)
+            any_active = any_active or state is not False
+            guards.append(
+                UpdateRecord(
+                    self._table,
+                    claim_key(link.target),
+                    [SetAttribute("checked_at", now.isoformat())],
+                    expected={PERSON_ID: person_id, IDP_ACTIVE: state if isinstance(state, bool) else None},
+                )
+            )
+        return OperationResult.success(data=(any_active, guards))
+
+    def _link_writes(
+        self, person_id: str, target: LinkTarget, provenance: Provenance, now: datetime, *, fingerprint: str | None = None
+    ) -> list[RecordWrite]:
         """Put the claim if no person holds it, then put the link; the claim's guard serialises claimants."""
         claim = {**claim_key(target), PERSON_ID: person_id, "claimed_at": now.isoformat()}
+        if fingerprint:
+            claim[PROFILE_FINGERPRINT] = fingerprint
         link = {**link_key(person_id, target), "provenance": provenance.value, "linked_at": now.isoformat()}
         return [PutRecord(self._table, claim, Expected({PERSON_ID: None})), PutRecord(self._table, link)]
 
@@ -420,6 +650,8 @@ class RecordPeople(People):
         target: AuditTarget,
         outcome: AuditOutcome,
         error_code: ErrorCode | None = None,
+        *,
+        reason: str | None = None,
     ) -> None:
         """Record one audit event; the trail logs its own failure, and the write's result stands."""
         await self._audit.record(
@@ -432,5 +664,6 @@ class RecordPeople(People):
                 occurred_at=self._clock(),
                 error_code=error_code,
                 source_address=caller.source_address,
+                reason=reason,
             )
         )

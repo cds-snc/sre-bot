@@ -1,7 +1,7 @@
 """In-memory directory for tests and local runs, with the real source's observable rules.
 
-It answers from seeded users, groups and members: emails, aliases and group keys are compared and
-returned stripped and lowercased, a member-type filter is uppercased and an empty one refused
+It answers from seeded users, groups and members: emails (a user's manager email included), aliases and group keys
+are compared and returned stripped and lowercased, a member-type filter is uppercased and an empty one refused
 (``DIRECTORY_MEMBER_TYPES_INVALID``), as the Google adapter does; a group is found by its email or any alias (as Google's group key is), an unknown user or
 group is ``NOT_FOUND``, ``get_user_groups`` lists direct groups only and
 ``check_membership`` follows nested groups, as Google's inverse lookup and ``hasMember`` do. A
@@ -53,7 +53,12 @@ class InMemoryDirectoryProvider(DirectoryProvider):
         *,
         results: Mapping[str, Scripted] | None = None,
     ) -> None:
-        self._users = {(email := _email(user.email)): replace(user, email=email) for user in users}
+        self._users = {
+            (email := _email(user.email)): replace(
+                user, email=email, manager_email=_email(user.manager_email) if user.manager_email else None
+            )
+            for user in users
+        }
         self._groups = {(email := _email(group.group_email)): _normalised_group(group, email) for group in groups}
         self._aliases = {alias: email for email, group in self._groups.items() for alias in group.aliases}
         self._members: dict[str, list[DirectoryMember]] = {}

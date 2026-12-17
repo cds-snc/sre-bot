@@ -85,15 +85,23 @@ type LinkTarget = Identity | Account
 
 @dataclass(frozen=True, slots=True)
 class Profile:
-    """Attributes refreshed from the person's primary identity, for display and lookup only."""
+    """Attributes refreshed from the person's primary identity, for display and lookup only; the manager by person id."""
 
     display_name: str | None = None
     email: str | None = None
+    manager_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.manager_id is not None and not is_person_id(self.manager_id):
+            raise ValueError("a manager is named by a person id")
 
 
 @dataclass(frozen=True, slots=True)
 class Person:
-    """A human the app knows, by its own id; ``merged_into`` makes it a tombstone that resolves to the survivor."""
+    """A human the app knows, by its own id; ``merged_into`` makes it a tombstone that resolves to the survivor.
+
+    ``inactive_since`` is when the person went inactive: no identity of theirs is still active at its IdP.
+    """
 
     id: str
     status: PersonStatus
@@ -101,6 +109,7 @@ class Person:
     profile: Profile
     created_at: datetime
     merged_into: str | None = None
+    inactive_since: datetime | None = None
 
     def __post_init__(self) -> None:
         if not is_person_id(self.id):
@@ -108,6 +117,8 @@ class Person:
         object.__setattr__(self, "status", PersonStatus(self.status))
         if self.created_at.tzinfo is None:
             raise ValueError("created_at must be timezone-aware")
+        if self.inactive_since is not None and self.inactive_since.tzinfo is None:
+            raise ValueError("inactive_since must be timezone-aware")
         if self.merged_into is not None and (not is_person_id(self.merged_into) or self.merged_into == self.id):
             raise ValueError("merged_into names another person's id")
 
@@ -119,3 +130,14 @@ class Link:
     target: LinkTarget
     provenance: Provenance
     linked_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class IdentityState:
+    """An identity's claim as an IdP import reads it: the person holding it, whether the IdP still has it active, and
+    the fingerprint of the profile last imported from it."""
+
+    identity: Identity
+    person_id: str | None
+    active: bool
+    fingerprint: str | None

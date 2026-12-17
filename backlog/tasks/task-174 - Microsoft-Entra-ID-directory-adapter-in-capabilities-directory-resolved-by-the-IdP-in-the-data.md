@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-10-28T14:14:00Z'
+updated_date: '2026-12-17T19:05:00Z'
 labels:
   - workplace-systems
   - capabilities
@@ -35,3 +36,9 @@ Unscheduled; build when Entra becomes a trusted IdP, beside Google or instead of
 - [ ] #4 decisions/authorization.md, people-and-accounts.md and workplace-systems.md record the adapter and how it is selected
 - [ ] #5 ruff, mypy (no new errors), pytest tests --ignore=tests/smoke, make check-import-contracts and make check-settings-key-ownership pass
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17 (TASK-83.5): DirectoryUser now carries tenant_id, org_unit_path, archived, is_guest and manager_email (neutral names). The Entra adapter maps tid, None, False, userType Guest; Graph's manager is an id, so add manager_user_id additively and have the people import prefer it over manager_email.
+<!-- SECTION:NOTES:END -->

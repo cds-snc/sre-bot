@@ -2,7 +2,7 @@
 
 from inspect import signature
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import ANY, MagicMock
 
 import httplib2
 import pytest
@@ -351,6 +351,7 @@ class TestListUsers:
             customer="my_customer",
             maxResults=1,
             query="name:User",
+            fields=ANY,
         )
 
     def test_returns_empty_list_when_limit_is_non_positive(self, provider, google_service):
@@ -397,6 +398,7 @@ class TestListUsers:
             customer="my_customer",
             maxResults=500,
             query=None,
+            fields=ANY,
         )
 
     def test_limit_stops_before_fetching_the_next_page(self, provider, google_service):
@@ -532,6 +534,100 @@ class TestListUsers:
         # Assert
         assert not result.is_success
         assert result.error_code == "DIRECTORY_USERS_PAYLOAD_INVALID"
+
+    def test_maps_tenant_org_unit_archive_guest_and_manager_fields(self, provider, google_service):
+        """The import's fields come through: customer id, org unit, archived, guest flag and the manager's email."""
+        # Arrange
+        google_service.users.return_value.list.return_value = _request(
+            {
+                "users": [
+                    {
+                        "primaryEmail": "user1@example.com",
+                        "id": "user-1",
+                        "customerId": "C0abc123",
+                        "orgUnitPath": "/Staff/SRE",
+                        "suspended": False,
+                        "archived": True,
+                        "isGuestUser": False,
+                        "relations": [
+                            {"type": "assistant", "value": "helper@example.com"},
+                            {"type": "manager", "value": " Boss@Example.com "},
+                        ],
+                    }
+                ]
+            }
+        )
+
+        # Act
+        result = provider.list_users()
+
+        # Assert
+        assert result.is_success
+        user = result.data[0]
+        assert user.tenant_id == "C0abc123"
+        assert user.org_unit_path == "/Staff/SRE"
+        assert user.archived is True
+        assert user.is_guest is False
+        assert user.manager_email == "boss@example.com"
+
+    def test_absent_import_fields_default_to_none_and_false(self, provider, google_service):
+        """A record without the optional fields maps to no tenant, no org unit, not archived, not a guest, no manager."""
+        # Arrange
+        google_service.users.return_value.list.return_value = _request(
+            {"users": [{"primaryEmail": "user1@example.com", "id": "user-1", "relations": [{"type": "spouse"}]}]}
+        )
+
+        # Act
+        result = provider.list_users()
+
+        # Assert
+        user = result.data[0]
+        assert (user.tenant_id, user.org_unit_path, user.archived, user.is_guest, user.manager_email) == (
+            None,
+            None,
+            False,
+            False,
+            None,
+        )
+
+    def test_a_guest_account_is_flagged(self, provider, google_service):
+        """Google lists guest accounts by default; isGuestUser marks them."""
+        # Arrange
+        google_service.users.return_value.list.return_value = _request(
+            {"users": [{"primaryEmail": "guest@example.com", "id": "user-g", "isGuestUser": True}]}
+        )
+
+        # Act
+        result = provider.list_users()
+
+        # Assert
+        assert result.data[0].is_guest is True
+
+    def test_listing_asks_only_for_the_fields_it_maps(self, provider, google_service):
+        """The partial-response mask names every key the mapping reads, and no other user field."""
+        # Arrange
+        _install_pages(google_service.users.return_value, "users", [[]])
+
+        # Act
+        provider.list_users()
+
+        # Assert
+        fields = google_service.users.return_value.list.call_args.kwargs["fields"]
+        assert fields.startswith("nextPageToken,users(")
+        for key in (
+            "id",
+            "primaryEmail",
+            "name(fullName,displayName,givenName,familyName)",
+            "suspended",
+            "archived",
+            "isGuestUser",
+            "orgUnitPath",
+            "customerId",
+            "relations(type,value)",
+        ):
+            assert key in fields
+        for unread in ("emails", "phones", "addresses", "customSchemas", "lastLoginTime"):
+            assert unread not in fields
 
     def test_propagates_list_users_error(self, provider, google_service):
         # Arrange

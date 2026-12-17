@@ -219,3 +219,27 @@ def test_seeded_emails_and_aliases_come_back_stripped_lowercased_and_without_dup
     assert found.group_email == "team@example.com"
     assert found.aliases == ("alias@example.com",)
     assert directory.get_user("carol@example.com").data.email == "carol@example.com"  # type: ignore[union-attr]
+
+
+def test_listed_users_carry_the_import_fields_with_the_manager_email_normalised() -> None:
+    """Tenant, org unit, archive and guest flags round-trip; the manager's email is stripped and lowercased like any email."""
+    carol = DirectoryUser(
+        email="carol@example.com",
+        provider_user_id="u-carol",
+        tenant_id="C0abc123",
+        org_unit_path="/Staff",
+        archived=True,
+        is_guest=True,
+        manager_email=" Alice@Example.com ",
+    )
+
+    listed = InMemoryDirectoryProvider(users=[carol]).list_users().data or []
+
+    assert len(listed) == 1
+    assert (listed[0].tenant_id, listed[0].org_unit_path, listed[0].archived, listed[0].is_guest) == (
+        "C0abc123",
+        "/Staff",
+        True,
+        True,
+    )
+    assert listed[0].manager_email == "alice@example.com"

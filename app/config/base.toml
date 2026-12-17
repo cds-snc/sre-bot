@@ -596,3 +596,10 @@ failure_notice_group = ""
 # The people table (decisions/people-and-accounts.md, Records) and how many merged-into tombstones a lookup follows.
 table_name = "sre_bot_people"
 max_merge_hops = 5
+# The Google Directory import: off, dry_run (counts only) or apply; its schedule, lease and guards.
+# The non-human organisational units are an environment value only (PEOPLE__GOOGLE_NON_HUMAN_ORG_UNITS).
+google_import_mode = "off"
+google_import_interval_minutes = 60
+google_import_lease_ttl_seconds = 900
+google_import_max_deactivations = 25
+google_import_max_identities = 20000
