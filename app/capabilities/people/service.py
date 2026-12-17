@@ -178,6 +178,11 @@ class IdentityImport:
         users = listing.data or []
         by_subject = {state.identity.subject: state for state in states.data or () if state.person_id is not None}
         plan = self._plan(users, by_subject, report)
+        if len(by_subject) + len(plan.creates) > self._policy.max_identities:
+            return OperationResult.permanent_error(
+                message=f"the tenant would hold more than {self._policy.max_identities} identities",
+                error_code=ErrorCode.PEOPLE_IDENTITIES_LIMIT_EXCEEDED,
+            )
         if apply:
             await self._apply(plan, by_subject, report)
         else:
@@ -291,7 +296,11 @@ class IdentityImport:
                 return
         for user, profile, key_only in self._refreshes(plan, states, created, report):
             refreshed = await self._people.refresh_profile(
-                self._caller, self._identity(user), profile, fingerprint=fingerprint(profile)
+                self._caller,
+                self._identity(user),
+                profile,
+                fingerprint=fingerprint(profile),
+                known=states.get(user.provider_user_id),
             )
             if refreshed.is_success:
                 if refreshed.data:
@@ -456,7 +465,13 @@ class SlackAccountImport:
             return OperationResult.error(
                 identities.status, identities.message or "the identity read failed", identities.error_code
             )
-        plan = self._plan(members, {state.account.account_id: state for state in accounts.data or ()}, identities.data, report)
+        known = {state.account.account_id: state for state in accounts.data or ()}
+        plan = self._plan(members, known, identities.data, report)
+        if len(known) + len(plan.creates) > self._policy.max_accounts:
+            return OperationResult.permanent_error(
+                message=f"the tenant would hold more than {self._policy.max_accounts} accounts",
+                error_code=ErrorCode.PEOPLE_ACCOUNTS_LIMIT_EXCEEDED,
+            )
         if apply:
             await self._apply(plan, report)
         else:

@@ -351,14 +351,24 @@ async def test_an_enterprise_workspace_keys_accounts_in_its_enterprise() -> None
     assert [state.account.account_id for state in read.data or ()] == ["U0001"]
 
 
-async def test_more_accounts_than_expected_fail_the_run_whole() -> None:
-    world = World(source=None, max_accounts=1)
-    await world.run([_member(1)], source=None)
+async def test_more_stored_accounts_than_expected_fail_the_run_whole() -> None:
+    world = World(source=None)
     await world.run([_member(1), _member(2)], source=None)
+    bounded = World(source=None, max_accounts=1)
+    bounded.records, bounded.people = world.records, world.people
 
-    result = await world.run_result(FakeMembers([_member(1), _member(2), _member(3)]), source=None)
+    result = await bounded.run_result(FakeMembers([_member(1), _member(2)]), source=None)
 
     assert result.error_code == ErrorCode.PEOPLE_ACCOUNTS_LIMIT_EXCEEDED
+
+
+async def test_a_listing_that_would_hold_more_accounts_than_expected_fails_before_any_write() -> None:
+    world = World(source=None, max_accounts=1)
+
+    result = await world.run_result(FakeMembers([_member(1), _member(2), _member(3, bot=True)]), source=None)
+
+    assert result.error_code == ErrorCode.PEOPLE_ACCOUNTS_LIMIT_EXCEEDED
+    assert world.items() == []
 
 
 async def test_the_job_audits_as_its_machine_actor() -> None:

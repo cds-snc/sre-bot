@@ -49,7 +49,8 @@ configured Google tenant through the directory capability's `api.py` and brings 
   the reason, as the bot's job actor (`sre-bot`, `job:people.google_import`).
 - Guard: more deactivations than `[people] google_import_max_deactivations` (25), or a listing that
   keeps nobody, deactivates nobody that run and logs `people_import_deactivation_guard` at WARNING.
-  A failed listing, or more stored identities than `google_import_max_identities`, writes nothing.
+  A failed listing, or more stored identities than `google_import_max_identities` or a listing that
+  would make more, writes nothing. A refresh is guarded on the fingerprint and email key as read.
 - `[people] google_import_mode` is `off` (default: not registered), `dry_run` (one report of counts,
   no write) or `apply`; it runs every `google_import_interval_minutes` (60) under a
   `google_import_lease_ttl_seconds` (900) lease. Each run logs `people_google_import_run` with
@@ -70,7 +71,9 @@ Slack workspace (`users.list`, through `adapters/slack.py`) and keeps account cl
   counted, never stored. A listing carrying Enterprise ids while no Enterprise org is configured
   stops the run with nothing written (aliases: TASK-83.19).
 - A deleted or absent user turns the account inactive (`platform_inactive_since`); a returning one
-  active again. The link stays. Guard: `[people] slack_import_max_deactivations` (25), as above.
+  active again. The link stays and is not flagged (offboarding). Guard:
+  `[people] slack_import_max_deactivations` (25), as above; a listing that would make more than
+  `slack_import_max_accounts` accounts writes nothing; an update is guarded on the claim's `seen_at`.
 - `sso_email`: a full, non-bot member with a confirmed email links to the one active identity
   whose `email_key` matches, when its tenant has a `[[people.sso_email_sources]]` entry (platform,
   tenant, idp, allowed_domains, confirmed_on) confirmed within `sso_email_reconfirm_days` (365) and

@@ -290,6 +290,15 @@ async def test_more_stored_identities_than_expected_fails_the_run() -> None:
     assert result.error_code == ErrorCode.PEOPLE_IDENTITIES_LIMIT_EXCEEDED
 
 
+async def test_a_listing_that_would_hold_more_identities_than_expected_fails_before_any_write() -> None:
+    world = World(max_identities=1)
+
+    result = await world.run_result(InMemoryDirectoryProvider(users=[_user(1), _user(2)]))
+
+    assert result.error_code == ErrorCode.PEOPLE_IDENTITIES_LIMIT_EXCEEDED
+    assert world.items() == []
+
+
 class _RefusingPeople(RecordPeople):
     """The store, refusing to create the person of one identity with the given result."""
 

@@ -175,6 +175,7 @@ FLAG_REASON = "flag_reason"
 FLAGGED_AT = "flagged_at"
 # One item per flagged link, so SRE lists flags with one query: pk FLAG_PARTITION, sk the link's sort key.
 FLAG_PARTITION = "flag#link"
+SEEN_AT = "seen_at"
 PROFILE_ATTRIBUTES = ("display_name", "email", MANAGER_ID)
 LINK_TARGET = "person_link"
 PERSON_TARGET = "person"
@@ -274,6 +275,7 @@ def _account_state_from(platform: Platform, tenant: str, item: dict[str, Any]) -
         provenance=Provenance(provenance) if provenance is not None and provenance in Provenance else None,
         evidence=LinkEvidence(account_key, identity_key) if account_key and identity_key else None,
         flag_reason=FlagReason(flag) if flag is not None and flag in FlagReason else None,
+        seen_at=_text(item, SEEN_AT),
     )
 
 
@@ -570,12 +572,14 @@ class RecordPeople(People):
         return OperationResult.success(data=status)
 
     async def refresh_profile(
-        self, caller: AuditCaller, identity: Identity, profile: Profile, *, fingerprint: str
+        self, caller: AuditCaller, identity: Identity, profile: Profile, *, fingerprint: str, known: IdentityState | None = None
     ) -> OperationResult[bool]:
         """Keep the fingerprint on the claim and, from the person's primary identity, write a changed profile.
 
         Returns whether the profile changed; the change is audited with the changed attributes'
-        names, never their values. ``NOT_FOUND`` when no person holds the identity.
+        names, never their values. ``NOT_FOUND`` when no person holds the identity. With ``known``,
+        the claim as the import read it, the write is guarded on its fingerprint and email key, so
+        a write from a stale read answers ``WRITE_CONFLICT`` and changes nothing.
         """
         holder = await self._holder(identity)
         if not holder.is_success:
@@ -594,7 +598,8 @@ class RecordPeople(People):
                 self._table,
                 claim_key(identity),
                 [SetAttribute(PROFILE_FINGERPRINT, fingerprint), _optional(EMAIL_KEY, _key_value(profile.email))],
-                expected={PERSON_ID: holder.data},
+                expected={PERSON_ID: holder.data}
+                | ({PROFILE_FINGERPRINT: known.fingerprint, EMAIL_KEY: known.email_key} if known is not None else {}),
             )
         ]
         stored, wanted = _profile_values(person.profile), _profile_values(profile)
@@ -660,12 +665,13 @@ class RecordPeople(People):
         """Write an account's claim with the attributes the platform listed, never touching who holds it.
 
         ``known`` is the claim as read: absent, a new unlinked claim is created; present, its
-        attributes and platform state are updated, with the day it turned inactive. Not audited: the
+        attributes and platform state are updated, with the day it turned inactive, guarded on the
+        claim's ``seen_at`` as read, so a write from a stale read answers ``WRITE_CONFLICT``. Not audited: the
         claim mirrors the platform's directory, and the import reports counts (decisions/observability.md).
         """
         now = self._clock().isoformat()
         if known is None:
-            item: dict[str, Any] = {**claim_key(account), MEMBERSHIP: membership.value, PLATFORM_ACTIVE: active, "seen_at": now}
+            item: dict[str, Any] = {**claim_key(account), MEMBERSHIP: membership.value, PLATFORM_ACTIVE: active, SEEN_AT: now}
             item |= {name: value for name, value in (("display_name", display_name), ("email", email)) if value}
             if not active:
                 item[PLATFORM_INACTIVE_SINCE] = now
@@ -676,13 +682,14 @@ class RecordPeople(People):
                 _optional("email", email),
                 SetAttribute(MEMBERSHIP, membership.value),
                 SetAttribute(PLATFORM_ACTIVE, active),
-                SetAttribute("seen_at", now),
+                SetAttribute(SEEN_AT, now),
             ]
             if active:
                 changes.append(RemoveAttribute(PLATFORM_INACTIVE_SINCE))
             elif known.active:
                 changes.append(SetAttribute(PLATFORM_INACTIVE_SINCE, now))
-            written = await self._write([UpdateRecord(self._table, claim_key(account), changes)])
+            guard = {SEEN_AT: known.seen_at}
+            written = await self._write([UpdateRecord(self._table, claim_key(account), changes, expected=guard)])
         if not written.is_success:
             return _relay(written)
         if written.data is not None and not written.data.committed:

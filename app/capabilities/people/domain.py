@@ -235,7 +235,11 @@ class LinkEvidence:
 
 @dataclass(frozen=True, slots=True)
 class AccountState:
-    """An account's claim as an import reads it: its holder, platform state and attributes, and its link's basis."""
+    """An account's claim as an import reads it: its holder, platform state and attributes, and its link's basis.
+
+    ``seen_at`` is when an import last wrote the claim; the next update is guarded on it, so a run
+    writing from a stale read conflicts instead of overwriting a newer one.
+    """
 
     account: Account
     person_id: str | None
@@ -246,6 +250,7 @@ class AccountState:
     provenance: Provenance | None = None
     evidence: LinkEvidence | None = None
     flag_reason: FlagReason | None = None
+    seen_at: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

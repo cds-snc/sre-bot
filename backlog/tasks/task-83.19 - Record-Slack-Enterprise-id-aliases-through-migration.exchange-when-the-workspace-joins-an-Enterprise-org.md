@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T20:21:00Z'
+updated_date: '2026-12-17T21:41:00Z'
 labels:
   - identity
 dependencies:
@@ -33,3 +34,9 @@ A Slack user id changes when a workspace joins an Enterprise org; the org-wide i
 - [ ] #4 The task records whether the Enterprise Audit Logs SSO events are adopted as a tripwire for the sso_email source confirmation, with the scope and token they need
 - [ ] #5 Full test suite, ruff and mypy pass
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17 (#2044 review): with an Enterprise org configured the Slack import accepts every member of the org, the account tenant being the org; a member's team_id can name another workspace of the org. Decide here whether to narrow it to the bot's workspace (enterprise_user.teams) before an Enterprise org is configured.
+<!-- SECTION:NOTES:END -->

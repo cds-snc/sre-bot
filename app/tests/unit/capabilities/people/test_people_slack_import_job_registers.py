@@ -4,7 +4,9 @@ Registration runs the plugin's hookimpl against a recording registry whose scope
 service mapping (configured systems, the in-memory records store), with the mode set through its
 environment name. A run uses the same scopes and a fake member listing, and structlog's capture
 shows the single report it logs holds counts, never an email, a name or a Slack id. A listing slower
-than the run's deadline is cut off and logged, for this job and for the Google import alike.
+than the run's deadline is cut off and logged, for this job and for the Google import alike; the
+cut-off run returns only once the call already running in a worker thread has finished, so the job
+never returns, logs or lets its lease go while that call can still write.
 """
 
 import asyncio
@@ -150,17 +152,22 @@ def test_a_slack_run_past_its_deadline_is_cut_off_and_logged() -> None:
 
 
 class _SlowDirectory(InMemoryDirectoryProvider):
+    finished = False
+
     def list_users(self, *args: Any, **kwargs: Any) -> Any:
         time.sleep(0.3)
+        self.finished = True
         return super().list_users(*args, **kwargs)
 
 
-def test_a_google_run_past_its_deadline_is_cut_off_and_logged() -> None:
+def test_a_google_run_past_its_deadline_returns_only_after_its_in_flight_call_and_is_logged() -> None:
     scopes = _scopes(tenants={WorkplaceSystem.GOOGLE: "C0123abc"})
+    directory = _SlowDirectory(users=[])
 
     with capture_logs() as logs:
-        run_google_import(scopes, apply=True, directory=_SlowDirectory(users=[]), deadline_s=0.05)
+        run_google_import(scopes, apply=True, directory=directory, deadline_s=0.05)
 
+    assert directory.finished
     (timed_out,) = [log for log in logs if log["event"] == "people_google_import_timed_out"]
     assert timed_out["log_level"] == "error"
 

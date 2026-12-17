@@ -148,3 +148,17 @@ async def test_an_admin_link_on_an_imported_account_keeps_its_attributes(harness
     assert linked.is_success
     state = await _state(harness)
     assert (state.person_id, state.display_name, state.email) == (alice.id, "Alice", "alice@example.test")
+
+
+async def test_an_account_update_from_a_stale_read_conflicts_and_keeps_the_newer_attributes(harness: PeopleHarness) -> None:
+    await _save(harness)
+    stale = await _state(harness)
+    await _save(harness, display_name="Alice B")
+    before = harness.items()
+
+    late = await harness.people.save_account(
+        SLACK_ALICE, display_name="Alice", email=None, membership=SlackMembership.MEMBER, active=False, known=stale
+    )
+
+    assert late.error_code == ErrorCode.WRITE_CONFLICT
+    assert harness.items() == before
