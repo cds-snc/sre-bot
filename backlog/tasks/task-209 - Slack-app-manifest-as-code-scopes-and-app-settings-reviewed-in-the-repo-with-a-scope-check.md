@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-10T14:55:00Z'
-updated_date: '2026-12-15T23:05:00Z'
+updated_date: '2026-12-17T20:21:00Z'
 labels:
   - slack
   - platform
@@ -112,4 +112,6 @@ Change notice: a contributor notice (no action needed) about the new check and t
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-15 (human): plan v2 approved (Q1b yes); implementation deferred until doc-11's Work queue and Configuration tail and doc-15's coordinated-incidents map are done (doc-11 Deferred section). Reason: the manifest as code is optional next to the incident scope; TASK-208's pin uses the human Slack app step (pins:write, then reinstall) meanwhile. Status stays To Do; neither lane takes it until the human re-queues it.
+
+2026-12-17 (TASK-83.6 plan v2, human-approved): the method-to-scope map gains users.list (the users read scope, and the users email read scope for profile.email); TASK-83.19 may add migration.exchange.
 <!-- SECTION:NOTES:END -->

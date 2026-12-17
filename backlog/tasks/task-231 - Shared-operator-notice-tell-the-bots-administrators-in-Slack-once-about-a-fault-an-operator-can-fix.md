@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T18:45:00Z'
+updated_date: '2026-12-17T20:21:00Z'
 labels:
   - observability
 dependencies:
@@ -27,3 +28,9 @@ Scheduled jobs meet faults that an operator fixes with a configuration change: t
 - [ ] #4 Oncall's handover failure notice and the people import's deactivation guard both use it; oncall's own failure_notice settings are deleted with their callers
 - [ ] #5 observability.md records the operator-notice rule
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17 (TASK-83.6 plan v2, human-approved): further notice sources: new flagged sso_email links (once per flag), the Slack import's deactivation guard, and an sso_email source past its reconfirm date.
+<!-- SECTION:NOTES:END -->

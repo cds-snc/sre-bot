@@ -4,7 +4,7 @@ title: Scrub inactive people's profile attributes after the retention period
 status: To Do
 assignee: []
 created_date: '2026-12-09T21:11:00Z'
-updated_date: '2026-12-17T19:05:00Z'
+updated_date: '2026-12-17T20:21:00Z'
 labels:
   - identity
 dependencies:
@@ -44,4 +44,6 @@ The scrub is a Tier-2 job of the people capability, behind a setting that defaul
 2026-12-17 (TASK-83.4 plan v1, human-approved): Person carries status, profile (display_name, email) and created_at from 83.4; this task adds inactive_since (if 83.5 has not) and the last administrative use, each an optional attribute read tolerantly.
 
 2026-12-17 (TASK-83.5): Person.inactive_since exists (set when the last active identity goes inactive, cleared on reactivation); the import never counts as administrative use; a reactivated person's profile is refreshed by the next import run.
+
+2026-12-17 (TASK-83.6 plan v2, human-approved): the scrub also covers account claims' display_name and email for inactive people and for inactive unlinked accounts (platform_inactive_since), identity claims' email_key, and the evidence pairs on links. An unsalted email hash is personal data (EDPB Guidelines 01/2025, FTC 2024-07-24, OPC PIPEDA-2026-001).
 <!-- SECTION:NOTES:END -->

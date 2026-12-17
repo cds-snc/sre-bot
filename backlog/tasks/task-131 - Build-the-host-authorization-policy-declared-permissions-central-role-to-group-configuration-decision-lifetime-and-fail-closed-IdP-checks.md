@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-25 19:43
-updated_date: '2026-12-09T19:06:00Z'
+updated_date: '2026-12-17T21:08:00Z'
 labels:
   - architecture
   - security
@@ -64,6 +64,8 @@ The task-planner must decompose this under the single-PR size gate. A likely spl
 2026-12-07 (TASK-37.6.1 plan v2, human-approved): split into TASK-131.1 (contract, declaration hookspec, deny-by-default policy, role map with machine principals, membership port; row 22.6c) and TASK-131.2 (Directory hasMember, lifetime, IdP-outage rule, production role; row 22.6g), both taken by Lane B. Moving the Backstage access routes off scopes stays here. Interim until TASK-83: membership is checked by the IdP-asserted email.
 
 2026-12-08 (TASK-28.5, human-approved Q1): whether the access domain refusals (SELF_APPROVAL_DENIED, APPROVER_NOT_AUTHORIZED, CANCELLATION_NOT_AUTHORIZED, DELEGATED_ACTOR_NOT_AUTHORIZED, PERMANENT_ERROR today, 400 by the problem map) become UNAUTHORIZED PERMISSION_DENIED (403) is decided when those routes move to permissions, here or in TASK-88. Permission ids follow authorization.md (lowercase dotted, root access: access.request, access.approve, ...).
+
+2026-12-17 (TASK-83.6 implementation decisions I1-I9, human-approved) (I7): the Google tenant is named two ways: by customer id in configuration.md:21, ConfiguredSystems and people identity claims, and by primary domain in authorization.md:38 and server/security/settings.py GroupEntry.tenant; workplace-systems.md:42 calls domain names aliases. Reconcile here or record why authorization keeps the domain.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

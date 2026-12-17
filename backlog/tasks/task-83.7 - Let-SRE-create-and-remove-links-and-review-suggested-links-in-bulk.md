@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-17T16:43:00Z'
+updated_date: '2026-12-17T21:08:00Z'
 labels:
   - identity
 dependencies:
@@ -52,4 +52,8 @@ Who counts as SRE is an IdP-group access policy (TASK-129). The interface (a Sla
 2026-12-17 (TASK-83.3 plan D8, human): write_atomically has Put and Update only. Removing a link removes a claim and a link together, so this task adds a guarded delete to the atomic write (or keeps the claim with person_id cleared and the link marked removed; decide at planning). TASK-83.14's unjoin reuses it.
 
 2026-12-17 (TASK-83.4 plan v1, human-approved): D5 soft removal replaces the guarded delete in write_atomically: unlink is one atomic write that clears the claim's person_id with expected={person_id: <person>} and marks the link removed (removed_at, removed_provenance); re-linking takes over a cleared claim with Expected({person_id: None}). No records-contract change here (supersedes the 83.3 D8 cascade note). If the authorization verdict cache needs a signal on unlink or join, its hookspec (the people capability's first) lands here.
+
+2026-12-17 (TASK-83.6 plan v2, human-approved): flags are a flag_reason and flagged_at on the link plus an item pk flag#link, sk the account's claim key, so listing flags is one query and a join moves nothing for them. A flag clears itself when the evidence agrees again (people.link.unflag); keeping a flagged link records the current evidence pair (account email_key, identity email_key) on the link, so only a new divergence flags again; removing it unlinks. Homes: no stored default exists; a home item is only SRE's explicit override (like SCIM's optional primary), and the default is derived from links. Guests and invited users are stored as unlinked accounts (accounts_in) for SRE to link.
+
+2026-12-17 (TASK-83.6 implementation decisions I1-I9, human-approved): store.py reaches about 970 lines with TASK-83.6. Start this task with a move-only PR splitting store.py, which first needs store.py added to grows_into_package in decisions/feature-packages.md and bin/package_layout.toml (they change together). Alias-address matches, if ever added, are suggestions here (AC #2), never automatic links.
 <!-- SECTION:NOTES:END -->
