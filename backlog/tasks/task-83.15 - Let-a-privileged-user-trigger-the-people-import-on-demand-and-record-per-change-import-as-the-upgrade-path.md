@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-25 19:59
-updated_date: '2026-12-17T19:05:00Z'
+updated_date: '2026-12-17T20:21:00Z'
 labels:
   - identity
 milestone: m-4
@@ -45,4 +45,6 @@ Per-change import is recorded, not built: the Directory API users.watch push cha
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-17 (TASK-83.5): the on-demand trigger calls the same body (capabilities/people/providers.py build_google_import(...).run(apply=...)) under the scheduler's lease name scheduler:people.google_import, and audits as the requesting person, not job_caller (observability.md).
+
+2026-12-17 (TASK-83.6 plan v2, human-approved): TASK-83.6 adds a second import, people.slack_import, with the same body shape (build_slack_import(...).run(apply=...)) under lease scheduler:people.slack_import; decide here whether the on-demand trigger covers both imports, each under its own lease.
 <!-- SECTION:NOTES:END -->

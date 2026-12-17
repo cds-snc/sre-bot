@@ -16,10 +16,12 @@ from capabilities.audit.api import AuditSurface
 from capabilities.directory.adapters.in_memory import InMemoryDirectoryProvider
 from capabilities.directory.api import DirectoryUser
 from capabilities.people.api import Identity, IdentityProvider, Person, PersonStatus, Provenance
+from capabilities.people.domain import EmailKey
 from capabilities.people.service import GOOGLE_IMPORT_JOB, IdentityImport, ImportPolicy, ImportReport
-from capabilities.people.store import RecordPeople, people_table
+from capabilities.people.store import RecordPeople, claim_key, people_table
 from contracts.operations import OperationResult, OperationStatus
 from contracts.operations.codes import ErrorCode
+from contracts.records import RemoveAttribute
 from infrastructure.records.in_memory import InMemoryRecordStore
 
 pytestmark = pytest.mark.unit
@@ -288,6 +290,15 @@ async def test_more_stored_identities_than_expected_fails_the_run() -> None:
     assert result.error_code == ErrorCode.PEOPLE_IDENTITIES_LIMIT_EXCEEDED
 
 
+async def test_a_listing_that_would_hold_more_identities_than_expected_fails_before_any_write() -> None:
+    world = World(max_identities=1)
+
+    result = await world.run_result(InMemoryDirectoryProvider(users=[_user(1), _user(2)]))
+
+    assert result.error_code == ErrorCode.PEOPLE_IDENTITIES_LIMIT_EXCEEDED
+    assert world.items() == []
+
+
 class _RefusingPeople(RecordPeople):
     """The store, refusing to create the person of one identity with the given result."""
 
@@ -318,3 +329,48 @@ async def test_a_transient_store_error_stops_the_run() -> None:
 
     assert report.stopped and report.failed == 1
     assert report.created == 0
+
+
+async def test_each_identity_claim_carries_the_key_of_its_email() -> None:
+    world = World()
+
+    await world.run([_user(1)])
+
+    (state,) = (await world.people.identities_in(IdentityProvider.GOOGLE, TENANT, max_items=10)).data or ()
+    assert state.email_key == EmailKey.of("user1@example.test").value  # type: ignore[union-attr]
+
+
+async def test_a_claim_without_an_email_key_gets_one_once_without_an_audit_event() -> None:
+    world = World()
+    await world.run([_user(1)])
+    world.records.update(TABLE, claim_key(_identity(1)), [RemoveAttribute("email_key")])
+    events = len(world.audit.events)
+
+    backfill = await world.run([_user(1)])
+    again = await world.run([_user(1)])
+
+    assert (backfill.email_keyed, backfill.refreshed, again.email_keyed) == (1, 0, 0)
+    assert len(world.audit.events) == events
+    (state,) = (await world.people.identities_in(IdentityProvider.GOOGLE, TENANT, max_items=10)).data or ()
+    assert state.email_key is not None
+
+
+async def test_a_changed_email_moves_the_key_with_the_profile() -> None:
+    world = World()
+    await world.run([_user(1)])
+
+    report = await world.run([_user(1, email="renamed@example.test")])
+
+    assert report.refreshed == 1
+    (state,) = (await world.people.identities_in(IdentityProvider.GOOGLE, TENANT, max_items=10)).data or ()
+    assert state.email_key == EmailKey.of("renamed@example.test").value  # type: ignore[union-attr]
+
+
+async def test_a_dry_run_counts_the_claims_it_would_key() -> None:
+    world = World()
+    await world.run([_user(1)])
+    world.records.update(TABLE, claim_key(_identity(1)), [RemoveAttribute("email_key")])
+
+    report = await world.run([_user(1)], apply=False)
+
+    assert report.email_keyed == 1

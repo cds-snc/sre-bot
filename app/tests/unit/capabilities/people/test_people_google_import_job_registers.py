@@ -107,9 +107,8 @@ def test_without_a_google_tenant_the_job_is_not_registered_and_says_why(monkeypa
         plugin.register_background_jobs(registry)
 
     assert registry.registrations == []
-    assert {"event": "people_google_import_not_registered", "reason": "no_google_tenant", "log_level": "warning"}.items() <= logs[
-        -1
-    ].items()
+    (logged,) = [log for log in logs if log["event"] == "people_google_import_not_registered"]
+    assert (logged["reason"], logged["log_level"]) == ("no_google_tenant", "warning")
 
 
 def _user(n: int, **fields: Any) -> DirectoryUser:

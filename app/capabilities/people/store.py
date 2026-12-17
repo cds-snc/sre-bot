@@ -33,7 +33,16 @@ from capabilities.people.api import (
     Profile,
     Provenance,
 )
-from capabilities.people.domain import IdentityState, is_person_id, new_person_id
+from capabilities.people.domain import (
+    AccountState,
+    EmailKey,
+    FlagReason,
+    IdentityState,
+    LinkEvidence,
+    SlackMembership,
+    is_person_id,
+    new_person_id,
+)
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
@@ -151,6 +160,22 @@ MANAGER_ID = "manager_id"
 IDP_ACTIVE = "idp_active"
 IDP_INACTIVE_SINCE = "idp_inactive_since"
 PROFILE_FINGERPRINT = "profile_fingerprint"
+# On an identity claim: the key of the identity's email (EmailKey), which an sso_email match reads.
+EMAIL_KEY = "email_key"
+# On an account claim: the platform's attributes as an import last read them, whether the platform
+# still has the account active (absent counts as active) and since when not, and, once linked by
+# sso_email, the link's provenance, its evidence and any open flag (mirrored on the link).
+PLATFORM_ACTIVE = "platform_active"
+PLATFORM_INACTIVE_SINCE = "platform_inactive_since"
+MEMBERSHIP = "membership"
+LINK_PROVENANCE = "provenance"
+EVIDENCE_ACCOUNT_KEY = "evidence_account_key"
+EVIDENCE_IDENTITY_KEY = "evidence_identity_key"
+FLAG_REASON = "flag_reason"
+FLAGGED_AT = "flagged_at"
+# One item per flagged link, so SRE lists flags with one query: pk FLAG_PARTITION, sk the link's sort key.
+FLAG_PARTITION = "flag#link"
+SEEN_AT = "seen_at"
 PROFILE_ATTRIBUTES = ("display_name", "email", MANAGER_ID)
 LINK_TARGET = "person_link"
 PERSON_TARGET = "person"
@@ -218,12 +243,49 @@ def _state_from(idp: IdentityProvider, tenant: str, item: dict[str, Any]) -> Ide
     """The identity state a claim item holds; raises ``ValueError`` on an empty subject."""
     holder = item.get(PERSON_ID)
     fingerprint = item.get(PROFILE_FINGERPRINT)
+    email_key = item.get(EMAIL_KEY)
     return IdentityState(
         identity=Identity(idp, tenant, unquote(str(item.get(SORT, "")))),
         person_id=holder if isinstance(holder, str) else None,
         active=item.get(IDP_ACTIVE) is not False,
         fingerprint=fingerprint if isinstance(fingerprint, str) else None,
+        email_key=email_key if isinstance(email_key, str) else None,
     )
+
+
+def _text(item: dict[str, Any], name: str) -> str | None:
+    value = item.get(name)
+    return value if isinstance(value, str) and value else None
+
+
+def _account_state_from(platform: Platform, tenant: str, item: dict[str, Any]) -> AccountState:
+    """The account state a claim item holds; raises ``ValueError`` on an empty account id."""
+    account_id = unquote(str(item.get(SORT, "")))
+    if not account_id:
+        raise ValueError("an account claim names its account")
+    membership, provenance, flag = _text(item, MEMBERSHIP), _text(item, LINK_PROVENANCE), _text(item, FLAG_REASON)
+    account_key, identity_key = _text(item, EVIDENCE_ACCOUNT_KEY), _text(item, EVIDENCE_IDENTITY_KEY)
+    return AccountState(
+        account=Account(platform.value, tenant, account_id),
+        person_id=_text(item, PERSON_ID),
+        active=item.get(PLATFORM_ACTIVE) is not False,
+        display_name=_text(item, "display_name"),
+        email=_text(item, "email"),
+        membership=SlackMembership(membership) if membership is not None and membership in SlackMembership else None,
+        provenance=Provenance(provenance) if provenance is not None and provenance in Provenance else None,
+        evidence=LinkEvidence(account_key, identity_key) if account_key and identity_key else None,
+        flag_reason=FlagReason(flag) if flag is not None and flag in FlagReason else None,
+        seen_at=_text(item, SEEN_AT),
+    )
+
+
+def _key_value(email: str | None) -> str | None:
+    key = EmailKey.of(email)
+    return key.value if key else None
+
+
+def _optional(name: str, value: str | None) -> SetAttribute | RemoveAttribute:
+    return SetAttribute(name, value) if value else RemoveAttribute(name)
 
 
 class RecordPeople(People):
@@ -269,7 +331,9 @@ class RecordPeople(People):
         item |= _profile_values(profile)
         writes = [
             PutRecord(self._table, item, MustNotExist()),
-            *self._link_writes(person.id, identity, Provenance.IDP, now, fingerprint=fingerprint),
+            *self._link_writes(
+                person.id, identity, Provenance.IDP, now, fingerprint=fingerprint, email_key=EmailKey.of(profile.email)
+            ),
         ]
         claim_target = AuditTarget(kind="identity", id=link_sort(identity))
         written = await self._write(writes)
@@ -296,7 +360,13 @@ class RecordPeople(People):
         live_person = UpdateRecord(
             self._table, person_key(person_id), [SetAttribute("updated_at", now.isoformat())], expected={MERGED_INTO: None}
         )
-        written = await self._write([live_person, *self._link_writes(person_id, target, provenance, now)])
+        exists = False
+        if isinstance(target, Account):
+            read = await asyncio.to_thread(self._records.get, self._table, claim_key(target))
+            if not read.is_success and read.status is not OperationStatus.NOT_FOUND:
+                return _relay(read)
+            exists = read.is_success and read.data is not None
+        written = await self._write([live_person, *self._link_writes(person_id, target, provenance, now, claim_exists=exists)])
         if not written.is_success:
             await self._record(caller, "people.link.create", audit_target, AuditOutcome.FAILED, _audit_code(written.error_code))
             return _relay(written)
@@ -502,12 +572,14 @@ class RecordPeople(People):
         return OperationResult.success(data=status)
 
     async def refresh_profile(
-        self, caller: AuditCaller, identity: Identity, profile: Profile, *, fingerprint: str
+        self, caller: AuditCaller, identity: Identity, profile: Profile, *, fingerprint: str, known: IdentityState | None = None
     ) -> OperationResult[bool]:
         """Keep the fingerprint on the claim and, from the person's primary identity, write a changed profile.
 
         Returns whether the profile changed; the change is audited with the changed attributes'
-        names, never their values. ``NOT_FOUND`` when no person holds the identity.
+        names, never their values. ``NOT_FOUND`` when no person holds the identity. With ``known``,
+        the claim as the import read it, the write is guarded on its fingerprint and email key, so
+        a write from a stale read answers ``WRITE_CONFLICT`` and changes nothing.
         """
         holder = await self._holder(identity)
         if not holder.is_success:
@@ -525,8 +597,9 @@ class RecordPeople(People):
             UpdateRecord(
                 self._table,
                 claim_key(identity),
-                [SetAttribute(PROFILE_FINGERPRINT, fingerprint)],
-                expected={PERSON_ID: holder.data},
+                [SetAttribute(PROFILE_FINGERPRINT, fingerprint), _optional(EMAIL_KEY, _key_value(profile.email))],
+                expected={PERSON_ID: holder.data}
+                | ({PROFILE_FINGERPRINT: known.fingerprint, EMAIL_KEY: known.email_key} if known is not None else {}),
             )
         ]
         stored, wanted = _profile_values(person.profile), _profile_values(profile)
@@ -554,6 +627,168 @@ class RecordPeople(People):
         if changed:
             await self._record(caller, "people.person.update", target, AuditOutcome.APPLIED, reason=reason)
         return OperationResult.success(data=bool(changed))
+
+    async def accounts_in(self, platform: Platform, tenant: str, *, max_items: int) -> OperationResult[tuple[AccountState, ...]]:
+        """Every account claimed in the platform tenant, linked or not, with its attributes and link basis.
+
+        One query on the tenant's claim partition, strongly consistent; more than ``max_items``
+        claims fail with ``PEOPLE_ACCOUNTS_LIMIT_EXCEEDED`` rather than a truncated list.
+        """
+        platform = Platform(platform)
+        partition = _join(ACCOUNT_PREFIX, platform.value, _part(tenant))
+        read = await asyncio.to_thread(self._records.query, self._table, RecordQuery(partition=partition, limit=max_items + 1))
+        if not read.is_success:
+            return _relay(read)
+        items = list(read.data or [])
+        if len(items) > max_items:
+            return OperationResult.permanent_error(
+                message=f"the tenant holds more than {max_items} accounts", error_code=ErrorCode.PEOPLE_ACCOUNTS_LIMIT_EXCEEDED
+            )
+        states: list[AccountState] = []
+        for item in items:
+            try:
+                states.append(_account_state_from(platform, tenant, item))
+            except ValueError:
+                logger.warning(LINK_RECORD_UNREADABLE, partition=item.get(PARTITION), sort=item.get(SORT))
+        return OperationResult.success(data=tuple(states))
+
+    async def save_account(
+        self,
+        account: Account,
+        *,
+        display_name: str | None,
+        email: str | None,
+        membership: SlackMembership,
+        active: bool,
+        known: AccountState | None,
+    ) -> OperationResult[None]:
+        """Write an account's claim with the attributes the platform listed, never touching who holds it.
+
+        ``known`` is the claim as read: absent, a new unlinked claim is created; present, its
+        attributes and platform state are updated, with the day it turned inactive, guarded on the
+        claim's ``seen_at`` as read, so a write from a stale read answers ``WRITE_CONFLICT``. Not audited: the
+        claim mirrors the platform's directory, and the import reports counts (decisions/observability.md).
+        """
+        now = self._clock().isoformat()
+        if known is None:
+            item: dict[str, Any] = {**claim_key(account), MEMBERSHIP: membership.value, PLATFORM_ACTIVE: active, SEEN_AT: now}
+            item |= {name: value for name, value in (("display_name", display_name), ("email", email)) if value}
+            if not active:
+                item[PLATFORM_INACTIVE_SINCE] = now
+            written = await self._write([PutRecord(self._table, item, MustNotExist())])
+        else:
+            changes: list[SetAttribute | RemoveAttribute] = [
+                _optional("display_name", display_name),
+                _optional("email", email),
+                SetAttribute(MEMBERSHIP, membership.value),
+                SetAttribute(PLATFORM_ACTIVE, active),
+                SetAttribute(SEEN_AT, now),
+            ]
+            if active:
+                changes.append(RemoveAttribute(PLATFORM_INACTIVE_SINCE))
+            elif known.active:
+                changes.append(SetAttribute(PLATFORM_INACTIVE_SINCE, now))
+            guard = {SEEN_AT: known.seen_at}
+            written = await self._write([UpdateRecord(self._table, claim_key(account), changes, expected=guard)])
+        if not written.is_success:
+            return _relay(written)
+        if written.data is not None and not written.data.committed:
+            return OperationResult.transient_error(
+                message="the account claim changed during the write", error_code=ErrorCode.WRITE_CONFLICT
+            )
+        return OperationResult.success()
+
+    async def link_sso_email(
+        self, caller: AuditCaller, person_id: str, account: Account, evidence: LinkEvidence
+    ) -> OperationResult[Link]:
+        """Link an imported account to the person by sso_email, recording its evidence on the claim and the link.
+
+        One atomic write guarded on a live person and an unheld claim; audited as ``people.link.create``.
+        ``ALREADY_CLAIMED`` when another person holds the account, ``NOT_FOUND`` when the person is gone.
+        """
+        now = self._clock()
+        audit_target = self._link_target(person_id, account)
+        basis = {
+            LINK_PROVENANCE: Provenance.SSO_EMAIL.value,
+            EVIDENCE_ACCOUNT_KEY: evidence.account_key,
+            EVIDENCE_IDENTITY_KEY: evidence.identity_key,
+        }
+        writes: list[RecordWrite] = [
+            UpdateRecord(
+                self._table, person_key(person_id), [SetAttribute("updated_at", now.isoformat())], expected={MERGED_INTO: None}
+            ),
+            UpdateRecord(
+                self._table,
+                claim_key(account),
+                [SetAttribute(PERSON_ID, person_id), SetAttribute("claimed_at", now.isoformat())]
+                + [SetAttribute(name, value) for name, value in basis.items()],
+                expected={PERSON_ID: None},
+            ),
+            PutRecord(
+                self._table,
+                {**link_key(person_id, account), "provenance": Provenance.SSO_EMAIL.value, "linked_at": now.isoformat()}
+                | {name: value for name, value in basis.items() if name != LINK_PROVENANCE},
+            ),
+        ]
+        written = await self._write(writes)
+        if not written.is_success:
+            await self._record(caller, "people.link.create", audit_target, AuditOutcome.FAILED, _audit_code(written.error_code))
+            return _relay(written)
+        conflict = written.data.conflict if written.data is not None else None
+        if conflict is None:
+            await self._record(
+                caller, "people.link.create", audit_target, AuditOutcome.APPLIED, reason=Provenance.SSO_EMAIL.value
+            )
+            return OperationResult.success(data=Link(target=account, provenance=Provenance.SSO_EMAIL, linked_at=now))
+        if conflict.index == 0:
+            await self._record(caller, "people.link.create", audit_target, AuditOutcome.REFUSED, ErrorCode.NOT_FOUND)
+            return _not_found("no such person, or the person was merged into another")
+        await self._record(caller, "people.link.create", audit_target, AuditOutcome.REFUSED, ErrorCode.ALREADY_CLAIMED)
+        return _claimed()
+
+    async def flag_link(self, caller: AuditCaller, person_id: str, account: Account, reason: FlagReason) -> OperationResult[None]:
+        """Flag the person's link to the account for SRE: on the claim, the link and the flag list, in one write.
+
+        Guarded on the holder; the link still resolves. Audited as ``people.link.flag`` with the reason.
+        """
+        return await self._set_flag(caller, person_id, account, FlagReason(reason))
+
+    async def unflag_link(self, caller: AuditCaller, person_id: str, account: Account) -> OperationResult[None]:
+        """Clear the link's flag once its evidence agrees again, in one write; audited as ``people.link.unflag``."""
+        return await self._set_flag(caller, person_id, account, None)
+
+    async def _set_flag(
+        self, caller: AuditCaller, person_id: str, account: Account, reason: FlagReason | None
+    ) -> OperationResult[None]:
+        now = self._clock().isoformat()
+        action = "people.link.flag" if reason is not None else "people.link.unflag"
+        audit_target = self._link_target(person_id, account)
+        flag: list[SetAttribute | RemoveAttribute] = (
+            [SetAttribute(FLAG_REASON, reason.value), SetAttribute(FLAGGED_AT, now)]
+            if reason is not None
+            else [RemoveAttribute(FLAG_REASON), RemoveAttribute(FLAGGED_AT)]
+        )
+        listed: dict[str, Any] = {PARTITION: FLAG_PARTITION, SORT: link_sort(account), PERSON_ID: person_id}
+        listed |= {FLAG_REASON: reason.value, FLAGGED_AT: now} if reason is not None else {"cleared_at": now}
+        writes: list[RecordWrite] = [
+            UpdateRecord(self._table, claim_key(account), flag, expected={PERSON_ID: person_id}),
+            UpdateRecord(self._table, link_key(person_id, account), flag, expected={REMOVED_AT: None}),
+            PutRecord(self._table, listed),
+        ]
+        written = await self._write(writes)
+        reason_text = reason.value if reason is not None else None
+        if not written.is_success:
+            await self._record(
+                caller, action, audit_target, AuditOutcome.FAILED, _audit_code(written.error_code), reason=reason_text
+            )
+            return _relay(written)
+        if written.data is not None and not written.data.committed:
+            await self._record(caller, action, audit_target, AuditOutcome.REFUSED, ErrorCode.WRITE_CONFLICT, reason=reason_text)
+            return OperationResult.transient_error(
+                message="the link or its claim changed during the write", error_code=ErrorCode.WRITE_CONFLICT
+            )
+        await self._record(caller, action, audit_target, AuditOutcome.APPLIED, reason=reason_text)
+        return OperationResult.success()
 
     async def _other_identities(
         self, person_id: str, identity: Identity, now: datetime
@@ -592,13 +827,30 @@ class RecordPeople(People):
         return OperationResult.success(data=(any_active, guards))
 
     def _link_writes(
-        self, person_id: str, target: LinkTarget, provenance: Provenance, now: datetime, *, fingerprint: str | None = None
+        self,
+        person_id: str,
+        target: LinkTarget,
+        provenance: Provenance,
+        now: datetime,
+        *,
+        fingerprint: str | None = None,
+        email_key: EmailKey | None = None,
+        claim_exists: bool = False,
     ) -> list[RecordWrite]:
-        """Put the claim if no person holds it, then put the link; the claim's guard serialises claimants."""
+        """Claim the target if no person holds it, then put the link; the claim's guard serialises claimants.
+
+        An existing claim item (an imported account) is updated, so the attributes it holds stay.
+        """
+        link = {**link_key(person_id, target), "provenance": provenance.value, "linked_at": now.isoformat()}
+        if claim_exists:
+            changes = [SetAttribute(PERSON_ID, person_id), SetAttribute("claimed_at", now.isoformat())]
+            claim_write: RecordWrite = UpdateRecord(self._table, claim_key(target), changes, expected={PERSON_ID: None})
+            return [claim_write, PutRecord(self._table, link)]
         claim = {**claim_key(target), PERSON_ID: person_id, "claimed_at": now.isoformat()}
         if fingerprint:
             claim[PROFILE_FINGERPRINT] = fingerprint
-        link = {**link_key(person_id, target), "provenance": provenance.value, "linked_at": now.isoformat()}
+        if email_key:
+            claim[EMAIL_KEY] = email_key.value
         return [PutRecord(self._table, claim, Expected({PERSON_ID: None})), PutRecord(self._table, link)]
 
     async def _existing_link(self, person_id: str, target: LinkTarget) -> Link | None:
@@ -628,10 +880,12 @@ class RecordPeople(People):
                 logger.warning(LINK_RECORD_UNREADABLE, partition=item.get(PARTITION), sort=item.get(SORT))
             return None
         try:
+            flag = item.get(FLAG_REASON)
             return Link(
                 target=target,
                 provenance=Provenance(item["provenance"]),
                 linked_at=datetime.fromisoformat(item["linked_at"]),
+                flag_reason=FlagReason(flag) if flag is not None else None,
             )
         except KeyError, TypeError, ValueError:
             logger.warning(LINK_RECORD_UNREADABLE, partition=item.get(PARTITION), sort=item.get(SORT))

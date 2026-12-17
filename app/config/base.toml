@@ -629,3 +629,12 @@ google_import_interval_minutes = 60
 google_import_lease_ttl_seconds = 900
 google_import_max_deactivations = 25
 google_import_max_identities = 20000
+# The Slack account import: off, dry_run (counts only) or apply; its schedule, lease and guards.
+slack_import_mode = "off"
+slack_import_interval_minutes = 60
+slack_import_lease_ttl_seconds = 900
+slack_import_max_deactivations = 25
+slack_import_max_accounts = 20000
+# Days an sso_email source's confirmed_on date stays valid. Sources are [[people.sso_email_sources]] entries
+# (platform, tenant, idp, allowed_domains, confirmed_on) in the deployment file; none by default.
+sso_email_reconfirm_days = 365

@@ -3,8 +3,8 @@ id: TASK-83.8
 title: Resolve Slack callers to people at the entry point in shadow mode
 status: To Do
 assignee: []
-created_date: '2026-09-10 16:18'
-updated_date: '2026-10-15 17:47'
+created_date: 2026-09-10 16:18
+updated_date: '2026-12-17T20:21:00Z'
 labels:
   - identity
 dependencies:
@@ -13,7 +13,7 @@ dependencies:
 references:
   - decisions/platform-entrypoints.md
   - decisions/observability.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1632'
+  - https://github.com/cds-snc/sre-bot/issues/1632
 parent_task_id: TASK-83
 priority: medium
 ordinal: 175000
@@ -35,6 +35,12 @@ In shadow mode, handlers receive the resolved person as optional context, but no
 - [ ] #4 A setting disables resolution entirely
 - [ ] #5 Full test suite, ruff and mypy pass
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17 (TASK-83.6 plan v2, human-approved): build the Slack account key with api.py slack_account(tenant, user_id) (configured tenant id, enterprise_user.id when present) and decide eligibility with the shared sso_email decide(); a first-seen account is upserted like the import does (unlinked claim with attributes). Log a flagged link's use from Link.flag_reason. A per-request lookup needs TASK-83.16's GSI.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

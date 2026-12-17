@@ -7,6 +7,7 @@ provisioned table and the merge-hop bound is checked at load.
 
 import os
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -105,6 +106,60 @@ def test_non_human_org_units_come_from_the_environment_only(tmp_path: Path, monk
 def test_a_non_human_org_unit_is_an_absolute_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _install(tmp_path)
     monkeypatch.setenv("PEOPLE__GOOGLE_NON_HUMAN_ORG_UNITS", '["Shared"]')
+
+    with pytest.raises(ConfigurationError):
+        PeopleSettings()
+
+
+def test_the_slack_import_is_off_hourly_with_no_sso_email_source_by_default(tmp_path: Path) -> None:
+    """Without keys the Slack import registers nothing and links nobody; sources are re-confirmed yearly."""
+    _install(tmp_path)
+
+    settings = PeopleSettings()
+
+    assert settings.slack_import_mode is ImportMode.OFF
+    assert settings.slack_import_interval_minutes == 60
+    assert settings.slack_import_lease_ttl_seconds == 900
+    assert settings.slack_import_max_deactivations == 25
+    assert settings.slack_import_max_accounts == 20000
+    assert settings.sso_email_sources == ()
+    assert settings.sso_email_reconfirm_days == 365
+
+
+SOURCE_TABLE = """[people]
+[[people.sso_email_sources]]
+platform = "slack"
+tenant = "T0001"
+idp = "google"
+allowed_domains = ["Example.test", "example.org"]
+confirmed_on = 2026-12-01
+"""
+
+
+def test_an_sso_email_source_is_read_from_an_array_of_tables_with_its_date(tmp_path: Path) -> None:
+    _install(tmp_path, SOURCE_TABLE)
+
+    (source,) = PeopleSettings().sso_email_sources
+
+    assert (source.platform.value, source.tenant, source.idp.value) == ("slack", "T0001", "google")
+    assert source.allowed_domains == ("example.test", "example.org")
+    assert source.confirmed_on == date(2026, 12, 1)
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        SOURCE_TABLE.replace("confirmed_on = 2026-12-01\n", ""),
+        SOURCE_TABLE.replace('["Example.test", "example.org"]', "[]"),
+        SOURCE_TABLE.replace('"Example.test"', '"ada@example.test"'),
+        SOURCE_TABLE.replace('platform = "slack"', 'platform = "irc"'),
+        SOURCE_TABLE + 'confirmed_by = "someone"\n',
+        SOURCE_TABLE + SOURCE_TABLE.removeprefix("[people]\n"),
+    ],
+    ids=["no_date", "no_domain", "address_not_domain", "unknown_platform", "unknown_key", "duplicate"],
+)
+def test_an_sso_email_source_without_a_date_or_domains_or_twice_is_refused(tmp_path: Path, table: str) -> None:
+    _install(tmp_path, table)
 
     with pytest.raises(ConfigurationError):
         PeopleSettings()

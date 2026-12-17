@@ -49,15 +49,48 @@ configured Google tenant through the directory capability's `api.py` and brings 
   the reason, as the bot's job actor (`sre-bot`, `job:people.google_import`).
 - Guard: more deactivations than `[people] google_import_max_deactivations` (25), or a listing that
   keeps nobody, deactivates nobody that run and logs `people_import_deactivation_guard` at WARNING.
-  A failed listing, or more stored identities than `google_import_max_identities`, writes nothing.
+  A failed listing, or more stored identities than `google_import_max_identities` or a listing that
+  would make more, writes nothing. A refresh is guarded on the fingerprint and email key as read.
 - `[people] google_import_mode` is `off` (default: not registered), `dry_run` (one report of counts,
   no write) or `apply`; it runs every `google_import_interval_minutes` (60) under a
   `google_import_lease_ttl_seconds` (900) lease. Each run logs `people_google_import_run` with
-  counts only.
+  counts only. A run is cut off a little before its lease ends and logs
+  `people_google_import_timed_out` at ERROR. Identity claims also carry `email_key` (the trimmed,
+  ASCII-lowercased primary email, hashed and versioned; no key for a non-ASCII email), written on
+  create and refresh and backfilled once; it is never logged.
 
-Homes, unlinked and alias account claims, flagged links, joins and the retention scrub come with the
-tasks that first write them (TASK-83.6, 83.7, 83.14, 83.17). No hookspecs yet: the first hook lands
-with its first consumer.
+### The Slack account import
+
+A scheduled, read-only job (`people.slack_import`, Tier-2 leased) lists every user of the configured
+Slack workspace (`users.list`, through `adapters/slack.py`) and keeps account claims in line:
+
+- An account is `Account.slack(tenant, user_id)`: the configured Slack tenant and the user's
+  `enterprise_user.id` when present, else `id`. Full members, guests and invited users are stored
+  with display name, email and membership, unlinked. Bots (`is_bot`, `is_workflow_bot`, a profile
+  `bot_id`, Slackbot), Slack Connect and other-workspace users, and deleted users never seen are
+  counted, never stored. A listing carrying Enterprise ids while no Enterprise org is configured
+  stops the run with nothing written (aliases: TASK-83.19).
+- A deleted or absent user turns the account inactive (`platform_inactive_since`); a returning one
+  active again. The link stays and is not flagged (offboarding). Guard:
+  `[people] slack_import_max_deactivations` (25), as above; a listing that would make more than
+  `slack_import_max_accounts` accounts writes nothing; an update is guarded on the claim's `seen_at`.
+- `sso_email`: a full, non-bot member with a confirmed email links to the one active identity
+  whose `email_key` matches, when its tenant has a `[[people.sso_email_sources]]` entry (platform,
+  tenant, idp, allowed_domains, confirmed_on) confirmed within `sso_email_reconfirm_days` (365) and
+  the domain is allowed. None, several or a non-ASCII email: no link. Audited
+  `people.link.create` with reason `sso_email`.
+- Each `sso_email` link records its evidence and is re-checked every run: diverged, ambiguous,
+  ineligible or source removed flags it (`flag_reason` on the link, a `flag#link` item, audited
+  `people.link.flag`); it is never moved, and the flag clears when the evidence agrees
+  (`people.link.unflag`).
+- `[people] slack_import_mode` is `off` (default), `dry_run` or `apply`, every
+  `slack_import_interval_minutes` (60) under a `slack_import_lease_ttl_seconds` (900) lease. Each
+  run logs `people_slack_import_run` with counts only; `people_sso_email_source_unconfirmed` warns
+  when the source's confirmation has lapsed.
+
+Homes (only as an explicit override), alias account claims, SRE review of flags, joins and the
+retention scrub come with the tasks that first write them (TASK-83.7, 83.19, 83.14, 83.17). No
+hookspecs yet: the first hook lands with its first consumer.
 
 ## Classification
 

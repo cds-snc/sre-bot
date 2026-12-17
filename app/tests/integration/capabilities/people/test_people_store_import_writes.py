@@ -164,6 +164,18 @@ async def test_a_refresh_from_an_identity_that_is_not_primary_leaves_the_profile
     assert person is not None and person.profile == PROFILE
 
 
+async def test_a_refresh_from_a_stale_read_conflicts_and_keeps_the_newer_claim(harness: PeopleHarness) -> None:
+    await _create(harness, ALICE, fingerprint="v1:old")
+    (stale,) = (await harness.people.identities_in(IdentityProvider.GOOGLE, TENANT, max_items=10)).data or ()
+    assert (await harness.people.refresh_profile(CALLER, ALICE, PROFILE, fingerprint="v1:newer", known=stale)).is_success
+    before = harness.items()
+
+    late = await harness.people.refresh_profile(CALLER, ALICE, PROFILE, fingerprint="v1:late", known=stale)
+
+    assert late.error_code == ErrorCode.WRITE_CONFLICT
+    assert harness.items() == before
+
+
 @pytest.mark.parametrize("write", ["refresh", "deactivate"])
 async def test_an_unclaimed_identity_is_not_found(harness: PeopleHarness, write: str) -> None:
     result: OperationResult[Any]
