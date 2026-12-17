@@ -4,8 +4,9 @@ The script runs for real under bash, as the workflow runs it, with a stub ``aws`
 PATH. The stub answers each describe-services call with the next document of a scripted
 sequence and repeats the last one, so a test sets the states ECS reports poll by poll. The
 poll interval is zero, and the timeout case's budget is zero so its first IN_PROGRESS poll is
-already past the deadline: no test waits on real time. Assertions read the exit status and
-the message the workflow posts to Slack.
+already past the deadline. Only the sleep-bound case waits, one second, against a poll
+interval far longer than the test's own timeout. Assertions read the exit status and the
+message the workflow posts to Slack.
 """
 
 import json
@@ -53,7 +54,7 @@ def _service(task_definition: str, rollout: str, reason: str = "") -> dict[str, 
 
 
 def _run(
-    tmp_path: Path, documents: list[dict[str, object]], registered: str = REGISTERED, timeout: int = 5
+    tmp_path: Path, documents: list[dict[str, object]], registered: str = REGISTERED, timeout: int = 5, poll: int = 0
 ) -> subprocess.CompletedProcess[str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -69,13 +70,13 @@ def _run(
         "STUB_DIR": str(stub_dir),
         "VERIFY_CLUSTER": "sre-bot-cluster",
         "VERIFY_SERVICE": "sre-bot-service",
-        "VERIFY_POLL_SECONDS": "0",
+        "VERIFY_POLL_SECONDS": str(poll),
         "VERIFY_TIMEOUT_SECONDS": str(timeout),
     }
     bash = shutil.which("bash")
     assert bash, "bash is required: the workflow runs the script with it"
     return subprocess.run(  # noqa: S603 - fixed argv, stubbed PATH
-        [bash, str(SCRIPT), registered], env=env, capture_output=True, text=True, timeout=60, check=False
+        [bash, str(SCRIPT), registered], env=env, capture_output=True, text=True, timeout=30, check=False
     )
 
 
@@ -126,3 +127,13 @@ def test_no_registered_revision_fails_without_polling(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "No task definition was registered" in result.stderr
     assert not (tmp_path / "responses" / "count").exists()
+
+
+def test_the_last_sleep_never_passes_the_deadline(tmp_path: Path) -> None:
+    """A one-second budget with a 60-second poll interval ends after about one second, not sixty."""
+    in_progress = _service(REGISTERED, "IN_PROGRESS", "ECS deployment ecs-svc/1 in progress.")
+    result = _run(tmp_path, [in_progress], timeout=1, poll=60)
+
+    assert result.returncode == 1
+    assert "still IN_PROGRESS after 1 s" in result.stderr
+    assert _calls(tmp_path) == 2

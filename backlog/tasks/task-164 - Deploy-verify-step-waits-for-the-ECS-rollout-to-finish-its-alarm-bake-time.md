@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-10-23T18:47:00Z'
-updated_date: '2026-12-17T20:38:00Z'
+updated_date: '2026-12-17T20:51:00Z'
 labels:
   - deployment
   - ci
@@ -116,4 +116,6 @@ Blast radius: the deploy workflow (verify step, a new job after it), a new read-
 - AC #11: edge runs in both CI jobs (kept, not retired).
 - Gates: lint-imports 21 kept; settings-key-ownership, package-shape, test-seams, task-references OK; full mypy 28 errors in 8 files (main baseline), none in changed files; terraform validate OK.
 - Open: the D6 rollback rehearsal after the deploy (deployment.md Rehearsal); task stays In Progress until its Rehearsals row is added.
+
+2026-12-17 Copilot review on #2043 (four threads, all fixed): the post-deploy checks move into the deploy job as its last steps (hold ecs-deploy, judge this run's revision, gated on the verify step's outcome so a failed Slack or Sentinel step never skips them); the post-apply checks move into the apply job (hold terraform-apply; a deploy rolling out inside the window is judged as a rollout and said so); the verify sleep is capped at the remaining budget (test: 1 s budget with a 60 s poll ends after two polls).
 <!-- SECTION:NOTES:END -->

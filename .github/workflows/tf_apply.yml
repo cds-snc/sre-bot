@@ -33,8 +33,6 @@ jobs:
           - module: terraform
 
     runs-on: ubuntu-latest
-    outputs:
-      started: ${{ steps.start.outputs.epoch }}
     steps:
       - name: Checkout
         uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3.7.0
@@ -59,48 +57,29 @@ jobs:
         working-directory: terraform
         run: terragrunt apply --terragrunt-non-interactive -auto-approve
 
-  # The post-deploy checks for the window from the apply's start, after five minutes of runtime; a FAIL verdict
-  # fails the run (decisions/deployment.md, Post-deploy checks). The run logs are public: verdicts and counts only.
-  post-apply-checks:
-    needs: terragrunt-apply
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      contents: read
-    steps:
-      - name: Audit DNS requests
-        uses: cds-snc/dns-proxy-action@db1dcfd7d049041985df926671cae9d356738008 # v1.2.2
-        env:
-          DNS_PROXY_FORWARDTOSENTINEL: "true"
-          DNS_PROXY_LOGANALYTICSWORKSPACEID: ${{ secrets.LOG_ANALYTICS_WORKSPACE_ID }}
-          DNS_PROXY_LOGANALYTICSSHAREDKEY: ${{ secrets.LOG_ANALYTICS_WORKSPACE_KEY }}
-
-      - name: Checkout
-        uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3.7.0
-        with:
-          persist-credentials: false
-
-      - name: Configure aws credentials using OIDC
+      # The post-deploy checks for the window from the apply's start, after five minutes of runtime, inside this job
+      # so a later apply waits for them; a deploy (its own group) that rolls out inside the window is judged as a rollout.
+      # A FAIL verdict fails the run (decisions/deployment.md). The run logs are public: verdicts and counts only.
+      - name: Configure aws credentials for the post-apply checks
+        id: checks-role
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: arn:aws:iam::283582579564:role/sre-bot-checks
           role-session-name: SREBotPostApplyChecks
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Install zsh
-        run: command -v zsh || { sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh; }
-
-      - name: Wait for five minutes of runtime after the apply
-        run: sleep 300
-
       - name: Run the post-apply checks
+        id: post-apply-checks
         env:
-          DEPLOY_CHECKS_SINCE: ${{ needs.terragrunt-apply.outputs.started }}
+          DEPLOY_CHECKS_SINCE: ${{ steps.start.outputs.epoch }}
           DEPLOY_CHECKS_OUT_DIR: ${{ runner.temp }}/deploy-checks
-        run: zsh bin/deploy-checks.zsh post edge
+        run: |
+          command -v zsh || { sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh; }
+          sleep 300
+          zsh bin/deploy-checks.zsh post edge
 
-      - name: Slack Notify Failure
-        if: failure()
+      - name: Slack Notify Post-apply Check Failure
+        if: ${{ failure() && (steps.checks-role.outcome == 'failure' || steps.post-apply-checks.outcome == 'failure') }}
         env:
           SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

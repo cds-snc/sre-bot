@@ -2,7 +2,7 @@
 # Production deploy checks: a baseline before a merge and verification after its deploy. Read-only:
 # describe, get and Logs Insights queries only; no write, registration, update-service or workflow dispatch.
 # Never prints a secret: values stay in local variables and are compared in-process; log samples are masked.
-# The deploy workflow runs post after every deploy (job post-deploy-checks, role sre-bot-checks); a developer runs
+# The deploy and terraform apply workflows run post edge as their jobs' last steps (role sre-bot-checks); a developer runs
 # pre, and post with log samples, by hand (decisions/deployment.md, Post-deploy checks).
 #
 # Usage (from any directory; needs AWS read credentials, and gh auth outside GitHub Actions):
@@ -154,7 +154,10 @@ if [[ $phase == post ]]; then
   # DEPLOY_CHECKS_SINCE (epoch seconds, set after a terraform apply): the window starts there instead, and the boot
   # and configuration summary checks run only if a rollout started inside it.
   booting=1
-  if [[ -n ${DEPLOY_CHECKS_SINCE:-} ]] && (( DEPLOY_CHECKS_SINCE > since )); then since=$DEPLOY_CHECKS_SINCE; booting=0; fi
+  if [[ -n ${DEPLOY_CHECKS_SINCE:-} ]]; then
+    if (( DEPLOY_CHECKS_SINCE > since )); then since=$DEPLOY_CHECKS_SINCE; booting=0
+    else print "a rollout started inside the window (a deploy during the apply): it is judged as a rollout"; fi
+  fi
   print "window_start=$(date -u -d @$since +%FT%TZ)"
 
   if (( booting )); then

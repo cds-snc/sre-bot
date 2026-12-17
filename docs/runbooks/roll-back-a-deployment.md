@@ -69,7 +69,7 @@ The next workflow deploy renders from the latest revision again, so fix the terr
 
 ## Verify
 
-The deploy workflow's `post-deploy-checks` job runs steps 2 and 3 (and checks `/version`, the configuration summary and the edge) after every deploy, rollbacks included, and fails the run on a FAIL verdict; read its job summary. Run `zsh bin/deploy-checks.zsh post [CHECK ...]` by hand only for the log samples behind a verdict or for a change-specific check named in the task's notes; step 4 stays manual.
+The deploy workflow's deploy job runs steps 2 and 3 (and checks `/version`, the configuration summary and the edge) after every deploy, rollbacks included, and fails the run on a FAIL verdict; read the deploy job's summary. Run `zsh bin/deploy-checks.zsh post [CHECK ...]` by hand only for the log samples behind a verdict or for a change-specific check named in the task's notes; step 4 stays manual.
 
 1. The workflow posted its Slack success message, and the run summary shows the expected tag and digest.
 2. One PRIMARY deployment, COMPLETED, running the expected revision:

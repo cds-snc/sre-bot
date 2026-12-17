@@ -45,7 +45,9 @@ while true; do
         exit 1
       fi
       echo "Deployment of ${registered##*/} is IN_PROGRESS after ${elapsed} s (alarm bake time); polling again."
-      sleep "$poll"
+      # Never sleep past the deadline: the last poll happens at the budget's end.
+      remaining=$(( timeout - elapsed ))
+      sleep $(( poll < remaining ? poll : remaining ))
       ;;
     *)
       echo "Deployment of ${registered##*/} is ${rollout}, not COMPLETED. ${reason}" >&2
