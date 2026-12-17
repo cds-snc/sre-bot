@@ -3,10 +3,10 @@ id: TASK-64
 title: >-
   Widen BackgroundJobRegistry and move lease/error-boundary enforcement into the
   scheduler registry (scheduler-as-clock-driven transport)
-status: To Do
+status: Done
 assignee: []
 created_date: 2026-07-28 16:29
-updated_date: '2026-12-15T18:20:00Z'
+updated_date: '2026-12-17T18:01:00Z'
 labels:
   - architecture
   - reliability
@@ -49,13 +49,13 @@ BREAKDOWN GUIDANCE FOR THE PLANNING CODING AGENT: check the single-PR size gate.
 - [x] #3 TASK-6's central _tier2 wrapper in scheduled_tasks.py is deleted; its behavior now lives in the registry adapter
 - [x] #4 The two host-owned jobs (scheduler_heartbeat, integration_healthchecks) register as Tier-1 through the widened path; existing Tier-2 jobs are migrated onto it with no behavior change (tests)
 - [x] #5 The single shared default lease TTL from TASK-6 is retained (removed later by TASK-B); this task does NOT colocate per-job TTLs into feature settings
-- [ ] #6 A Tier-2 lease is held for a minimum time (just under the interval for an interval job, a fixed hold for a daily job; decisions/reliability.md, 2026-11-18): a run that ends before that time keeps the lease until its start plus the minimum hold, through a conditional update under its claim token, never a delete; the TTL stays the maximum hold. A test runs a short job on two simulated replicas whose ticks are about a second apart and asserts a single run per tick.
+- [x] #6 A Tier-2 lease is held for a minimum time (just under the interval for an interval job, a fixed hold for a daily job; decisions/reliability.md, 2026-11-18): a run that ends before that time keeps the lease until its start plus the minimum hold, through a conditional update under its claim token, never a delete; the TTL stays the maximum hold. A test runs a short job on two simulated replicas whose ticks are about a second apart and asserts a single run per tick.
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Tests pass (behavior unchanged for existing jobs; new Protocol shape covered)
-- [ ] #2 A human-approved implementation plan exists on this task (via task-planner) before any implementation PR opens; planner has checked the single-PR size gate and decomposed if needed
+- [x] #1 Tests pass (behavior unchanged for existing jobs; new Protocol shape covered)
+- [x] #2 A human-approved implementation plan exists on this task (via task-planner) before any implementation PR opens; planner has checked the single-PR size gate and decomposed if needed
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -169,6 +169,8 @@ Merging deploys. Wrong hold: a job skips ticks (at worst until the TTL) or runs 
 2026-11-18: ACs #1-#5 verified by TASK-64.1 (implemented, in review once pushed); AC #6 is TASK-64.2.
 
 2026-12-15 (TASK-220): OQ4's 'no first_run parameter' was met, not reversed: the SNS sender-groups refresh needs its first read at start, so register_interval gained run_at_start: bool = False (Tier-1 only, rejected with lease_ttl). The plan line 'No first_run parameter' is superseded; reliability.md Background jobs states the rule.
+
+2026-12-17 (closed with TASK-119's PR, Lane B): AC #6 was delivered by TASK-64.2 (ACs #1-#6, closed 2026-12-14: expire_at, run_if_leased min_hold, the derived hold, the two-replica test); DoD #1 and #2 hold through TASK-64.1 (#1871) and TASK-64.2, each planned and human-approved (2026-11-18). Nothing is left open.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -236,3 +238,9 @@ Correction found: decisions/testing.md:30 makes freezegun the time tool; the pla
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Delivered by TASK-64.1 (#1871: every job registers through the widened registry, _tier2 deleted) and TASK-64.2 (the minimum lease hold); closed with TASK-119's PR.
+<!-- SECTION:FINAL_SUMMARY:END -->

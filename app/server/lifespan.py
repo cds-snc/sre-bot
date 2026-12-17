@@ -10,6 +10,8 @@ from fastapi import FastAPI
 from slack_bolt import App
 from structlog.stdlib import BoundLogger
 
+from capabilities.directory.api import get_directory_provider
+from capabilities.directory.settings import DirectorySettings
 from contracts.configuration import HostInfo
 from contracts.content import ContentCatalogue, ContentLoadError
 from contracts.i18n.resources import I18nResourceSpec
@@ -18,10 +20,6 @@ from contracts.services import ServiceScopeOpener
 from contracts.slack.registrar import SlackCommandRegistrar
 from infrastructure.content.loader import ContentLoader
 from infrastructure.content.settings import ContentSettings, get_content_settings
-from infrastructure.directory import (
-    DirectorySettings,
-    get_directory_provider,
-)
 from infrastructure.i18n import (
     I18nResourceRegistry,
     TranslationService,

@@ -5,8 +5,8 @@ title: >-
   GoogleDirectoryProvider's shared helpers
 status: To Do
 assignee: []
-created_date: '2026-09-10 17:25'
-updated_date: '2026-10-15 17:47'
+created_date: 2026-09-10 17:25
+updated_date: '2026-12-17T17:53:00Z'
 labels:
   - clients
   - cleanup
@@ -15,7 +15,7 @@ dependencies: []
 references:
   - app/infrastructure/directory/google.py
   - decisions/plugin-architecture.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1634'
+  - https://github.com/cds-snc/sre-bot/issues/1634
 priority: low
 ordinal: 182000
 ---
@@ -38,6 +38,12 @@ CHECK BEFORE COLLAPSING: the inline copy returns permanent_error with message 'i
 - [ ] #2 Existing get_group_members tests pass unchanged, including the invalid include_member_types error (same status, message and error_code) and the non-dict item skip
 - [ ] #3 No OAuth scope, request parameter or pagination change in get_group_members
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17 (TASK-119): app/infrastructure/directory/ moved to app/capabilities/directory/. Import DirectoryProvider, the domain types and get_directory_provider() from capabilities.directory.api; the settings class is capabilities.directory.settings ([directory] and DIRECTORY__ unchanged); the Google adapter is capabilities/directory/adapters/google.py and the fake adapters/in_memory.py (InMemoryDirectoryProvider).
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

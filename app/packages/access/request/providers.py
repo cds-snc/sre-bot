@@ -9,7 +9,7 @@ module scope — never bypass providers by instantiating services directly.
 
 from functools import lru_cache
 
-from infrastructure.directory import get_directory_provider
+from capabilities.directory.api import get_directory_provider
 from infrastructure.events import (
     get_event_dispatcher,
 )

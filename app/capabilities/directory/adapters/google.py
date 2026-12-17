@@ -1,23 +1,26 @@
-"""Google Workspace implementation of DirectoryProvider."""
+"""Google Workspace implementation of DirectoryProvider, and the tenant entry it reads with."""
 
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import structlog
 from googleapiclient.errors import HttpError
 
-from contracts.operations import OperationResult
-from infrastructure.directory.models import (
+from capabilities.directory.api import (
     DirectoryGroup,
     DirectoryGroupFailure,
     DirectoryGroupsWithMembers,
     DirectoryGroupWithMembers,
     DirectoryMember,
+    DirectoryProvider,
     DirectoryUser,
     MembershipCheckResult,
 )
-from integrations.google_workspace.client import classify_google_error
+from contracts.operations import OperationResult
+from integrations.google_workspace.client import classify_google_error, get_admin_directory_service
+from integrations.google_workspace.settings import get_google_workspace_settings
 
 if TYPE_CHECKING:
     from googleapiclient._apis.admin.directory_v1 import (
@@ -35,7 +38,7 @@ _MEMBERS_PAGE_SIZE = 200
 _BATCH_MAX_REQUESTS = 100
 
 
-class GoogleDirectoryProvider:
+class GoogleDirectoryProvider(DirectoryProvider):
     """DirectoryProvider backed by Google Workspace Admin SDK Directory API.
 
     Calls the discovery Resource directly via an injected, per-call scoped
@@ -952,3 +955,17 @@ class GoogleDirectoryProvider:
             groups.append(group_result.data)
 
         return OperationResult.success(data=groups)
+
+
+def tenant_directory_access() -> tuple[str, Callable[[list[str]], AdminDirectoryResource]]:
+    """The Google tenant entry's customer id and a per-call scoped Admin Directory service factory.
+
+    The factory delegates to the tenant's delegated user. Without the Google entry there is no key
+    either, so the id is empty and no call ever sends it.
+    """
+    tenant = get_google_workspace_settings().tenant
+    get_service = partial(
+        get_admin_directory_service,
+        delegated_user_email=tenant.delegated_user_email if tenant is not None else None,
+    )
+    return (tenant.customer_id if tenant is not None else "", get_service)

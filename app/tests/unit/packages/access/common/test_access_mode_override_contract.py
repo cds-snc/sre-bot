@@ -2,8 +2,8 @@
 
 from dataclasses import dataclass
 
+from capabilities.directory.api import DirectoryGroup, MembershipCheckResult
 from contracts.operations import OperationResult
-from infrastructure.directory.models import DirectoryGroup, MembershipCheckResult
 from packages.access.catalog.service import CatalogService
 from packages.access.common.config import AccessRuntimeConfig, PlatformPolicy
 from packages.access.common.group_policy import ManagedGroupPolicy

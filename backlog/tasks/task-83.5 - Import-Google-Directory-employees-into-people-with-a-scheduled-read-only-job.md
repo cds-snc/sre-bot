@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-17T16:43:00Z'
+updated_date: '2026-12-17T17:53:00Z'
 labels:
   - identity
 dependencies:
@@ -49,4 +49,8 @@ It reads Google through the directory capability (app/capabilities/directory/api
 2026-09-25 human decision: the import runs hourly by default, and the interval is configurable in the capability's settings slice. A run costs users ÷ 500 Directory list calls. Suspensions still take effect through authorization.md's 15-minute re-check, not through the import. The on-demand trigger and the per-change import are TASK-83.15, so this foundation slice doesn't wait for the authorization policy.
 
 2026-12-17 (TASK-83.4 plan v1, human-approved): 83.4 ships create_person(caller, identity, profile) (person item + identity claim + idp link, one atomic write), person_for_identity and get_person. This task adds deactivation (status inactive, inactive_since if 83.17 needs it), the profile refresh, the manager attribute (decide: the Directory value is another person's email; store it or resolve it to a person id), the per-tenant identity query (claim partition identity#<idp>#<tenant>) and the job's machine actor for AuditCaller(surface job).
+
+2026-12-17 (TASK-119): app/infrastructure/directory/ moved to app/capabilities/directory/. Import DirectoryProvider, the domain types and get_directory_provider() from capabilities.directory.api; the settings class is capabilities.directory.settings ([directory] and DIRECTORY__ unchanged); the Google adapter is capabilities/directory/adapters/google.py and the fake adapters/in_memory.py (InMemoryDirectoryProvider).
+
+TASK-64 is Done (TASK-64.1 and 64.2): register the import through register_background_jobs with a lease_ttl. The directory capability is in the bottom capability layer, so capabilities.people may import capabilities.directory.api (contract r); the user fields the import needs (customer id, org unit, archived, manager) are added to its domain types and Google mapping in this task.
 <!-- SECTION:NOTES:END -->

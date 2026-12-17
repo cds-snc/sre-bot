@@ -1,14 +1,15 @@
-"""Unit tests for the directory provider factory."""
+"""The directory provider builds the Google adapter once and the api.py provider function returns it."""
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
-from infrastructure.directory import factory as directory_factory
-from infrastructure.directory.factory import build_google_directory_provider
-from infrastructure.directory.google import GoogleDirectoryProvider
-from infrastructure.directory.provider import DirectoryProvider
+from capabilities.directory import providers as directory_providers
+from capabilities.directory.adapters import google as google_adapter
+from capabilities.directory.adapters.google import GoogleDirectoryProvider
+from capabilities.directory.api import DirectoryProvider, get_directory_provider
+from capabilities.directory.providers import build_google_directory_provider
 
 
 class TestBuildGoogleDirectoryProvider:
@@ -55,7 +56,7 @@ class TestBuildGoogleDirectoryProvider:
 
 @pytest.mark.unit
 def test_get_directory_provider_uses_scoped_google_service_factory(monkeypatch: pytest.MonkeyPatch) -> None:
-    directory_factory.get_directory_provider.cache_clear()
+    directory_providers.get_directory_singleton.cache_clear()
 
     workspace_settings = SimpleNamespace(
         tenant=SimpleNamespace(customer_id="C03abc123", delegated_user_email="sre-bot@example.com"),
@@ -74,11 +75,11 @@ def test_get_directory_provider_uses_scoped_google_service_factory(monkeypatch: 
         observed_service_calls.append((scopes, delegated_user_email))
         return MagicMock()
 
-    monkeypatch.setattr(directory_factory, "get_google_workspace_settings", lambda: workspace_settings, raising=False)
-    monkeypatch.setattr(directory_factory, "get_admin_directory_service", fake_get_admin_directory_service, raising=False)
-    monkeypatch.setattr(directory_factory, "build_google_directory_provider", fake_builder)
+    monkeypatch.setattr(google_adapter, "get_google_workspace_settings", lambda: workspace_settings, raising=False)
+    monkeypatch.setattr(google_adapter, "get_admin_directory_service", fake_get_admin_directory_service, raising=False)
+    monkeypatch.setattr(directory_providers, "build_google_directory_provider", fake_builder)
 
-    provider = directory_factory.get_directory_provider()
+    provider = directory_providers.get_directory_singleton()
 
     assert isinstance(provider, DirectoryProvider)
     assert captured["customer_id"] == "C03abc123"
@@ -100,18 +101,18 @@ def test_get_directory_provider_without_a_google_tenant_entry_passes_no_customer
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Without the Google entry there are no credentials either, so the provider gets no id and no alias."""
-    directory_factory.get_directory_provider.cache_clear()
+    directory_providers.get_directory_singleton.cache_clear()
     captured: dict[str, object] = {}
 
     def fake_builder(*, get_service, customer_id):
         captured["customer_id"] = customer_id
         return MagicMock(spec=DirectoryProvider)
 
-    monkeypatch.setattr(directory_factory, "get_google_workspace_settings", lambda: SimpleNamespace(tenant=None))
-    monkeypatch.setattr(directory_factory, "build_google_directory_provider", fake_builder)
+    monkeypatch.setattr(google_adapter, "get_google_workspace_settings", lambda: SimpleNamespace(tenant=None))
+    monkeypatch.setattr(directory_providers, "build_google_directory_provider", fake_builder)
 
-    directory_factory.get_directory_provider()
-    directory_factory.get_directory_provider.cache_clear()
+    directory_providers.get_directory_singleton()
+    directory_providers.get_directory_singleton.cache_clear()
 
     assert captured["customer_id"] == ""
 
@@ -126,4 +127,19 @@ def test_the_google_provider_takes_no_settings_argument() -> None:
 
 def test_the_factory_has_no_provider_dispatch() -> None:
     """The Google provider is built directly: the factory neither reads settings nor names another vendor."""
-    assert not hasattr(directory_factory, "get_directory_settings")
+    assert not hasattr(directory_providers, "get_directory_settings")
+
+
+def test_the_api_provider_function_returns_the_one_cached_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Consumers call api.get_directory_provider(); every call returns the same instance the singleton built."""
+    directory_providers.get_directory_singleton.cache_clear()
+    built = MagicMock(spec=DirectoryProvider)
+    monkeypatch.setattr(directory_providers, "build_google_directory_provider", lambda **_: built)
+    monkeypatch.setattr(google_adapter, "get_google_workspace_settings", lambda: SimpleNamespace(tenant=None))
+
+    first = get_directory_provider()
+    second = get_directory_provider()
+    directory_providers.get_directory_singleton.cache_clear()
+
+    assert first is built
+    assert second is first

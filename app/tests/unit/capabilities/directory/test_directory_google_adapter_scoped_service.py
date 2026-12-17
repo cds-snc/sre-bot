@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from infrastructure.directory.google import GoogleDirectoryProvider
+from capabilities.directory.adapters.google import GoogleDirectoryProvider
 
 
 def _request(payload: Any) -> MagicMock:

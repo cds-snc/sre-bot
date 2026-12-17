@@ -1,20 +1,17 @@
-"""Unit tests for DirectoryMembershipBuilder's ManagedGroupPolicy cut-over (TASK-76.3).
+"""DirectoryMembershipBuilder's managed-group decisions over the directory capability's fake.
 
-Covers the feature-side managed-group decisions the DirectoryProvider no longer
-makes: canonical email/slug resolution, managed-domain filtering, and group-key
-composition. Uses a Protocol-conformant DirectoryProvider fake per
-decisions/testing.md — never MagicMock.
+Covers the feature-side decisions the DirectoryProvider does not make: canonical
+email/slug resolution, managed-domain filtering, and group-key composition. The
+directory is the capability's in-memory fake, seeded with groups and members, with a
+scripted answer only where a test needs one the real source would not give;
+assertions read its call record (decisions/testing.md: never MagicMock).
 """
 
 import pytest
 
+from capabilities.directory.adapters.in_memory import InMemoryDirectoryProvider, Scripted
+from capabilities.directory.api import DirectoryGroup, DirectoryMember
 from contracts.operations import OperationResult, OperationStatus
-from infrastructure.directory.models import (
-    DirectoryGroup,
-    DirectoryMember,
-    MembershipCheckResult,
-)
-from infrastructure.directory.provider import DirectoryProvider
 from packages.access.common.config import EntitlementRule
 from packages.access.common.group_policy import ManagedGroupPolicy
 from packages.access.sync.desired_state import DirectoryMembershipBuilder
@@ -25,98 +22,27 @@ from packages.access.sync.policies import EffectivePlatformPolicy
 # ---------------------------------------------------------------------------
 
 
-class FakeDirectory:
-    """Protocol-conformant DirectoryProvider double recording its call keys."""
+AUTHN_KEY = "sg-aws-authn@example.com"
+AUTHN_MEMBERS = {AUTHN_KEY: [DirectoryMember(email="user@example.com")]}
 
-    def __init__(
-        self,
-        groups: dict[str, DirectoryGroup] | None = None,
-        user_groups: OperationResult | None = None,
-        list_groups_result: OperationResult | None = None,
-        members: dict[str, list[DirectoryMember]] | None = None,
-        is_member: bool = True,
-    ) -> None:
-        self._groups = groups or {}
-        self._user_groups = user_groups or OperationResult.success(data=[])
-        self._list_groups_result = list_groups_result or OperationResult.success(data=[])
-        self._members = members or {}
-        self._is_member = is_member
-        self.get_group_keys: list[str] = []
-        self.list_groups_queries: list[str] = []
-        self.check_membership_keys: list[str] = []
 
-    def get_group(self, group_key: str) -> OperationResult:
-        self.get_group_keys.append(group_key)
-        group = self._groups.get(group_key)
-        if group is None:
-            return OperationResult.error(
-                OperationStatus.NOT_FOUND,
-                message=f"not found: {group_key}",
-                error_code="GROUP_NOT_FOUND",
-            )
-        return OperationResult.success(data=group)
+def make_directory(
+    groups: tuple[DirectoryGroup, ...] = (),
+    members: dict[str, list[DirectoryMember]] | None = None,
+    **results: Scripted,
+) -> InMemoryDirectoryProvider:
+    """The capability's fake over the given groups and members, with scripted answers by method name."""
+    return InMemoryDirectoryProvider(groups=groups, members=members, results=results)
 
-    def list_groups(self, query: str = "", limit: int | None = None) -> OperationResult:
-        self.list_groups_queries.append(query)
-        return self._list_groups_result
 
-    def get_user_groups(self, user_email: str) -> OperationResult:
-        return self._user_groups
+def keys(directory: InMemoryDirectoryProvider, method: str) -> list[str]:
+    """The first argument of each recorded call to the method: the key it was asked for."""
+    return [args[0] for name, args in directory.calls if name == method]
 
-    def check_membership(self, group_key: str, user_email: str) -> OperationResult:
-        self.check_membership_keys.append(group_key)
-        return OperationResult.success(
-            data=MembershipCheckResult(
-                group_email=group_key,
-                group_slug=group_key.partition("@")[0],
-                provider_group_id="gid-authn",
-                user_email=user_email,
-                is_member=self._is_member,
-            )
-        )
 
-    def get_group_members(
-        self,
-        group_key: str,
-        include_member_types: set[str] | None = None,
-    ) -> OperationResult:
-        return OperationResult.success(data=self._members.get(group_key, []))
-
-    def get_group_members_batch(
-        self,
-        group_keys: list[str],
-        include_member_types: set[str] | None = None,
-    ) -> OperationResult:
-        return OperationResult.success(data={key: self._members.get(key, []) for key in group_keys})
-
-    # Unused surface — present so the fake satisfies the full protocol.
-    def warmup(self) -> OperationResult:  # pragma: no cover - unused
-        return OperationResult.success()
-
-    def health_check(self) -> OperationResult:  # pragma: no cover - unused
-        return OperationResult.success()
-
-    def get_user(self, email: str) -> OperationResult:  # pragma: no cover - unused
-        raise NotImplementedError
-
-    def list_users(self, query: str = "", limit: int | None = None) -> OperationResult:  # pragma: no cover - unused
-        raise NotImplementedError
-
-    def add_group_member(
-        self, group_key: str, user_email: str, role: str = "MEMBER"
-    ) -> OperationResult:  # pragma: no cover - unused
-        raise NotImplementedError
-
-    def remove_group_member(self, group_key: str, user_email: str) -> OperationResult:  # pragma: no cover - unused
-        raise NotImplementedError
-
-    def list_groups_with_members(
-        self,
-        query: str = "",
-        limit: int | None = None,
-        include_member_types: set[str] | None = None,
-    ) -> OperationResult:  # pragma: no cover - unused
-        raise NotImplementedError
+def foreign_group(key: str, group: DirectoryGroup) -> Scripted:
+    """A get_group answer returning a group outside the managed domain for one key, a defence the real source never needs."""
+    return lambda group_key: OperationResult.success(data=group) if group_key == key else None
 
 
 def make_policy() -> ManagedGroupPolicy:
@@ -150,16 +76,11 @@ def make_effective(rules: list[EntitlementRule] | None = None) -> EffectivePlatf
     )
 
 
-def make_builder(directory: FakeDirectory) -> DirectoryMembershipBuilder:
-    return DirectoryMembershipBuilder(directory, make_policy())  # type: ignore[arg-type]
+def make_builder(directory: InMemoryDirectoryProvider) -> DirectoryMembershipBuilder:
+    return DirectoryMembershipBuilder(directory, make_policy())
 
 
 AUTHN_GROUP = make_group("sg-aws-authn", provider_group_id="gid-authn")
-
-
-@pytest.mark.unit
-def test_fake_directory_should_conform_to_directory_provider_protocol():
-    assert isinstance(FakeDirectory(), DirectoryProvider)
 
 
 # ---------------------------------------------------------------------------
@@ -169,9 +90,10 @@ def test_fake_directory_should_conform_to_directory_provider_protocol():
 
 @pytest.mark.unit
 def test_build_user_state_should_omit_out_of_domain_group_from_user_groups():
-    directory = FakeDirectory(
-        groups={"sg-aws-authn@example.com": AUTHN_GROUP},
-        user_groups=OperationResult.success(
+    directory = make_directory(
+        (AUTHN_GROUP,),
+        AUTHN_MEMBERS,
+        get_user_groups=OperationResult.success(
             data=[
                 make_group("sg-aws-admins"),
                 make_group("sg-aws-readers", email="sg-aws-readers@other-tenant.com"),
@@ -195,9 +117,10 @@ def test_build_user_state_should_omit_out_of_domain_group_from_user_groups():
 
 @pytest.mark.unit
 def test_build_user_state_should_match_rules_on_alias_preferred_canonical_slug():
-    directory = FakeDirectory(
-        groups={"sg-aws-authn@example.com": AUTHN_GROUP},
-        user_groups=OperationResult.success(
+    directory = make_directory(
+        (AUTHN_GROUP,),
+        AUTHN_MEMBERS,
+        get_user_groups=OperationResult.success(
             data=[
                 make_group(
                     "legacy-admins",
@@ -224,24 +147,21 @@ def test_build_user_state_should_match_rules_on_alias_preferred_canonical_slug()
 
 @pytest.mark.unit
 def test_build_user_state_should_fetch_authn_group_by_composed_group_key():
-    directory = FakeDirectory(groups={"sg-aws-authn@example.com": AUTHN_GROUP})
+    directory = make_directory((AUTHN_GROUP,), AUTHN_MEMBERS)
     builder = make_builder(directory)
 
     builder.build_user_state_from_effective("user@example.com", make_effective())
 
-    assert directory.get_group_keys == ["sg-aws-authn@example.com"]
+    assert keys(directory, "get_group") == [AUTHN_KEY]
 
 
 @pytest.mark.unit
 def test_build_user_state_should_error_when_authn_group_is_outside_managed_domain():
-    directory = FakeDirectory(
-        groups={
-            "sg-aws-authn@example.com": make_group(
-                "sg-aws-authn",
-                email="sg-aws-authn@other-tenant.com",
-                provider_group_id="gid-authn",
-            )
-        }
+    directory = make_directory(
+        get_group=foreign_group(
+            AUTHN_KEY,
+            make_group("sg-aws-authn", email="sg-aws-authn@other-tenant.com", provider_group_id="gid-authn"),
+        )
     )
     builder = make_builder(directory)
 
@@ -259,9 +179,10 @@ def test_build_user_state_should_fall_back_to_default_message_when_user_groups_e
     message=None; the forwarded error keeps its status and error_code and only
     fills in the missing message.
     """
-    directory = FakeDirectory(
-        groups={"sg-aws-authn@example.com": AUTHN_GROUP},
-        user_groups=OperationResult(
+    directory = make_directory(
+        (AUTHN_GROUP,),
+        AUTHN_MEMBERS,
+        get_user_groups=OperationResult(
             status=OperationStatus.TRANSIENT_ERROR,
             message=None,
             error_code="RATE_LIMITED",
@@ -278,21 +199,22 @@ def test_build_user_state_should_fall_back_to_default_message_when_user_groups_e
 
 @pytest.mark.unit
 def test_build_user_state_should_check_membership_against_canonical_alias_email():
-    directory = FakeDirectory(
-        groups={
-            "sg-aws-authn@example.com": make_group(
+    directory = make_directory(
+        (
+            make_group(
                 "legacy-authn",
                 email="legacy-authn@example.com",
-                aliases=("sg-aws-authn@example.com",),
+                aliases=(AUTHN_KEY,),
                 provider_group_id="gid-authn",
-            )
-        }
+            ),
+        ),
+        AUTHN_MEMBERS,
     )
     builder = make_builder(directory)
 
     builder.build_user_state_from_effective("user@example.com", make_effective())
 
-    assert directory.check_membership_keys == ["sg-aws-authn@example.com"]
+    assert keys(directory, "check_membership") == [AUTHN_KEY]
 
 
 # ---------------------------------------------------------------------------
@@ -302,34 +224,22 @@ def test_build_user_state_should_check_membership_against_canonical_alias_email(
 
 @pytest.mark.unit
 def test_build_platform_state_should_fetch_groups_by_composed_group_key():
-    directory = FakeDirectory(
-        groups={
-            "sg-aws-authn@example.com": AUTHN_GROUP,
-            "sg-aws-admins@example.com": make_group("sg-aws-admins"),
-        },
-        members={"sg-aws-authn@example.com": [DirectoryMember(email="user@example.com")]},
-    )
+    directory = make_directory((AUTHN_GROUP, make_group("sg-aws-admins")), AUTHN_MEMBERS)
     builder = make_builder(directory)
 
     result = builder.build_platform_state_from_effective(make_effective([make_rule("sg-aws-admins", "admins")]))
 
     assert result.is_success
-    assert directory.get_group_keys == [
-        "sg-aws-authn@example.com",
-        "sg-aws-admins@example.com",
-    ]
+    assert keys(directory, "get_group") == [AUTHN_KEY, "sg-aws-admins@example.com"]
 
 
 @pytest.mark.unit
 def test_build_platform_state_should_error_when_authn_group_is_outside_managed_domain():
-    directory = FakeDirectory(
-        groups={
-            "sg-aws-authn@example.com": make_group(
-                "sg-aws-authn",
-                email="sg-aws-authn@other-tenant.com",
-                provider_group_id="gid-authn",
-            )
-        }
+    directory = make_directory(
+        get_group=foreign_group(
+            AUTHN_KEY,
+            make_group("sg-aws-authn", email="sg-aws-authn@other-tenant.com", provider_group_id="gid-authn"),
+        )
     )
     builder = make_builder(directory)
 
@@ -341,15 +251,10 @@ def test_build_platform_state_should_error_when_authn_group_is_outside_managed_d
 
 @pytest.mark.unit
 def test_build_platform_state_should_error_when_rule_group_is_outside_managed_domain():
-    directory = FakeDirectory(
-        groups={
-            "sg-aws-authn@example.com": AUTHN_GROUP,
-            "sg-aws-admins@example.com": make_group(
-                "sg-aws-admins",
-                email="sg-aws-admins@other-tenant.com",
-            ),
-        },
-        members={"sg-aws-authn@example.com": [DirectoryMember(email="user@example.com")]},
+    directory = make_directory(
+        (AUTHN_GROUP,),
+        AUTHN_MEMBERS,
+        get_group=foreign_group("sg-aws-admins@example.com", make_group("sg-aws-admins", email="sg-aws-admins@other-tenant.com")),
     )
     builder = make_builder(directory)
 
@@ -361,10 +266,7 @@ def test_build_platform_state_should_error_when_rule_group_is_outside_managed_do
 
 @pytest.mark.unit
 def test_build_platform_state_should_skip_not_found_rule_group_without_error():
-    directory = FakeDirectory(
-        groups={"sg-aws-authn@example.com": AUTHN_GROUP},
-        members={"sg-aws-authn@example.com": [DirectoryMember(email="user@example.com")]},
-    )
+    directory = make_directory((AUTHN_GROUP,), AUTHN_MEMBERS)
     builder = make_builder(directory)
 
     result = builder.build_platform_state_from_effective(make_effective([make_rule("sg-aws-admins", "admins")]))
@@ -376,19 +278,12 @@ def test_build_platform_state_should_skip_not_found_rule_group_without_error():
 
 @pytest.mark.unit
 def test_build_platform_state_should_batch_members_by_canonical_alias_email():
-    directory = FakeDirectory(
-        groups={
-            "sg-aws-authn@example.com": AUTHN_GROUP,
-            "sg-aws-admins@example.com": make_group(
-                "legacy-admins",
-                email="legacy-admins@example.com",
-                aliases=("sg-aws-admins@example.com",),
-            ),
-        },
-        members={
-            "sg-aws-authn@example.com": [DirectoryMember(email="user@example.com")],
-            "sg-aws-admins@example.com": [DirectoryMember(email="user@example.com")],
-        },
+    directory = make_directory(
+        (
+            AUTHN_GROUP,
+            make_group("legacy-admins", email="legacy-admins@example.com", aliases=("sg-aws-admins@example.com",)),
+        ),
+        {**AUTHN_MEMBERS, "sg-aws-admins@example.com": [DirectoryMember(email="user@example.com")]},
     )
     builder = make_builder(directory)
 
@@ -406,8 +301,8 @@ def test_build_platform_state_should_batch_members_by_canonical_alias_email():
 
 @pytest.mark.unit
 def test_discover_group_slugs_should_exclude_foreign_platform_group(make_runtime_config):
-    directory = FakeDirectory(
-        list_groups_result=OperationResult.success(data=[make_group("sg-aws-admins"), make_group("sg-gcp-admins")])
+    directory = make_directory(
+        list_groups=OperationResult.success(data=[make_group("sg-aws-admins"), make_group("sg-gcp-admins")])
     )
     builder = make_builder(directory)
 
@@ -415,13 +310,13 @@ def test_discover_group_slugs_should_exclude_foreign_platform_group(make_runtime
 
     assert result.is_success
     assert result.data == {"sg-aws-admins"}
-    assert directory.list_groups_queries == [""]
+    assert keys(directory, "list_groups") == [""]
 
 
 @pytest.mark.unit
 def test_discover_group_slugs_should_omit_out_of_domain_group_without_failing(make_runtime_config):
-    directory = FakeDirectory(
-        list_groups_result=OperationResult.success(
+    directory = make_directory(
+        list_groups=OperationResult.success(
             data=[
                 make_group("sg-aws-admins"),
                 make_group("sg-aws-external", email="sg-aws-external@other-tenant.com"),
@@ -438,8 +333,8 @@ def test_discover_group_slugs_should_omit_out_of_domain_group_without_failing(ma
 
 @pytest.mark.unit
 def test_discover_group_slugs_should_use_alias_preferred_canonical_slug(make_runtime_config):
-    directory = FakeDirectory(
-        list_groups_result=OperationResult.success(
+    directory = make_directory(
+        list_groups=OperationResult.success(
             data=[
                 make_group(
                     "legacy-admins",
@@ -459,8 +354,8 @@ def test_discover_group_slugs_should_use_alias_preferred_canonical_slug(make_run
 
 @pytest.mark.unit
 def test_discover_group_slugs_should_propagate_directory_failure(make_runtime_config):
-    directory = FakeDirectory(
-        list_groups_result=OperationResult.error(
+    directory = make_directory(
+        list_groups=OperationResult.error(
             OperationStatus.TRANSIENT_ERROR,
             message="idp unavailable",
             error_code="DIRECTORY_UNAVAILABLE",

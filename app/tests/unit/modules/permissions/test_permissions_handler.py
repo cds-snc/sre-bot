@@ -6,8 +6,8 @@ local Protocol-conformant fake rather than a MagicMock (decisions/testing.md).
 
 import pytest
 
+from capabilities.directory.api import DirectoryMember
 from contracts.operations import OperationResult, OperationStatus
-from infrastructure.directory.models import DirectoryMember
 from modules.permissions import handler
 
 _ERROR_CODE = "rateLimitExceeded"

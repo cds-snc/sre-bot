@@ -19,8 +19,7 @@ from packages.access.common.config import EntitlementMode
 from packages.access.common.group_policy import ManagedGroupPolicy
 
 if TYPE_CHECKING:
-    from infrastructure.directory.models import DirectoryGroup
-    from infrastructure.directory.provider import DirectoryProvider
+    from capabilities.directory.api import DirectoryGroup, DirectoryProvider
     from packages.access.common.config import AccessRuntimeConfig
     from packages.access.request.domain import AccessRequest, ApprovalDecision
 

@@ -46,8 +46,7 @@ from packages.access.request.policies import (
 from packages.access.request.store import AccessRequestRepository
 
 if TYPE_CHECKING:
-    from infrastructure.directory.models import DirectoryMember
-    from infrastructure.directory.provider import DirectoryProvider
+    from capabilities.directory.api import DirectoryMember, DirectoryProvider
 
 logger = structlog.get_logger()
 

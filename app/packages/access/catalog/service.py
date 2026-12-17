@@ -22,7 +22,7 @@ from packages.access.catalog.parsers import CatalogSlugParser, FallbackCatalogSl
 from packages.access.common.group_policy import ManagedGroupPolicy
 
 if TYPE_CHECKING:
-    from infrastructure.directory.provider import DirectoryProvider
+    from capabilities.directory.api import DirectoryProvider
     from packages.access.common.config import AccessRuntimeConfig
 
 logger = structlog.get_logger()

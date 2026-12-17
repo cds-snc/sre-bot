@@ -89,4 +89,3 @@ tests/unit/packages/access/common/test_access_group_policy.py:TASK-76.2
 tests/unit/packages/access/common/test_access_runtime_config_validation.py:TASK-76.2
 tests/unit/packages/access/request/test_service.py:TASK-76.3
 tests/unit/packages/access/sync/test_application.py:TASK-78
-tests/unit/packages/access/sync/test_desired_state.py:TASK-76.3

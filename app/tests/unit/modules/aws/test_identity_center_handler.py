@@ -4,8 +4,8 @@ from unittest.mock import patch
 
 import pytest
 
+from capabilities.directory.api import DirectoryUser
 from contracts.operations import OperationResult, OperationStatus
-from infrastructure.directory.models import DirectoryUser
 from modules.aws import identity_center
 from modules.provisioning import users
 

@@ -4,8 +4,7 @@ from typing import Any
 
 from structlog import get_logger
 
-from infrastructure.directory import get_directory_provider
-from infrastructure.directory.models import DirectoryUser
+from capabilities.directory.api import DirectoryUser, get_directory_provider
 from packages.aws_platform.adapters.identity_center import build_identity_center_adapter
 from utils import filters
 

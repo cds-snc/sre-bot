@@ -7,7 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-25 14:58
-updated_date: '2026-10-28T13:46:00Z'
+updated_date: '2026-12-17T17:53:00Z'
 labels:
   - lifecycle
   - clients
@@ -42,6 +42,12 @@ Standalone PR: it changes boot behaviour (backlog doc-2). Where production had t
 - [ ] #3 decisions/lifecycle.md Migration drops the directory warmup from its tolerated network I/O
 - [ ] #4 Lifespan runs the directory credential check: an UNAUTHORIZED result logs ERROR credential_check_failed and a TRANSIENT_ERROR result logs WARNING credential_check_inconclusive; boot completes in both cases (lifespan tests with a fake directory)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17 (TASK-119): app/infrastructure/directory/ moved to app/capabilities/directory/. Import DirectoryProvider, the domain types and get_directory_provider() from capabilities.directory.api; the settings class is capabilities.directory.settings ([directory] and DIRECTORY__ unchanged); the Google adapter is capabilities/directory/adapters/google.py and the fake adapters/in_memory.py (InMemoryDirectoryProvider).
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

@@ -15,7 +15,7 @@ Hosting services fit a "one provider per deployment, chosen by configuration" mo
 
 Current state:
 
-- `infrastructure/directory/`, `infrastructure/drive/` and `infrastructure/spreadsheets/` each expose a vendor-neutral Protocol with a single Google implementation, selected by a setting behind a cached factory.
+- `capabilities/directory/` exposes the vendor-neutral `DirectoryProvider` Protocol in its `api.py`, with the Google adapter in `adapters/google.py` built directly over the tenant entry (no provider setting) and an in-memory fake. `infrastructure/drive/` and `infrastructure/spreadsheets/` each expose a vendor-neutral Protocol with a single Google implementation behind a cached factory.
 - Incident and talent-role records are kept in Google Sheets and Docs. The incident list sheet is both a record and the view people use for metrics; a status update that fails to reach it is simply missing from the record (TASK-73).
 - [platform-transports.md](platform-transports.md) already treats chat platforms as coexisting: one runtime per platform, no unified `Platform` Protocol.
 
@@ -71,7 +71,7 @@ Current state:
 Tickets: TASK-145 (incident records owned by the app, decomposed in [incident-management.md](incident-management.md); replaces TASK-38) and TASK-39 (talent-role records, with the role surface rebuild); TASK-119 (`directory` to `app/capabilities/directory/`); TASK-174 (the Entra ID directory adapter, selected by the IdP in the data; unscheduled, built when Entra is trusted); TASK-120 and TASK-121 (`drive` and `spreadsheets`), re-scoped by TASK-169 from a move into `capabilities/` to dissolving each provider into purpose-named ports owned by their consumers over `integrations/google_workspace/` (incident documents and folders through TASK-145.6, talent role folders, the incident list projection through TASK-145.12, AWS spending through TASK-88); TASK-138 (calendar) superseded by TASK-169: every calendar consumer is incident, so meeting scheduling stays incident-owned in `features/incident/core/adapters/google_calendar.py` and `features/incident/core/adapters/google_meet.py` (TASK-145.10.1 dissolved `features/incident/scheduling`), and a calendar capability is created when a second suite's calendar or a non-incident consumer is scheduled; TASK-111.13 deletes the `provider` settings of the three packages.
 
 Tolerated until then:
-- the three workplace providers in `infrastructure/directory/`, `infrastructure/drive/` and `infrastructure/spreadsheets/`;
+- the two workplace providers in `infrastructure/drive/` and `infrastructure/spreadsheets/`;
 - Google Sheets and Docs as records for incidents and talent roles;
 - a single configured Google tenant;
 - legacy stored references without a system or tenant.
@@ -94,3 +94,4 @@ Tolerated until then:
 - 2026-12-07: rule 5 gains the standing scheduled rebuild: a stated staleness bound, a dry run first per environment, projections read-only to people with the range protected in the vendor UI, rows kept in position, unkeyed rows left and reported, one atomic staged swap (TASK-145.12.3, human).
 - 2026-12-07: rule 5's key column: the incident list's F is the start-of-impact column, not free; TASK-145.12.1 had keyed rows there. The key moves to K, F to J are projected from the record, and rows written with the id in F are found by it until the rebuild rekeys them (TASK-145.12.6, human).
 - 2026-12-08: rule 5: on a keyed row each change writes only its own cells, the same-kind ordering race is bounded by the rebuild, and a writer of typed cells sets their number format (TASK-145.12.6 review).
+- 2026-12-17: the directory is the capability `app/capabilities/directory/` (TASK-119): `api.py` holds the Protocol, domain types and `get_directory_provider()`, only `adapters/` imports the Google gateway (import contract u), `adapters/in_memory.py` is its fake, and it sits beside audit in the bottom capability layer so the people capability reads each IdP through it.

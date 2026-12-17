@@ -1,15 +1,35 @@
-"""DirectoryProvider protocol — IDP-agnostic contract for directory operations."""
+"""Public surface of the directory capability: who is a person or a group at an identity provider.
+
+``DirectoryProvider`` is the IdP-neutral Protocol, the domain types are its vocabulary and
+``get_directory_provider()`` returns the configured adapter (Google, the only one today).
+Features and capabilities import this module only (decisions/plugin-architecture.md,
+decisions/workplace-systems.md).
+"""
 
 from typing import Protocol, runtime_checkable
 
-from contracts.operations import OperationResult
-from infrastructure.directory.models import (
+from capabilities.directory.domain import (
     DirectoryGroup,
+    DirectoryGroupFailure,
     DirectoryGroupsWithMembers,
+    DirectoryGroupWithMembers,
     DirectoryMember,
     DirectoryUser,
     MembershipCheckResult,
 )
+from contracts.operations import OperationResult
+
+__all__ = [
+    "DirectoryGroup",
+    "DirectoryGroupFailure",
+    "DirectoryGroupWithMembers",
+    "DirectoryGroupsWithMembers",
+    "DirectoryMember",
+    "DirectoryProvider",
+    "DirectoryUser",
+    "MembershipCheckResult",
+    "get_directory_provider",
+]
 
 
 @runtime_checkable
@@ -229,3 +249,10 @@ class DirectoryProvider(Protocol):
             DirectoryMember list.  Groups with no members map to an empty list.
         """
         ...
+
+
+def get_directory_provider() -> DirectoryProvider:
+    """The configured directory adapter, built once per process: the Google adapter, the only one today."""
+    from capabilities.directory.providers import get_directory_singleton  # noqa: PLC0415 - adapters import this module
+
+    return get_directory_singleton()

@@ -12,14 +12,14 @@ from typing import Any
 
 import pytest
 
-from contracts.operations import OperationResult, OperationStatus
-from infrastructure.directory.models import (
+from capabilities.directory.api import (
     DirectoryGroup,
     DirectoryGroupsWithMembers,
     DirectoryGroupWithMembers,
     DirectoryMember,
     DirectoryUser,
 )
+from contracts.operations import OperationResult, OperationStatus
 from integrations.sentinel import client as sentinel_client
 from jobs.scheduled_tasks import provision_aws_identity_center as run_identity_center_job
 from modules.aws import identity_center

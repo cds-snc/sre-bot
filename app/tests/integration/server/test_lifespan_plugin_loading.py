@@ -47,6 +47,7 @@ ENABLED_PLUGINS = {
     "webhooks",
     "audit",
     "cloud_accounts",
+    "directory",
     "managed_content",
     "people",
     "notify_key_leak",

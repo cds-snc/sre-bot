@@ -1,7 +1,6 @@
 from structlog import get_logger
 
-from infrastructure.directory import get_directory_provider
-from infrastructure.directory.models import DirectoryGroupWithMembers, DirectoryUser
+from capabilities.directory.api import DirectoryGroupWithMembers, DirectoryUser, get_directory_provider
 from modules.provisioning import users
 from packages.aws_platform.adapters.identity_center import build_identity_center_adapter
 from utils import filters

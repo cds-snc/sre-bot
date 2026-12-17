@@ -59,6 +59,7 @@ managed_content = "capabilities.managed_content.plugin"
 # Dependency cooldown (decisions/toolchain.md). A security fix inside the window:
 # docs/runbooks/lock-a-security-fix-inside-the-cooldown.md.
 people = "capabilities.people.plugin"
+directory = "capabilities.directory.plugin"
 [tool.uv]
 required-version = ">=0.12.12"
 exclude-newer = "7 days"
@@ -296,29 +297,19 @@ ignore_imports = [
     # that names the task removing it (TASK-58.1's providers -> infrastructure.coordination, removed by TASK-124.1).
     "packages.access.catalog.interactions.http -> infrastructure.security",
     "packages.access.catalog.interactions.http -> infrastructure.security.models",
-    "packages.access.catalog.providers -> infrastructure.directory",
-    "packages.access.catalog.service -> infrastructure.directory.provider",
-    "packages.access.common.group_policy -> infrastructure.directory.models",
     "packages.access.request -> infrastructure.events",
     "packages.access.request.interactions.http -> infrastructure.security",
     "packages.access.request.interactions.http -> infrastructure.security.models",
-    "packages.access.request.policies -> infrastructure.directory.models",
-    "packages.access.request.policies -> infrastructure.directory.provider",
-    "packages.access.request.providers -> infrastructure.directory",
     "packages.access.request.providers -> infrastructure.events",
     "packages.access.request.providers -> infrastructure.records",
-    "packages.access.request.service -> infrastructure.directory.models",
-    "packages.access.request.service -> infrastructure.directory.provider",
     "packages.access.request.service -> infrastructure.events",
     "packages.access.sync -> infrastructure.events",
     "packages.access.sync.application -> infrastructure.events",
-    "packages.access.sync.desired_state -> infrastructure.directory.provider",
     "packages.access.sync.interactions.http -> infrastructure.security",
     "packages.access.sync.interactions.http -> infrastructure.security.models",
     "packages.access.sync.interactions.slack -> infrastructure.i18n",
     "packages.access.sync.presenters -> infrastructure.i18n",
     "packages.access.sync.providers -> infrastructure.coordination",
-    "packages.access.sync.providers -> infrastructure.directory",
     "packages.access.sync.providers -> infrastructure.events",
     "packages.access.sync.providers -> infrastructure.records",
     "packages.geolocate.platforms.slack -> infrastructure.i18n",
@@ -430,7 +421,7 @@ type = "forbidden"
 # A service family joins forbidden_modules when its contract is registered. The
 # infrastructure siblings are listed one by one: "infrastructure" as a source would
 # flag a family importing its own modules. Direct imports only.
-source_modules = ["packages", "features", "api", "jobs", "models", "utils", "modules", "integrations", "contracts", "infrastructure.configuration", "infrastructure.directory", "infrastructure.drive", "infrastructure.events", "infrastructure.i18n", "infrastructure.logging", "infrastructure.security", "infrastructure.spreadsheets", "capabilities"]
+source_modules = ["packages", "features", "api", "jobs", "models", "utils", "modules", "integrations", "contracts", "infrastructure.configuration", "infrastructure.drive", "infrastructure.events", "infrastructure.i18n", "infrastructure.logging", "infrastructure.security", "infrastructure.spreadsheets", "capabilities"]
 forbidden_modules = ["infrastructure.records", "infrastructure.coordination", "infrastructure.content", "infrastructure.rate_limit"]
 allow_indirect_imports = true
 unmatched_ignore_imports_alerting = "error"
@@ -476,6 +467,7 @@ protected_modules = [
     "features.notify_key_leak.plugin",
     "capabilities.managed_content.plugin",
     "capabilities.people.plugin",
+    "capabilities.directory.plugin",
 ]
 allowed_importers = []
 unmatched_ignore_imports_alerting = "error"
@@ -541,13 +533,14 @@ name = "(r) Capabilities are independent of each other, above the audit capabili
 # decisions/plugin-architecture.md: a capability may use another only through a layer below it and
 # only through that capability's api.py (contract s). Audit is the shared bottom layer; cloud accounts,
 # managed content and people are shared layers above it, used by the top layer (on-call takes its
-# Account type from people); a new capability joins the top layer here by review.
+# Account type from people); a new capability joins the top layer here by review. The directory sits
+# beside audit at the bottom: people reads each identity provider through it.
 type = "layers"
 containers = ["capabilities"]
 layers = [
     "ai_writing | oncall | webhooks",
     "cloud_accounts | managed_content | people",
-    "audit",
+    "audit | directory",
 ]
 
 [[tool.importlinter.contracts]]
@@ -565,6 +558,10 @@ forbidden_modules = [
     "capabilities.cloud_accounts.domain",
     "capabilities.cloud_accounts.providers",
     "capabilities.cloud_accounts.settings",
+    "capabilities.directory.adapters",
+    "capabilities.directory.domain",
+    "capabilities.directory.providers",
+    "capabilities.directory.settings",
     "capabilities.managed_content.domain",
     "capabilities.managed_content.providers",
     "capabilities.managed_content.service",
@@ -585,6 +582,15 @@ name = "(t) The cloud accounts adapters are imported only inside the cloud accou
 type = "protected"
 protected_modules = ["capabilities.cloud_accounts.adapters"]
 allowed_importers = ["capabilities.cloud_accounts"]
+
+[[tool.importlinter.contracts]]
+id = "directory-adapters-inside"
+name = "(u) The directory adapters are imported only inside the directory capability"
+# decisions/workplace-systems.md rule 2: a consumer reads an identity provider through the capability's
+# api.py, so a second adapter (Entra ID, TASK-174) touches only adapters/.
+type = "protected"
+protected_modules = ["capabilities.directory.adapters"]
+allowed_importers = ["capabilities.directory"]
 
 [[tool.importlinter.contracts]]
 id = "no-group-membership-outside-the-host"

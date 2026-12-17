@@ -18,10 +18,10 @@ from typing import Protocol
 
 import structlog
 
+from capabilities.directory.api import DirectoryUser, MembershipCheckResult
 from contracts.operations import OperationResult, OperationStatus
 from contracts.security.actor import ActorReference
 from contracts.security.membership import GroupMembership, GroupReference, IdentityProviderKind
-from infrastructure.directory.models import DirectoryUser, MembershipCheckResult
 from server.security.settings import RoleEntry
 
 logger = structlog.get_logger()

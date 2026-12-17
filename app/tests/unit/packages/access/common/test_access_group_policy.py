@@ -2,7 +2,7 @@
 
 import pytest
 
-from infrastructure.directory.models import DirectoryGroup
+from capabilities.directory.api import DirectoryGroup
 from packages.access.common.config.settings import AccessRuntimeConfig
 from packages.access.common.group_policy import ManagedGroupPolicy
 
