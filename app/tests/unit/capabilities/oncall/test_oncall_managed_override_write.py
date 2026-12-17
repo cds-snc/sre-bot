@@ -14,6 +14,7 @@ import pytest
 from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
 from capabilities.oncall.domain import Handover, Override, assignee
 from capabilities.oncall.schemas import PersonKey, StoredHandover
+from capabilities.oncall.store import RotationRefusal
 from contracts.operations import ErrorCode, OperationStatus
 from tests.unit.capabilities.oncall.managed_fixtures import (
     ADMIN,
@@ -66,8 +67,8 @@ async def test_the_substitute_and_an_admin_may_swap_but_another_member_may_not()
 @pytest.mark.parametrize(
     ("week", "substitute", "reason"),
     [
-        (BOBS_WEEK, "UNOBODY", "not on this rotation"),
-        (date(2027, 1, 12), "UCAROL", "no shift of this rotation starts on"),
+        (BOBS_WEEK, "UNOBODY", RotationRefusal.NOT_ON_ROTATION),
+        (date(2027, 1, 12), "UCAROL", RotationRefusal.NO_SUCH_SHIFT),
     ],
 )
 async def test_a_swap_naming_someone_off_the_roster_or_a_day_mid_shift_is_refused_with_a_reason(
@@ -79,7 +80,7 @@ async def test_a_swap_naming_someone_off_the_roster_or_a_day_mid_shift_is_refuse
     result = await admin.swap(caller(ADMIN), HANDLE, week, key(substitute), based_on=0)
 
     assert result.error_code == ErrorCode.INVALID_STATE
-    assert reason in (result.message or "")
+    assert result.message == reason
 
 
 async def test_people_of_another_slack_workspace_are_not_on_the_roster_and_do_not_self_serve() -> None:
@@ -92,7 +93,7 @@ async def test_people_of_another_slack_workspace_are_not_on_the_roster_and_do_no
     by_impostor = await admin.swap(impostor, HANDLE, BOBS_WEEK, key("UCAROL"), based_on=0)
 
     assert named.error_code == ErrorCode.INVALID_STATE
-    assert "not on this rotation" in (named.message or "")
+    assert named.message == RotationRefusal.NOT_ON_ROTATION
     assert by_impostor.error_code == ErrorCode.PERMISSION_DENIED
 
 
@@ -103,7 +104,7 @@ async def test_a_past_shift_never_changes() -> None:
     result = await admin.swap(caller(ADMIN), HANDLE, date(2027, 1, 4), key("UCAROL"), based_on=0)
 
     assert result.error_code == ErrorCode.INVALID_STATE
-    assert "past shift never changes" in (result.message or "")
+    assert result.message == RotationRefusal.SHIFT_OVER
 
 
 async def test_a_swap_of_the_shift_in_progress_applies_from_the_time_it_is_made() -> None:
@@ -133,7 +134,7 @@ async def test_a_started_shift_swaps_back_instead_of_removing_the_swap() -> None
     back = await admin.swap(caller("UBOB"), HANDLE, BOBS_WEEK, key("UBOB"), based_on=1)
 
     assert removed.error_code == ErrorCode.INVALID_STATE
-    assert "swap back" in (removed.message or "")
+    assert removed.message == RotationRefusal.SWAP_BACK_INSTEAD
     assert back.is_success, back.message
     overrides = (await admin.overrides(HANDLE)).data
     assert assignee(ROTATION, clock.now, overrides) == BOB
@@ -181,3 +182,21 @@ async def test_an_unknown_rotation_is_not_found() -> None:
 
     assert result.status == OperationStatus.NOT_FOUND
     assert ALICE in ROTATION.members
+
+
+async def test_the_substitute_hands_a_started_shift_back_to_its_member_but_not_on_to_another() -> None:
+    """Carol took Bob's week; on Wednesday she may give it back to Bob from now, as she could cancel it before it
+    started, but passing it to Alice still needs Bob or the permission."""
+    clock = Clock(local(date(2027, 1, 8), 12))
+    admin = build_admin(clock)
+    created = await admin.swap(caller("UBOB"), HANDLE, BOBS_WEEK, key("UCAROL"), based_on=0)
+    assert created.is_success, created.message
+    clock.now = local(date(2027, 1, 13), 10)
+
+    onward = await admin.swap(caller("UCAROL"), HANDLE, BOBS_WEEK, key("UALICE"), based_on=1)
+    back = await admin.swap(caller("UCAROL"), HANDLE, BOBS_WEEK, key("UBOB"), based_on=1)
+
+    assert onward.error_code == ErrorCode.PERMISSION_DENIED
+    assert back.is_success, back.message
+    overrides = (await admin.overrides(HANDLE)).data
+    assert assignee(ROTATION, clock.now, overrides) == BOB

@@ -580,6 +580,12 @@ write_attempts = 3
 
 [oncall]
 # Self-managed rotations: stored swaps apply only when managed_overrides is on (decisions/managed-content.md
-# Migration); an override is kept override_retention_days after its shift ends.
+# Migration); an override is kept override_retention_days after its shift ends. A rotation file's
+# announcement block posts who holds each shift at its handover, within handover_post_grace_minutes;
+# a post the bot cannot deliver is told once in failure_notice_channel, mentioning failure_notice_group.
 managed_overrides = false
 override_retention_days = 90
+handover_post_grace_minutes = 30
+handover_post_lease_seconds = 120
+failure_notice_channel = ""
+failure_notice_group = ""

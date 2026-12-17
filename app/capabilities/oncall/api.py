@@ -24,7 +24,8 @@ from capabilities.oncall.domain import (
     Shift,
 )
 from capabilities.oncall.schemas import PersonKey, RotationOverride, TimeOff
-from capabilities.oncall.store import RotationAdmin
+from capabilities.oncall.service.desk import RotationDesk, SwapDone, VersionCondition
+from capabilities.oncall.store import RotationAdmin, RotationRefusal
 from contracts.operations.result import OperationResult
 from contracts.services import ServiceResolver
 
@@ -39,14 +40,19 @@ __all__ = [
     "PersonKey",
     "Rotation",
     "RotationAdmin",
+    "RotationDesk",
+    "RotationRefusal",
     "RotationOverride",
     "Schedule",
     "SchedulePurpose",
     "ScheduleReference",
     "Shift",
+    "SwapDone",
     "TimeOff",
+    "VersionCondition",
     "build_oncall_lookup",
     "build_rotation_admin",
+    "build_rotation_desk",
     "configured_rotations",
     "get_oncall_lookup",
 ]
@@ -120,5 +126,12 @@ def build_oncall_lookup(services: ServiceResolver) -> OnCallLookup:
 def build_rotation_admin(services: ServiceResolver) -> RotationAdmin:
     """Return the write service for swaps and time off in an entry point's service scope."""
     from capabilities.oncall.providers import build_rotation_admin as build  # noqa: PLC0415 - providers import the service, which imports this module
+
+    return build(services)
+
+
+def build_rotation_desk(services: ServiceResolver) -> RotationDesk:
+    """Return the surfaces' swap and time-off requests in an entry point's service scope."""
+    from capabilities.oncall.providers import build_rotation_desk as build  # noqa: PLC0415 - providers import the service, which imports this module
 
     return build(services)

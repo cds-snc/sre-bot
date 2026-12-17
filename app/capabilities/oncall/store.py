@@ -19,7 +19,8 @@ an item key, until person ids exist (decisions/people-and-accounts.md Migration)
 
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from enum import StrEnum, auto
+from typing import Any, Self
 from uuid import uuid4
 
 from capabilities.audit.api import AuditCaller
@@ -54,6 +55,33 @@ TIME_OFF_KIND = "time-off"
 TIME_OFF_SCOPE = "members"
 
 type Clock = Callable[[], datetime]
+
+
+class RotationRefusal(StrEnum):
+    """Why a swap or a time off is refused for every caller, as a stable code.
+
+    The writer carries the code as the refusal's message (``INVALID_STATE``), for operators. No
+    surface shows it: Slack answers from the ``refusal.<code>`` catalogue keys in the reader's
+    language, and the HTTP routes give their own English problem detail per code.
+    """
+
+    NO_SUCH_SHIFT = auto()
+    SHIFT_OVER = auto()
+    SWAP_BACK_INSTEAD = auto()
+    SHIFT_MISMATCH = auto()
+    NOT_ON_ROTATION = auto()
+    WHOLE_SHIFT = auto()
+    FROM_NOW = auto()
+    MEMBER_ON_NO_ROTATION = auto()
+    TIME_OFF_ENDED = auto()
+
+    @classmethod
+    def of(cls, message: str | None) -> Self | None:
+        """The refusal whose code a writer's message carries, or ``None`` for any other message."""
+        try:
+            return cls(message) if message is not None else None
+        except ValueError:
+            return None
 
 
 def roster_member(rotation: Rotation, person: PersonKey, workspace: str | None) -> OnCallPerson | None:
@@ -102,6 +130,17 @@ def _is(actor: ActorReference, person: OnCallPerson, workspace: str | None) -> b
     )
 
 
+def _names(key: PersonKey, person: OnCallPerson, workspace: str | None) -> bool:
+    account = person.account
+    return (
+        workspace is not None
+        and key.issuer == workspace
+        and account is not None
+        and account.platform == SLACK_PLATFORM
+        and key.subject == account.account_id
+    )
+
+
 def _shift_of(rotation: Rotation, item_id: str) -> Shift | None:
     try:
         return shift_on(rotation, date.fromisoformat(item_id))
@@ -118,36 +157,44 @@ def override_kind(
     async def set_check(items: Mapping[str, RotationOverride], changed: str) -> str | None:
         shift = _shift_of(rotation, changed)
         if shift is None:
-            return f"no shift of this rotation starts on {changed}"
+            return RotationRefusal.NO_SUCH_SHIFT
         now = clock()
         if shift.end <= now:
-            return "the shift is over; a past shift never changes"
+            return RotationRefusal.SHIFT_OVER
         started = shift.start <= now
         item = items.get(changed)
         if item is None:
-            return "the shift has started; swap back to the scheduled member instead of removing the swap" if started else None
+            return RotationRefusal.SWAP_BACK_INSTEAD if started else None
         if item.shift.isoformat() != changed:
-            return "the override's shift does not match its id"
+            return RotationRefusal.SHIFT_MISMATCH
         if roster_member(rotation, item.last, workspace) is None:
-            return "the substitute is not on this rotation"
+            return RotationRefusal.NOT_ON_ROTATION
         last_at = item.handovers[-1].at
         if not started and (len(item.handovers) != 1 or last_at is not None):
-            return "a future shift is swapped whole"
+            return RotationRefusal.WHOLE_SHIFT
         timed = [handover.at for handover in item.handovers if handover.at is not None]
         if started and (last_at is None or not all(shift.start < at < shift.end for at in timed)):
-            return "a swap of the shift in progress applies from the time it is made"
+            return RotationRefusal.FROM_NOW
         return None
 
     async def object_check(
         actor: ActorReference, key: ItemKey, current: RotationOverride | None, proposed: RotationOverride | None
     ) -> ObjectAccess:
+        """The scheduled member; the current substitute keeping it, cancelling it or handing it back to them."""
         shift = _shift_of(rotation, key.item_id)
         if shift is not None and _is(actor, shift.person, workspace):
             return ObjectAccess.ALLOWED
         items = [item for item in (current, proposed) if item is not None]
         if items and all(item.last.matches(actor) for item in items):
             return ObjectAccess.ALLOWED
-        return ObjectAccess.DENIED
+        handed_back = (
+            shift is not None
+            and current is not None
+            and proposed is not None
+            and current.last.matches(actor)
+            and _names(proposed.last, shift.person, workspace)
+        )
+        return ObjectAccess.ALLOWED if handed_back else ObjectAccess.DENIED
 
     def expires_at(item: RotationOverride) -> datetime:
         shift = shift_on(rotation, item.shift)
@@ -181,10 +228,10 @@ def time_off_kind(rotations: tuple[Rotation, ...], *, clock: Clock, workspace: s
             return None
         placed = placements(item.member)
         if not placed:
-            return "the member is on no rotation"
+            return RotationRefusal.MEMBER_ON_NO_ROTATION
         rotation, member = placed[0]
         if item.last_day < clock().astimezone(member_zone(rotation, member)).date():
-            return "the time off has already ended"
+            return RotationRefusal.TIME_OFF_ENDED
         return None
 
     async def object_check(
@@ -241,14 +288,22 @@ class RotationAdmin:
         self._new_id = new_id
 
     async def swap(
-        self, caller: AuditCaller, handle: str, shift: date, substitute: PersonKey, *, based_on: int, reason: str | None = None
+        self,
+        caller: AuditCaller,
+        handle: str,
+        shift: date,
+        substitute: PersonKey,
+        *,
+        based_on: int | None,
+        reason: str | None = None,
     ) -> OperationResult[ItemVersion[RotationOverride]]:
         """Put ``substitute`` on the shift starting on ``shift``; on the shift in progress, from now on.
 
         A future shift is swapped whole. On the shift in progress the handovers already made are
         kept and one from now on is appended, so who covered the worked part never changes, a swap
         back included. ``based_on`` is the version the caller saw (0 when there was no swap), so of
-        two concurrent swaps one is written and the other is ``PRECONDITION_FAILED``.
+        two concurrent swaps one is written and the other is ``PRECONDITION_FAILED``; ``None`` names
+        no version, and a write that loses its guard is recomputed, then ``WRITE_CONFLICT``.
         """
         rotation, writer = self._rotation(handle)
         if rotation is None or writer is None:
@@ -269,7 +324,7 @@ class RotationAdmin:
         return await writer.write(caller, ItemKey(handle, shift.isoformat()), payload, based_on=based_on, reason=reason)
 
     async def cancel_swap(
-        self, caller: AuditCaller, handle: str, shift: date, *, based_on: int, reason: str | None = None
+        self, caller: AuditCaller, handle: str, shift: date, *, based_on: int | None, reason: str | None = None
     ) -> OperationResult[ItemVersion[RotationOverride]]:
         """Remove the swap of a shift that has not started."""
         _, writer = self._rotation(handle)
@@ -306,7 +361,7 @@ class RotationAdmin:
         return await self._time_off.write(caller, ItemKey(TIME_OFF_SCOPE, self._new_id()), payload, based_on=0, reason=reason)
 
     async def remove_time_off(
-        self, caller: AuditCaller, item_id: str, *, based_on: int, reason: str | None = None
+        self, caller: AuditCaller, item_id: str, *, based_on: int | None, reason: str | None = None
     ) -> OperationResult[ItemVersion[TimeOff]]:
         """Remove one declared time off by its id."""
         return await self._time_off.delete(caller, ItemKey(TIME_OFF_SCOPE, item_id), based_on=based_on, reason=reason)
@@ -318,6 +373,36 @@ class RotationAdmin:
             return listed
         mine = tuple(version for version in listed.data or () if version.item is not None and version.item.member == member)
         return OperationResult.success(mine)
+
+    def rotation(self, handle: str) -> Rotation | None:
+        """The loaded rotation under ``handle``, or ``None``."""
+        return self._rotations.get(handle)
+
+    def shift_holding(self, handle: str, day: date) -> Shift | None:
+        """The computed shift holding local date ``day`` at the rotation's handover time, or ``None`` for no such rotation.
+
+        Any day of a shift names it: the shift that starts on a Monday is named by that Monday or
+        any later day before the next handover.
+        """
+        rotation = self._rotations.get(handle)
+        if rotation is None:
+            return None
+        handover = rotation.start.timetz()
+        return shift_at(rotation, datetime.combine(day, handover.replace(tzinfo=None), tzinfo=rotation.start.tzinfo))
+
+    async def swap_of(self, handle: str, shift: date) -> OperationResult[ItemVersion[RotationOverride] | None]:
+        """The live swap of the shift starting on ``shift``, or ``None`` when it has none."""
+        _, writer = self._rotation(handle)
+        if writer is None:
+            return _no_rotation(handle)
+        latest = await writer.latest(ItemKey(handle, shift.isoformat()))
+        if not latest.is_success:
+            return OperationResult.error(latest.status, latest.message or "the swap could not be read", latest.error_code)
+        return OperationResult.success(latest.data)
+
+    async def time_off_item(self, item_id: str) -> OperationResult[ItemVersion[TimeOff] | None]:
+        """The live time off under ``item_id``, or ``None``."""
+        return await self._time_off.latest(ItemKey(TIME_OFF_SCOPE, item_id))
 
     def _rotation(self, handle: str) -> tuple[Rotation | None, ManagedWriter[RotationOverride] | None]:
         return self._rotations.get(handle), self._overrides.get(handle)

@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from capabilities.ai_writing.settings import get_ai_writing_settings
 from capabilities.audit.settings import get_audit_settings
 from capabilities.cloud_accounts.settings import get_cloud_accounts_settings
+from capabilities.managed_content.settings import get_managed_content_settings
 from capabilities.oncall.settings import get_oncall_settings
 from contracts.configuration import (
     ConfigurationError,
@@ -247,6 +248,7 @@ def _validate_slices(identity: IdentitySettings) -> HostConfiguration:
     get_openai_settings()
     get_ai_writing_settings()
     get_cloud_accounts_settings()
+    get_managed_content_settings()
     get_oncall_settings()
     get_notify_settings()
     get_trello_settings()

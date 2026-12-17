@@ -136,3 +136,10 @@ algorithms = ["ES256"]
 # limited-user and legacy tokens out.
 audience = "backstage"
 token_type = "vnd.backstage.user"
+
+[oncall]
+# Stored swaps apply to the self-managed rotations; a handover post the bot cannot deliver is told in
+# the SRE ops channel, mentioning the administrators group (the same ids as [sre_ops] and [incident_response]).
+managed_overrides = true
+failure_notice_channel = "C0388M21LKZ"
+failure_notice_group = "S0AQLK5CD88"

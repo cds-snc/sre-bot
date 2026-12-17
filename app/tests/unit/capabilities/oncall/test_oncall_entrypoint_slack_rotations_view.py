@@ -111,7 +111,7 @@ def test_both_catalogues_have_the_same_keys() -> None:
     assert _keys("en-US") == _keys("fr-FR")
 
 
-def test_register_commands_adds_rotations_help_and_view_under_sre_with_catalogue_descriptions() -> None:
+def test_register_commands_adds_rotations_help_view_swap_and_timeoff_under_sre_with_catalogue_descriptions() -> None:
     registrar = FakeSlackRegistrar()
 
     register_commands(registrar)
@@ -119,8 +119,18 @@ def test_register_commands_adds_rotations_help_and_view_under_sre_with_catalogue
     assert [(entry["command"], entry["parent"]) for entry in registrar.commands] == [
         ("rotations", "sre"),
         ("view", "sre.rotations"),
+        ("swap", "sre.rotations"),
+        ("timeoff", "sre.rotations"),
+        ("add", "sre.rotations.timeoff"),
+        ("list", "sre.rotations.timeoff"),
+        ("remove", "sre.rotations.timeoff"),
     ]
-    parent, view = registrar.commands
+    parent, view, *_ = registrar.commands
+    keys = _keys("en-US")
+    for entry in registrar.commands:
+        assert entry["description_key"].removeprefix("oncall.") in keys
+        for argument in entry.get("arguments") or ():
+            assert argument.description_key.removeprefix("oncall.") in keys
     assert parent["description_key"] == "oncall.command.rotations.description"
     assert view["description_key"] == "oncall.command.view.description"
     assert view["usage_hint"] == "<usergroup-handle>"
@@ -134,6 +144,29 @@ def test_rotations_help_lists_the_view_command_and_the_capability_readme() -> No
     assert "Manage user rotations" in response.message
     assert "`/sre rotations view <usergroup-handle>`" in response.message
     assert "app/capabilities/oncall/README.md" in response.message
+
+
+def test_rotations_help_lists_swap_and_time_off() -> None:
+    response = handle_rotations_help(CommandPayload(text="", user_id="U1"), _wording())
+
+    assert "`/sre rotations swap <usergroup-handle> <YYYY-MM-DD> <@person>`" in response.message
+    assert "`/sre rotations timeoff add|list|remove`" in response.message
+
+
+def test_a_swapped_shift_and_a_flagged_one_are_marked_without_a_reason() -> None:
+    """The view marks a swap and a swap naming someone off the roster; who was replaced and why are never shown."""
+    original, other = _two_shifts()
+    swapped = Shift(_person("U2"), original.start, original.end, swapped_from=_person("U1"))
+    flagged = Shift(other.person, other.start, other.end, needs_attention=True)
+    rotation = Rotation("Fielding questions", (_person("U1"), _person("U2")), 1, original.start)
+
+    english = _rows(_seeded(rotation, (swapped, flagged)))
+    french = _rows(_seeded(rotation, (swapped, flagged)), "fr-FR")
+
+    assert english[0].startswith("<@U2> |") and english[0].endswith("_(swapped)_")
+    assert "<@U1>" not in english[0]
+    assert english[1].endswith("_(needs attention)_")
+    assert french[0].endswith("_(échange)_") and french[1].endswith("_(à vérifier)_")
 
 
 def test_rotations_help_is_in_french_for_a_french_opener() -> None:

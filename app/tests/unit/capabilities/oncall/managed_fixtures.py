@@ -76,11 +76,12 @@ def build_admin(
     audit: InMemoryAuditTrail | None = None,
     retention_days: int = 90,
     ids: tuple[str, ...] = ("a1", "a2", "a3"),
+    granted: tuple[ActorReference, ...] = (),
 ) -> RotationAdmin:
-    """A RotationAdmin for ``ROTATION`` under ``HANDLE``; ``UADMIN`` holds the manage permission."""
+    """A RotationAdmin for ``ROTATION`` under ``HANDLE``; ``UADMIN`` and the ``granted`` actors hold the manage permission."""
     store = records or InMemoryRecordStore()
     trail = audit or InMemoryAuditTrail()
-    authorizer = StaticAuthorizer(((caller(ADMIN).actor, MANAGE_PERMISSION),))
+    authorizer = StaticAuthorizer(tuple((actor, MANAGE_PERMISSION) for actor in (caller(ADMIN).actor, *granted)))
     settings = ManagedContentSettings()
     overrides = override_kind(ROTATION, clock=clock, retention_days=retention_days, workspace=WORKSPACE)
     time_off = time_off_kind((ROTATION,), clock=clock, workspace=WORKSPACE)

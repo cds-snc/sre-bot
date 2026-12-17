@@ -19,17 +19,20 @@ from datetime import timedelta
 from capabilities.oncall.api import configured_rotations
 from contracts.plugins.namespace import hookimpl
 from contracts.plugins.requirements import Requirement
+from contracts.scheduler.registry import BackgroundJobRegistry
+from contracts.services import ServiceScopeOpener
 from packages.oncall_sync.settings import get_oncall_schedules
 
 SYNC_INTERVAL = timedelta(minutes=5)
 
 
-def _run_oncall_sync() -> None:
-    """Entry point for the scheduled job: one sync run, bridged to the async service with one asyncio.run."""
+def _run_oncall_sync(scopes: ServiceScopeOpener) -> None:
+    """Entry point for the scheduled job: one sync run in one service scope, bridged with one asyncio.run."""
     # Deferred: plugin __init__ stays import-light (decisions/plugins.md).
-    from packages.oncall_sync.providers import get_oncall_sync_service  # noqa: PLC0415
+    from packages.oncall_sync.providers import build_oncall_sync_service  # noqa: PLC0415
 
-    asyncio.run(get_oncall_sync_service().sync_all())
+    with scopes.create_scope() as services:
+        asyncio.run(build_oncall_sync_service(services).sync_all())
 
 
 @hookimpl
@@ -39,16 +42,20 @@ def register_requirements() -> tuple[Requirement, ...]:
 
 
 @hookimpl
-def register_background_jobs(registry) -> None:
-    """Register the recurring on-call sync job."""
+def register_background_jobs(registry: BackgroundJobRegistry) -> None:
+    """Register the recurring on-call sync job; each run opens its own service scope."""
 
     if not get_oncall_schedules() and not configured_rotations():
         return
+    scopes = registry.service_scopes
+
+    def oncall_sync() -> None:
+        _run_oncall_sync(scopes)
 
     registry.register_interval(
         job_name="oncall_sync",
         every=SYNC_INTERVAL,
-        job=_run_oncall_sync,
+        job=oncall_sync,
     )
 
 

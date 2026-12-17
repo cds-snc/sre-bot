@@ -54,7 +54,7 @@ A kind starts provisioned unless its owners need in-flight change, because manag
 | Entitlement catalogue | managed | none; model validation only | TASK-166 |
 | Products (the product catalogue's default source; an external catalogue is an optional adapter) | provisioned or managed, decided by TASK-165.1 | none; model validation only | TASK-165.1 |
 | On-call schedule mappings (a schedule source's schedule to a Slack user group) | provisioned | none; model validation only | TASK-146 re-cut |
-| Self-managed rosters (members and cadence) | managed | none; model validation only | TASK-146 re-cut |
+| Self-managed rosters (members, cadence and the handover post's channel) | managed | none; model validation only | TASK-146 re-cut |
 | Rotation overrides (a person replaces the assignee for a period) | managed | none; model validation only | TASK-221.4 |
 | Declared time off (a member's inclusive date range, no reason; deleted when the shift holding its last day ends) | managed | none; model validation only | TASK-221.4 |
 | Organisation wording (message overrides by key over the app's generic strings, [i18n.md](i18n.md)) | provisioned | the app's i18n message format, never Liquid | each surface's rebuild |
@@ -76,7 +76,7 @@ A kind starts provisioned unless its owners need in-flight change, because manag
 Tickets: TASK-165, TASK-166, TASK-168, the TASK-146 re-cut, the incident surface rebuilds (TASK-145) and TASK-39, TASK-88, TASK-170 (the deployment repository). Tolerated until closed:
 - per-sender Python in `modules/webhooks/patterns/` and its import-time walk (TASK-168 slices);
 - `ACCESS_CONFIG_SOURCE` and its four loaders (TASK-166);
-- the schedule mappings in `oncall_sync/rotations.json` and the rosters in `capabilities/oncall/adapters/rotation_files/` inside the code, beside the adapter that owns their format (TASK-146 re-cut);
+- the schedule mappings in `oncall_sync/rotations.json` and the rosters in `capabilities/oncall/adapters/rotation_files/` inside the code, beside the adapter that owns their format, with bare Slack member and channel ids where managed content will store the system and tenant (TASK-146 re-cut);
 - organisation wording in `locales/` and the report draft's prompt (`incident/postmortem/service/prompt.py`, until TASK-145.11.3), and the ATIP letter (the incident surface rebuilds, TASK-39);
 - the `sre-ifs@cds-snc.ca` default in `aws_ops.py` (TASK-111.14 moves it to `production.toml` as `[cloud_operations] aws_admin_groups`; TASK-88 deletes it with `modules/permissions`).
 
@@ -89,3 +89,4 @@ Tickets: TASK-165, TASK-166, TASK-168, the TASK-146 re-cut, the incident surface
 - 2026-11-26: a text template shown as the bot's wording holds one Liquid template per supported language, required by the kind's model; payload values are data, never template text (TASK-37.2.1, human).
 - 2026-12-15: Accepted with #2018 (TASK-221.1, human): rotation overrides and declared time off are managed kinds; time off holds no reason and is deleted after its period ends.
 - 2026-12-17: declared time off is deleted when the shift holding its last day ends, as managed-content.md states (TASK-221.4.1).
+- 2026-12-17: a rotation's handover post channel is roster content, set per rotation by its people, not deployment configuration; the in-code roster names it by a bare Slack channel id, tolerated with the member ids until rosters become managed content (TASK-221.4.2, human).

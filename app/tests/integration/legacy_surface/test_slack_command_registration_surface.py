@@ -115,6 +115,11 @@ REGISTERED_COMMAND_TREE: dict[str, bool] = {
     "sre.incident.status-update": False,
     "sre.incident.summarize": False,
     "sre.rotations": False,
+    "sre.rotations.swap": False,
+    "sre.rotations.timeoff": False,
+    "sre.rotations.timeoff.add": False,
+    "sre.rotations.timeoff.list": False,
+    "sre.rotations.timeoff.remove": False,
     "sre.rotations.view": False,
     "sre.version": False,
     "sre.webhooks": False,
@@ -282,7 +287,7 @@ def test_rotations_view_opens_a_modal_with_the_rotation_shifts(
         end=datetime(2026, 10, 5, tzinfo=UTC),
     )
     service = FakeUserRotationsService([shift])
-    monkeypatch.setattr(oncall_providers, "get_oncall_service", lambda: service)
+    monkeypatch.setattr(oncall_providers, "build_oncall_lookup", lambda services, settings=None: service)
 
     response = slack_command_harness.dispatch("sre", "rotations view sre-oncall")
 
@@ -299,7 +304,7 @@ def test_rotations_view_for_unknown_handle_reports_no_rotation(
     slack_command_harness: SlackCommandHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An unconfigured rotation handle is reported and no modal opens."""
-    monkeypatch.setattr(oncall_providers, "get_oncall_service", lambda: FakeUserRotationsService(None))
+    monkeypatch.setattr(oncall_providers, "build_oncall_lookup", lambda services, settings=None: FakeUserRotationsService(None))
 
     slack_command_harness.dispatch("sre", "rotations view nobody")
 

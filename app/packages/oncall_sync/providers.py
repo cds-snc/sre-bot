@@ -8,7 +8,8 @@ hookimpls in ``__init__.py`` stay untouched.
 
 from functools import lru_cache
 
-from capabilities.oncall.api import get_oncall_lookup
+from capabilities.oncall.api import build_oncall_lookup
+from contracts.services import ServiceResolver
 from packages.oncall_sync.adapters.opsgenie import OpsGenieScheduleProvider
 from packages.oncall_sync.adapters.rotations import CapabilityUserRotations
 from packages.oncall_sync.adapters.slack import build_user_group_sync_target
@@ -31,16 +32,16 @@ def get_user_group_sync_target() -> UserGroupSyncTarget:
     return build_user_group_sync_target(approved_domains=frozenset(get_oncall_sync_settings().APPROVED_EMAIL_DOMAINS))
 
 
-@lru_cache(maxsize=1)
-def get_user_rotations_provider() -> UserRotationsProvider:
-    return CapabilityUserRotations(get_oncall_lookup())
+def get_user_rotations_provider(services: ServiceResolver) -> UserRotationsProvider:
+    """The self-managed rotations through the scoped lookup, which applies stored swaps when [oncall] managed_overrides is on."""
+    return CapabilityUserRotations(build_oncall_lookup(services))
 
 
-@lru_cache(maxsize=1)
-def get_oncall_sync_service() -> OnCallSyncService:
+def build_oncall_sync_service(services: ServiceResolver) -> OnCallSyncService:
+    """The sync service for one run, in the run's service scope."""
     return OnCallSyncService(
         on_call=get_oncall_schedule_provider(),
         target=get_user_group_sync_target(),
         schedules=get_oncall_schedules(),
-        user_rotations=get_user_rotations_provider(),
+        user_rotations=get_user_rotations_provider(services),
     )
