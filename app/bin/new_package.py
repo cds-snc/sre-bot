@@ -18,6 +18,10 @@ bin/package_templates/ and makes every edit the package needs elsewhere:
   - the first capability creates app/capabilities/ and adds it to the
     import-linter root packages, the wheel packages and every contract that
     lists features; a capability's area comes from its consumers' keys;
+  - a capability landing before its first consumer names that queued task
+    instead (--planned-consumer, with --area): its README lists it as planned
+    and its :readme-consumers entry joins the package-shape baseline, the one
+    planned addition there (plugin-architecture.md, migration.md rule 3);
   - promote turns a flat plugin feature into an umbrella in place: its code
     becomes the first subdomain, settings.py moves to common/ (same table),
     references are rewritten, and its entry point and keys are renamed.
@@ -36,7 +40,7 @@ Usage:
     make new-package                               # asks for each value
     python3 -m bin.new_package feature <name> --area <area> [--interfaces] [--adapters] [--settings]
     python3 -m bin.new_package capability <name> [--area <area>] --classification generic|supporting \
-        --consumer features.<feature>[.<subdomain>] [--consumer ...] \
+        (--consumer features.<feature>[.<subdomain>] [--consumer ...] | --area <area> --planned-consumer TASK-<id>) \
         [--hookspecs] [--service] [--entrypoints] [--interfaces] [--adapters] [--settings]
     python3 -m bin.new_package umbrella <name> --area <area>
     python3 -m bin.new_package subdomain <umbrella>.<name> --area <area> [--interfaces] [--adapters] [--settings]
@@ -86,6 +90,7 @@ PLUGIN_KINDS = frozenset({"feature", "capability", "subdomain"})
 AREA_KINDS = PLUGIN_KINDS | {"umbrella"}
 UMBRELLA_MEMBER_KINDS: dict[str, UmbrellaMember] = {"subdomain": "subdomain", CORE_KIND: CORE_KIND, COMMON_KIND: COMMON_KIND}
 NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+PLANNED_CONSUMER = re.compile(r"^TASK-\d+(?:\.\d+)*$")
 CONSUMER = re.compile(rf"^{re.escape(layout().roots.features)}\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$")
 SHARED_AREA = "shared"
 
@@ -104,6 +109,7 @@ class Request:
     area: str | None = None
     classification: str | None = None
     consumers: tuple[str, ...] = ()
+    planned_consumer: str | None = None
     options: frozenset[str] = frozenset()
     subdomain: str | None = None
 
@@ -140,6 +146,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--area", help="product area: a [plugins.<area>] table in config/base.toml")
     parser.add_argument("--classification", help="capability only: generic or supporting")
     parser.add_argument("--consumer", action="append", default=[], help="capability only: features.<feature>[.<subdomain>]")
+    parser.add_argument(
+        "--planned-consumer", help="capability only, instead of --consumer: TASK-<id> of the queued first consumer; needs --area"
+    )
     for option in layout().options.values():
         extra = " and its [<table>] in base.toml" if option.name == "settings" else ""
         parser.add_argument(f"--{option.name}", action="store_true", help=f"add {option.entry}{extra}")
@@ -158,6 +167,7 @@ def parse_request(argv: list[str]) -> Request:
         area=args.area,
         classification=args.classification,
         consumers=tuple(args.consumer),
+        planned_consumer=args.planned_consumer,
         options=frozenset(name for name in layout().options if getattr(args, name)),
         subdomain=args.subdomain,
     )
@@ -268,6 +278,14 @@ def _check_capability(request: Request) -> None:
     classifications = layout().classifications
     if request.classification not in classifications:
         raise GeneratorError(f"a capability's classification must be one of {', '.join(classifications)}")
+    if request.planned_consumer is not None:
+        if request.consumers:
+            raise GeneratorError("--planned-consumer names a capability's first consumer before it exists; drop --consumer")
+        if not PLANNED_CONSUMER.fullmatch(request.planned_consumer):
+            raise GeneratorError(f"--planned-consumer takes TASK-<id>, not {request.planned_consumer!r}")
+        if not request.area:
+            raise GeneratorError("--planned-consumer needs --area: no consumer has an enablement key to take it from")
+        return
     if not request.consumers:
         raise GeneratorError("a capability names at least one --consumer features.<feature>[.<subdomain>]")
     for consumer in request.consumers:
@@ -277,6 +295,8 @@ def _check_capability(request: Request) -> None:
 
 def _capability_area(request: Request, pyproject: dict[str, Any], base: dict[str, Any]) -> str:
     """The area a capability's key goes in: its consumers' area, or shared when they span two or more (plugins.md)."""
+    if request.planned_consumer is not None and request.area:
+        return request.area
     entry_points: dict[str, str] = pyproject["project"]["entry-points"].get("sre_bot", {})
     area_of = {name: area for area, keys in base.get("plugins", {}).items() for name in keys}
     areas = {
@@ -289,8 +309,7 @@ def _capability_area(request: Request, pyproject: dict[str, Any], base: dict[str
         if SHARED_AREA not in plugin_areas(base):
             raise GeneratorError(
                 f"the consumers sit in {' and '.join(sorted(areas))}: plugins.md puts this capability's key in "
-                "[plugins.shared], which the first cross-area capability task builds (PluginsSettings.shared and the "
-                "table, TASK-83.4 or TASK-122); build it first"
+                "[plugins.shared] (PluginsSettings.shared and its table in config/base.toml), which is missing; add it first"
             )
         needed = SHARED_AREA
     elif areas:
@@ -346,7 +365,9 @@ def _template_values(request: Request, package: Package) -> dict[str, str]:
         "settings_class": "".join(part.capitalize() for part in table.split("_")) + "Settings",
         "env_prefix": f"{table.upper()}__",
         "classification": request.classification or "",
-        "consumers": "\n".join(f"- {consumer}" for consumer in request.consumers),
+        "consumers": f"- planned: {request.planned_consumer}"
+        if request.planned_consumer
+        else "\n".join(f"- {consumer}" for consumer in request.consumers),
         "test_path": "/".join(package.module.split(".")),
     }
 
@@ -416,7 +437,22 @@ def generate(request: Request) -> list[str]:
         pyproject_path.write_text(new_pyproject, encoding="utf-8")
     if base_edits:
         base_path.write_text(new_base, encoding="utf-8")
+    if request.kind == "capability" and request.planned_consumer:
+        _baseline_planned_consumer(request, package)
     return _report(request, package)
+
+
+def _baseline_planned_consumer(request: Request, package: Package) -> None:
+    """Append the capability's :readme-consumers entry, grouped under the task that removes it, to the shape baseline."""
+    baseline = request.root / "bin" / "baselines" / "package_shape.txt"
+    key = f"{package.directory.relative_to(request.root).as_posix()}:readme-consumers"
+    group = (
+        f"# {request.planned_consumer} is the first consumer of {package.module}; the entry goes once its README "
+        "names that feature package."
+    )
+    text = baseline.read_text(encoding="utf-8") if baseline.is_file() else ""
+    baseline.parent.mkdir(parents=True, exist_ok=True)
+    baseline.write_text(f"{text.rstrip(chr(10))}\n\n{group}\n{key}\n".lstrip("\n"), encoding="utf-8")
 
 
 def _report(request: Request, package: Package) -> list[str]:
@@ -429,6 +465,11 @@ def _report(request: Request, package: Package) -> list[str]:
             "When register_requirements declares a requirement, switch the plugin off in config/ci.toml "
             "(CI configures no vendor; a guard test fails otherwise, plugins.md).",
         ]
+    if request.kind == "capability" and request.planned_consumer:
+        lines.append(
+            f"bin/baselines/package_shape.txt holds {package.directory.relative_to(request.root).as_posix()}:readme-consumers "
+            f"until {request.planned_consumer} merges; that task names its feature package in the README and drops the entry."
+        )
     scope_line = _product_scope_line(request, package)
     if scope_line:
         lines.append(f"decisions/product-scope.md, add to the table: {scope_line}")

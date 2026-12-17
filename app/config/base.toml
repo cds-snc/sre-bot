@@ -458,6 +458,7 @@ sheet_id = ""
 audit = true
 cloud_accounts = true
 managed_content = true
+people = true
 
 [plugins.incident_response]
 "incident.comms" = true
@@ -583,3 +584,8 @@ write_attempts = 3
 # Migration); an override is kept override_retention_days after its shift ends.
 managed_overrides = false
 override_retention_days = 90
+
+[people]
+# The people table (decisions/people-and-accounts.md, Records) and how many merged-into tombstones a lookup follows.
+table_name = "sre_bot_people"
+max_merge_hops = 5

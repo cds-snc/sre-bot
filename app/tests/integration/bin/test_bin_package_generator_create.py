@@ -608,3 +608,58 @@ def test_a_refused_promotion_changes_nothing(root: Path, setup: list[list[str]],
 
     after = {path: path.read_bytes() for path in root.rglob("*") if path.is_file() and "__pycache__" not in path.parts}
     assert after == before
+
+
+# A planned consumer's task id, joined at run time so the task-reference guard reads no real task here.
+PLANNED_TASK = "-".join(("TASK", "901.2"))
+
+
+def _planned(root: Path, *extra: str) -> list[str]:
+    return [
+        "capability",
+        "pricing",
+        "--classification",
+        "supporting",
+        "--planned-consumer",
+        PLANNED_TASK,
+        *extra,
+        "--root",
+        str(root),
+    ]
+
+
+def test_a_capability_ahead_of_its_consumer_names_the_task_and_baselines_its_readme(root: Path) -> None:
+    _run(root, *_planned(root, "--area", "shared")[:-2])
+
+    readme = (root / "capabilities" / "pricing" / "README.md").read_text(encoding="utf-8")
+    assert f"- planned: {PLANNED_TASK}" in readme
+    assert _base(root)["plugins"]["shared"]["pricing"] is True
+    baseline = (root / "bin" / "baselines" / "package_shape.txt").read_text(encoding="utf-8").splitlines()
+    assert "capabilities/pricing:readme-consumers" in baseline
+    group = baseline[baseline.index("capabilities/pricing:readme-consumers") - 1]
+    assert group.startswith(f"# {PLANNED_TASK} ")
+    assert checker.find_violations() == {"capabilities/pricing:readme-consumers"}
+
+
+def test_a_planned_consumer_with_a_consumer_is_refused(root: Path) -> None:
+    _run(root, "feature", "shop", "--area", AREA)
+
+    with pytest.raises(GeneratorError, match="--planned-consumer"):
+        new_package.generate(new_package.parse_request(_planned(root, "--area", "shared", "--consumer", "features.shop")))
+    assert not (root / "capabilities").exists()
+
+
+def test_a_planned_consumer_needs_an_area(root: Path) -> None:
+    with pytest.raises(GeneratorError, match="--area"):
+        new_package.generate(new_package.parse_request(_planned(root)))
+    assert not (root / "capabilities").exists()
+
+
+@pytest.mark.parametrize("task", ["165.2.7", "TASK-", "task-12", f"{PLANNED_TASK} x"])
+def test_a_planned_consumer_names_a_task_id(root: Path, task: str) -> None:
+    argv = _planned(root, "--area", "shared")
+    argv[argv.index(PLANNED_TASK)] = task
+
+    with pytest.raises(GeneratorError, match="TASK-<id>"):
+        new_package.generate(new_package.parse_request(argv))
+    assert not (root / "capabilities").exists()

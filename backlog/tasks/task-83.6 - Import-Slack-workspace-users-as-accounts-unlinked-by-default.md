@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-17T16:09:00Z'
+updated_date: '2026-12-17T16:43:00Z'
 labels:
   - identity
 dependencies:
@@ -52,4 +52,6 @@ Slack users are read through an adapter in app/capabilities/people/adapters/ bui
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-17 (TASK-83.3 plan D3, human): the people table has no index. Decide at planning how sso_email finds 'exactly one active identity' by email: a Directory lookup by email, or an email index on identity claims (eventually consistent, never a uniqueness check). An index ships in a terraform change merged and applied before the code that queries it, with its iam.tf /index/* line, local copy and drift test.
+
+2026-12-17 (TASK-83.4 plan v1, human-approved): 83.4 ships link_account/unlink_account (soft removal: the claim's person_id cleared under an Expected guard, the link marked removed). This task adds homes (sk home#<kind>; the chat home on the first sso_email link), unlinked account claims (claim item without person_id) and alias claims (alias_of), the flagged state on an sso_email link, and the email lookup (index terraform-first or a Directory lookup, 83.3 D3).
 <!-- SECTION:NOTES:END -->

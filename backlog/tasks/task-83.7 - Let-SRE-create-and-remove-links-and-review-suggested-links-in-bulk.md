@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-17T16:09:00Z'
+updated_date: '2026-12-17T16:43:00Z'
 labels:
   - identity
 dependencies:
@@ -50,4 +50,6 @@ Who counts as SRE is an IdP-group access policy (TASK-129). The interface (a Sla
 2026-09-25: an SRE join takes a recorded reason and leaves the absorbed person as a merged_into tombstone. SRE can split a join by reversing the tombstone, with an audit record. The self-service join is TASK-83.14.
 
 2026-12-17 (TASK-83.3 plan D8, human): write_atomically has Put and Update only. Removing a link removes a claim and a link together, so this task adds a guarded delete to the atomic write (or keeps the claim with person_id cleared and the link marked removed; decide at planning). TASK-83.14's unjoin reuses it.
+
+2026-12-17 (TASK-83.4 plan v1, human-approved): D5 soft removal replaces the guarded delete in write_atomically: unlink is one atomic write that clears the claim's person_id with expected={person_id: <person>} and marks the link removed (removed_at, removed_provenance); re-linking takes over a cleared claim with Expected({person_id: None}). No records-contract change here (supersedes the 83.3 D8 cascade note). If the authorization verdict cache needs a signal on unlink or join, its hookspec (the people capability's first) lands here.
 <!-- SECTION:NOTES:END -->

@@ -4,7 +4,7 @@ title: Offer self-service identity joins across IdPs, proved by signing in to bo
 status: To Do
 assignee: []
 created_date: 2026-09-25 19:43
-updated_date: '2026-12-09T21:11:00Z'
+updated_date: '2026-12-17T16:43:00Z'
 labels:
   - identity
   - security
@@ -41,3 +41,9 @@ Build only once a second IdP is trusted (TASK-83.13). decisions/people-and-accou
 - [ ] #7 Each step stores its expected issuer and rejects a response from another (RFC 9207 iss or a redirect URI per IdP), redirect URIs match exactly, and each sign-in is fresh (prompt=login or max_age=0, auth_time checked) (people-and-accounts.md, 2026-12-09 review)
 - [ ] #8 The person confirms both identities on one screen before commit; the join is announced on every chat home of both people and to the absorbed identity's email; a join that would add a privileged role commits only after SRE approves it (people-and-accounts.md, 2026-12-09 review)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17 (TASK-83.4 plan v1, human-approved): unjoin re-claims each moved identity or account with an UpdateRecord guarded on the survivor's person_id (Expected), as the soft-removal design writes claims; join records use sk join#<ISO-8601>#<absorbed id>.
+<!-- SECTION:NOTES:END -->
