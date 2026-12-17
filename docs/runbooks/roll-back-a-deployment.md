@@ -1,7 +1,7 @@
 ---
 title: Roll back a deployment
 owner: SRE team (sre-bot maintainers)
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-17
 decisions:
   - decisions/deployment.md
 ---
@@ -174,3 +174,4 @@ Record what happened in the Rehearsals row either way: a breaker that does not t
 | Date | Defect | Time to FAILED | Time to rollback COMPLETED | Notes |
 | --- | --- | --- | --- | --- |
 | 2026-10-22, 17:26 UTC (working hours, announced) | `ENVIRONMENT=rollback-rehearsal` on sre-bot-task:38, image of :37 | 3 tasks exited at boot; FAILED before 17:32 | 17:32:15, about 5 min after the 17:27:09 deploy start; back on sre-bot-task:37 | Run 39822672570. Verify failed with "Deployment rolled back", :38 deregistered, Slack failure posted. Old tasks served throughout. Fits the 15-minute wait; no change. |
+| 2026-12-17, 21:23 UTC (working hours, team told) | `ENVIRONMENT=rollback-rehearsal` on sre-bot-task:283, image of :282 | tasks failed to start; FAILED at 21:25:59, about 2 min after the 21:24:10 deploy start | between 21:29:12 and 21:29:21, about 5 min after the deploy start; back on sre-bot-task:282 | Run 50160974291, the first with the polling verify step. Verify failed with "Deployment rolled back", :283 deregistered, Slack failure posted, post-deploy checks skipped. `/version` 200 throughout. Fits the 15-minute wait and the 10-minute verify budget; no change. |

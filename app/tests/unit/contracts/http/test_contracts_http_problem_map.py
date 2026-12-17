@@ -186,3 +186,27 @@ def test_operation_failed_carries_its_result_and_detail() -> None:
 
     assert failure.result is result
     assert failure.detail == "No such instance."
+
+
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [
+        (ErrorCode.IDEMPOTENCY_KEY_MISSING, 400),
+        (ErrorCode.IDEMPOTENCY_KEY_INVALID, 400),
+        (ErrorCode.IDEMPOTENCY_KEY_REUSED, 422),
+        (ErrorCode.IDEMPOTENCY_KEY_IN_PROGRESS, 409),
+    ],
+)
+def test_idempotency_key_problems_take_the_draft_statuses(code: ErrorCode, status: int) -> None:
+    problem = problem_for(_result(OperationStatus.PERMANENT_ERROR, code), request_id=REQUEST_ID)
+
+    assert problem.status == status
+    assert problem.type == f"urn:problem:{code.lower().replace('_', '-')}"
+
+
+def test_a_key_still_running_is_409_with_retry_after() -> None:
+    problem = problem_for(
+        _result(OperationStatus.PERMANENT_ERROR, ErrorCode.IDEMPOTENCY_KEY_IN_PROGRESS, 1), request_id=REQUEST_ID
+    )
+
+    assert _headers(problem) == {"Retry-After": "1"}

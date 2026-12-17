@@ -9,7 +9,7 @@ from contracts.configuration import ConfigurationSlice
 
 
 class ServerSettings(ConfigurationSlice):
-    """Public address, startup-message channel, request body cap, inbound request id cap and validation error cap of the host."""
+    """Public address, startup-message channel, request body cap, inbound request id cap, validation error cap and Idempotency-Key bound of the host."""
 
     model_config = SettingsConfigDict(toml_table_header=("server",), env_prefix="SERVER__")
 
@@ -28,6 +28,12 @@ class ServerSettings(ConfigurationSlice):
         default=20,
         ge=1,
         description="Most failures a 422 answer lists in its errors member; the rest are left out.",
+    )
+    idempotency_key_max_chars: int = Field(
+        default=255,
+        ge=16,
+        le=1024,
+        description="Longest Idempotency-Key a route accepts; a longer one is a 400.",
     )
 
 

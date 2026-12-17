@@ -25,6 +25,8 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "SERVER__SRE_TEST_CHANNEL_ID",
         "SERVER__MAX_BODY_BYTES",
         "SERVER__REQUEST_ID_MAX_CHARS",
+        "SERVER__MAX_VALIDATION_ERRORS",
+        "SERVER__IDEMPOTENCY_KEY_MAX_CHARS",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -37,6 +39,7 @@ def test_base_defaults_under_the_ci_files() -> None:
     assert settings.sre_test_channel_id == ""
     assert settings.max_body_bytes == 524_288
     assert settings.max_validation_errors == 20
+    assert settings.idempotency_key_max_chars == 255
 
 
 def test_prefixed_environment_variable_beats_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -86,6 +89,7 @@ def test_fields_have_no_alias() -> None:
         "max_body_bytes",
         "request_id_max_chars",
         "max_validation_errors",
+        "idempotency_key_max_chars",
     }
 
 
@@ -94,6 +98,26 @@ def test_request_id_max_chars_outside_its_bounds_is_refused(value: int) -> None:
     """The inbound request id cap is bounded to 16 to 255 characters."""
     with pytest.raises(Exception, match="request_id_max_chars"):
         ServerSettings(request_id_max_chars=value)
+
+
+@pytest.mark.parametrize("value", [15, 1025])
+def test_idempotency_key_max_chars_outside_its_bounds_is_refused(value: int) -> None:
+    """The Idempotency-Key cap is bounded to 16 to 1024 characters."""
+    with pytest.raises(Exception, match="idempotency_key_max_chars"):
+        ServerSettings(idempotency_key_max_chars=value)
+
+
+@pytest.mark.parametrize("value", [16, 1024])
+def test_idempotency_key_max_chars_at_its_bounds_is_accepted(value: int) -> None:
+    """Both ends of the Idempotency-Key cap's range are valid."""
+    assert ServerSettings(idempotency_key_max_chars=value).idempotency_key_max_chars == value
+
+
+def test_idempotency_key_max_chars_reads_its_prefixed_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """SERVER__IDEMPOTENCY_KEY_MAX_CHARS overrides the file value."""
+    monkeypatch.setenv("SERVER__IDEMPOTENCY_KEY_MAX_CHARS", "64")
+
+    assert ServerSettings().idempotency_key_max_chars == 64
 
 
 def test_a_validation_error_cap_below_one_is_refused() -> None:

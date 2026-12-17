@@ -15,6 +15,7 @@ sre_test_channel_id = ""
 max_body_bytes = 524288
 request_id_max_chars = 128
 max_validation_errors = 20
+idempotency_key_max_chars = 255
 
 [security]
 # Trusted JWT issuers: one [[security.issuers]] entry each, with issuer,
