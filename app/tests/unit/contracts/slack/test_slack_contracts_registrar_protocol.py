@@ -49,6 +49,11 @@ def test_hookimpl_registers_its_commands_through_the_registrar() -> None:
     assert [(entry["command"], entry["parent"]) for entry in registrar.commands] == [
         ("rotations", "sre"),
         ("view", "sre.rotations"),
+        ("swap", "sre.rotations"),
+        ("timeoff", "sre.rotations"),
+        ("add", "sre.rotations.timeoff"),
+        ("list", "sre.rotations.timeoff"),
+        ("remove", "sre.rotations.timeoff"),
     ]
 
 
