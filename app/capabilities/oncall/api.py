@@ -11,29 +11,42 @@ from datetime import datetime
 from typing import Protocol
 
 from capabilities.oncall.domain import (
+    MANAGE_PERMISSION,
     OPSGENIE,
     ROTATIONS,
     Account,
     OnCallPerson,
+    Override,
     Rotation,
     Schedule,
     SchedulePurpose,
     ScheduleReference,
     Shift,
 )
+from capabilities.oncall.schemas import PersonKey, RotationOverride, TimeOff
+from capabilities.oncall.store import RotationAdmin
 from contracts.operations.result import OperationResult
+from contracts.services import ServiceResolver
 
 __all__ = [
+    "MANAGE_PERMISSION",
     "OPSGENIE",
     "ROTATIONS",
     "Account",
     "OnCallLookup",
     "OnCallPerson",
+    "Override",
+    "PersonKey",
     "Rotation",
+    "RotationAdmin",
+    "RotationOverride",
     "Schedule",
     "SchedulePurpose",
     "ScheduleReference",
     "Shift",
+    "TimeOff",
+    "build_oncall_lookup",
+    "build_rotation_admin",
     "configured_rotations",
     "get_oncall_lookup",
 ]
@@ -95,3 +108,17 @@ def configured_rotations() -> tuple[ScheduleReference, ...]:
     from capabilities.oncall.providers import get_rotation_schedules  # noqa: PLC0415 - providers import the service, which imports this module
 
     return tuple(schedule.reference for schedule in get_rotation_schedules())
+
+
+def build_oncall_lookup(services: ServiceResolver) -> OnCallLookup:
+    """Return the lookup for an entry point's service scope: stored swaps apply when [oncall] managed_overrides is on."""
+    from capabilities.oncall.providers import build_oncall_lookup as build  # noqa: PLC0415 - providers import the service, which imports this module
+
+    return build(services)
+
+
+def build_rotation_admin(services: ServiceResolver) -> RotationAdmin:
+    """Return the write service for swaps and time off in an entry point's service scope."""
+    from capabilities.oncall.providers import build_rotation_admin as build  # noqa: PLC0415 - providers import the service, which imports this module
+
+    return build(services)

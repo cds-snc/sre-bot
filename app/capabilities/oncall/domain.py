@@ -12,15 +12,24 @@ only on the coverage weekdays, between its start and end, read in the member's o
 (``member_zone``). ``coverage_resumes`` names the next instant someone is on duty again, and
 ``coverage_window`` a shift's first covered day, for display. Every offset comes from the
 zone's rules (``ZoneInfo``), never from a fixed difference between two zones.
+
+Overrides replace, never shift (decisions/oncall.md): an ``Override`` puts a roster member on one
+shift, named by the shift's local start date, for the whole shift or from an instant to its end;
+nobody else's turn moves. ``assignee`` and ``apply_overrides`` read them; an override naming
+someone no longer on the roster is not applied and its shift is flagged ``needs_attention``.
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
 OPSGENIE = "opsgenie"
 ROTATIONS = "rotations"
+SLACK_PLATFORM = "slack"
+# Swap any shift and record anyone's time off (decisions/authorization.md); members act on their own without it.
+MANAGE_PERMISSION = "oncall.rotation.manage"
 
 
 class SchedulePurpose(StrEnum):
@@ -65,11 +74,30 @@ class OnCallPerson:
 
 @dataclass(frozen=True)
 class Shift:
-    """One person on call from ``start`` (inclusive) to ``end`` (exclusive)."""
+    """One person on call from ``start`` (inclusive) to ``end`` (exclusive).
+
+    ``swapped_from`` names the scheduled member an override replaced; ``needs_attention`` marks a
+    shift whose override names someone no longer on the roster, so the override was not applied.
+    """
 
     person: OnCallPerson
     start: datetime
     end: datetime
+    swapped_from: OnCallPerson | None = None
+    needs_attention: bool = False
+
+
+@dataclass(frozen=True)
+class Override:
+    """A roster member covering the shift that starts on local date ``shift`` in place of its scheduled member.
+
+    ``effective_from`` ``None`` covers the whole shift; an instant inside it covers from then to the
+    shift's end, so the part already worked keeps its scheduled member.
+    """
+
+    shift: date
+    substitute: OnCallPerson
+    effective_from: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -138,6 +166,53 @@ def shift_windows(rotation: Rotation, at: datetime, horizon_weeks: int) -> tuple
     return tuple(shifts)
 
 
+def shift_at(rotation: Rotation, at: datetime) -> Shift:
+    """Return the computed shift containing ``at``."""
+    index = _shift_index(rotation, at)
+    return Shift(person=_member(rotation, index), start=_shift_start(rotation, index), end=_shift_start(rotation, index + 1))
+
+
+def shift_on(rotation: Rotation, day: date) -> Shift | None:
+    """Return the computed shift starting on local date ``day`` in the rotation's zone, or ``None`` when none starts then."""
+    shift = shift_at(rotation, datetime.combine(day, rotation.start.time(), tzinfo=rotation.start.tzinfo))
+    return shift if shift_day(rotation, shift) == day else None
+
+
+def shift_day(rotation: Rotation, shift: Shift) -> date:
+    """Return the local date a shift starts on, the key its override is stored under."""
+    return shift.start.astimezone(rotation.start.tzinfo).date()
+
+
+def assignee(rotation: Rotation, at: datetime, overrides: Mapping[date, Override] | None = None) -> OnCallPerson:
+    """Return who holds the shift at ``at``: an applicable override's substitute, else the scheduled member."""
+    shift = shift_at(rotation, at)
+    override = (overrides or {}).get(shift_day(rotation, shift))
+    if override is None or override.substitute not in rotation.members:
+        return shift.person
+    if override.effective_from is not None and at.astimezone(UTC) < override.effective_from.astimezone(UTC):
+        return shift.person
+    return override.substitute
+
+
+def apply_overrides(rotation: Rotation, shifts: tuple[Shift, ...], overrides: Mapping[date, Override]) -> tuple[Shift, ...]:
+    """Return ``shifts`` with each override applied to its own shift only; a shift swapped from an instant is split there."""
+    applied: list[Shift] = []
+    for shift in shifts:
+        override = overrides.get(shift_day(rotation, shift))
+        if override is None or override.substitute == shift.person:
+            applied.append(shift)
+        elif override.substitute not in rotation.members:
+            applied.append(replace(shift, needs_attention=True))
+        elif override.effective_from is None or override.effective_from <= shift.start:
+            applied.append(replace(shift, person=override.substitute, swapped_from=shift.person))
+        elif override.effective_from >= shift.end:
+            applied.append(shift)
+        else:
+            applied.append(replace(shift, end=override.effective_from))
+            applied.append(replace(shift, person=override.substitute, start=override.effective_from, swapped_from=shift.person))
+    return tuple(applied)
+
+
 def member_zone(rotation: Rotation, person: OnCallPerson) -> tzinfo:
     """Return the member's own zone, or the rotation's when the member names none."""
     for member, zone in rotation.member_zones:
@@ -149,9 +224,9 @@ def member_zone(rotation: Rotation, person: OnCallPerson) -> tzinfo:
     return rotation_zone
 
 
-def on_duty(rotation: Rotation, at: datetime) -> OnCallPerson | None:
-    """Return the member on shift at ``at`` when ``at`` is inside their coverage hours, else ``None``."""
-    person = whos_on(rotation, at)
+def on_duty(rotation: Rotation, at: datetime, overrides: Mapping[date, Override] | None = None) -> OnCallPerson | None:
+    """Return who holds the shift at ``at`` (overrides applied) when ``at`` is inside their coverage hours, else ``None``."""
+    person = assignee(rotation, at, overrides)
     coverage = rotation.coverage
     if coverage is None:
         return person
@@ -161,14 +236,14 @@ def on_duty(rotation: Rotation, at: datetime) -> OnCallPerson | None:
     return None
 
 
-def coverage_resumes(rotation: Rotation, at: datetime) -> datetime | None:
+def coverage_resumes(rotation: Rotation, at: datetime, overrides: Mapping[date, Override] | None = None) -> datetime | None:
     """Return the next instant after ``at`` someone is on duty, or ``None`` while covered or without coverage.
 
     Coverage starts again either at a member's local start time or at a handover, so those are the
     candidates; the search spans one full cycle of the rotation and a week more.
     """
     coverage = rotation.coverage
-    if coverage is None or on_duty(rotation, at) is not None:
+    if coverage is None or on_duty(rotation, at, overrides) is not None:
         return None
     instant = at.astimezone(UTC)
     days = 7 * rotation.weeks_per_shift * len(rotation.members) + 8
@@ -178,7 +253,7 @@ def coverage_resumes(rotation: Rotation, at: datetime) -> datetime | None:
         candidates.update(_local_at(first + timedelta(days=offset), coverage.start, zone) for offset in range(days))
     index = _shift_index(rotation, at)
     candidates.update(_shift_start(rotation, index + step) for step in range(1, len(rotation.members) + 2))
-    covered = sorted(c for c in candidates if c.astimezone(UTC) > instant and on_duty(rotation, c) is not None)
+    covered = sorted(c for c in candidates if c.astimezone(UTC) > instant and on_duty(rotation, c, overrides) is not None)
     return covered[0] if covered else None
 
 

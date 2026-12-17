@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-11-18T16:36:00Z'
+updated_date: '2026-12-17T14:32:00Z'
 labels:
   - identity
 dependencies:
@@ -39,6 +39,12 @@ Each reference migration follows the shared legacy backfill rule set described i
 - [ ] #2 No stored data is changed by this task
 - [ ] #3 Each reference has a follow-up task describing its expand, backfill, switch-reads and contract steps under the shared backfill rule set (shared upgrade function, TASK-145.5.7 runner pattern, version marker)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17 (TASK-221.4.1): two managed kinds store people by the Slack actor key (issuer slack:<team id>, subject the user id): oncall/rotation-overrides body substitute, oncall/time-off body member; never in an item key. Both expire (expiring table).
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

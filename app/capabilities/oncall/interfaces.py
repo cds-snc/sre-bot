@@ -1,9 +1,10 @@
-"""The Protocol capabilities.oncall's service depends on, implemented in adapters/."""
+"""The Protocols capabilities.oncall's service and rotations source depend on, implemented in adapters/ and managed.py."""
 
-from datetime import datetime
+from collections.abc import Mapping
+from datetime import date, datetime
 from typing import Protocol
 
-from capabilities.oncall.domain import OnCallPerson, Schedule, SchedulePurpose, ScheduleReference
+from capabilities.oncall.domain import OnCallPerson, Override, Schedule, SchedulePurpose, ScheduleReference
 from contracts.operations.result import OperationResult
 
 
@@ -30,4 +31,12 @@ class ScheduleSource(Protocol):
 
     async def list_schedules(self) -> OperationResult[tuple[ScheduleReference, ...]]:
         """Return the schedules the source itself knows."""
+        ...
+
+
+class OverrideReader(Protocol):
+    """Reads a self-managed rotation's stored overrides; ``RotationAdmin`` implements it over managed content."""
+
+    async def overrides(self, handle: str) -> OperationResult[Mapping[date, Override]]:
+        """Return the rotation's live overrides keyed by shift start date; an unreadable item is skipped."""
         ...

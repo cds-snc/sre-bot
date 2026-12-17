@@ -24,7 +24,7 @@ from capabilities.oncall.api import (
     Shift,
     get_oncall_lookup,
 )
-from capabilities.oncall.domain import coverage_window, member_zone
+from capabilities.oncall.domain import SLACK_PLATFORM, coverage_window, member_zone
 from contracts.i18n.translator import Translator
 from contracts.languages import LanguagePolicy, MultilingualText
 from contracts.operations.status import OperationStatus
@@ -35,7 +35,6 @@ from contracts.slack.reply import SlackReplySender
 logger = structlog.get_logger()
 
 README_URL = "https://github.com/cds-snc/sre-bot/blob/main/app/capabilities/oncall/README.md"
-SLACK_PLATFORM = "slack"
 DOMAIN = "oncall"
 
 
