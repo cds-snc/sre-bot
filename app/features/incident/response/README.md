@@ -113,7 +113,8 @@ card projector), the `DeclarePolicy` from
   invites, and last the list row, written whatever failed before it.
 - A failed step leaves its reference empty and is reported in `Declared`; the declare continues.
 - Running it again with the same key is the retry: a step whose reference is set is skipped and
-  each one-time message is posted once (a claim per message through `Claims`). One run per
+  each one-time message is posted once (a claim per message through `Claims`); a report or video
+  call the retry stores is shown on the card the first run posted, by refreshing it. One run per
   incident at a time: a second is refused with `DECLARE_IN_PROGRESS`.
 - Invites, each account once: the declarer, the on-call people (by account, or by email through
   `IncidentConversation.account_ids_for`), the security group for a security incident, the policy

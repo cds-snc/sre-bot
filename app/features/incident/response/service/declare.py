@@ -7,7 +7,8 @@ declare's idempotency key, with the declarer as incident commander, and never ro
 later step is retriable and leaves its reference empty when it fails; the declare
 continues and reports each step's outcome. Running the declare again with the same key
 is the retry: the record write replays, each step is skipped when its reference is set,
-and each one-time message is posted once (a claim per message). One run per incident
+and each one-time message is posted once (a claim per message); a report or video call
+the retry stores is shown on the card the first run posted, by refreshing it. One run per incident
 holds the run claim at a time; a second is refused with ``DECLARE_IN_PROGRESS``.
 
 Steps, in order: the record; the conversation (``ensure_conversation``) and its primary
@@ -82,7 +83,7 @@ from features.incident.core.api import (
 from features.incident.response.interfaces import Claims, DeclareTexts
 from features.incident.response.service.card import CardProjector
 from features.incident.response.service.conversation import ensure_conversation
-from features.incident.response.service.status import StageOutcome, StageResult, stage_result
+from features.incident.response.service.status import StageOutcome, StageResult, card_stage, stage_result
 from features.incident.response.settings import IncidentResponseSettings, SecurityIncidentConversation
 
 logger = structlog.get_logger()
@@ -294,7 +295,7 @@ async def _run(
         )
     incident = written.data
     created = incident == new
-    step = _Steps(incident, request, ports, policy, texts, clock)
+    step = _Steps(incident, request, ports, policy, texts, clock, retry=not created)
 
     conversation = await step.conversation()
     clock.lap("conversation")
@@ -412,9 +413,12 @@ class _Steps:
         policy: DeclarePolicy,
         texts: DeclareTexts,
         clock: _Clock,
+        *,
+        retry: bool,
     ) -> None:
         self.incident = incident
         self.announced_after_s: float | None = None
+        self._retry = retry
         self._clock = clock
         self._request = request
         self._ports = ports
@@ -637,7 +641,11 @@ class _Steps:
         return await self._invite_on_call(chat.conversations, conversation, people)
 
     async def _posts(self, set_up: list[StageResult] | None, on_call: StageResult) -> StageResult:
-        """Add the bookmarks, then post and pin the card, the on-call notice its first thread reply; skipped without a conversation."""
+        """Add the bookmarks, then post and pin the card, the on-call notice its first thread reply; skipped without a conversation.
+
+        A retry that stored a report or video call the first run could not create
+        refreshes the card that run posted, so it shows the new link.
+        """
         chat = self._ports.chat
         conversation = self.incident.conversation
         if chat is None or conversation is None or set_up is None:
@@ -657,9 +665,13 @@ class _Steps:
             results.append(await self._once("source_alert", lambda: talk.add_bookmark(conversation, bookmark, alert_url)))
         card = await chat.cards.ensure(incident)
         results.append(stage_result(card))
+        thread = card.data if card.is_success else None
+        if thread is not None and self._retry and (self._new_report or self._new_video_call):
+            refreshed, current = await card_stage(chat.cards, incident)
+            results.append(refreshed)
+            thread = current or thread
         if on_call.outcome is not StageOutcome.DONE:
             notice = texts.on_call_unavailable(incident, _languages(chat, conversation))
-            thread = card.data if card.is_success else None
             results.append(await self._once("on_call_unavailable", lambda: talk.post(conversation, notice, thread=thread)))
         return _first_failure(results)
 
