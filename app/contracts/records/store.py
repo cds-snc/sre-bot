@@ -6,12 +6,15 @@ a table declares its key layout once (``RecordTable``) and reads describe
 what they want (``RecordQuery``), never how a backend expresses it.
 Writes to an existing item describe their changes (``RecordChange``) and
 an optional equality guard, on a top-level attribute or on one nested in a map
-(``AttributePath``), never a backend update expression. A whole-table
+(``AttributePath``), never a backend update expression. Several writes
+apply together or not at all (``write_atomically``), each with its own
+condition. A whole-table
 read (``read_all``) returns every item or an error past the caller's cap.
 Concrete implementations can vary by backing store.
 """
 
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
@@ -251,7 +254,7 @@ def validate_record_update(
             reserved attribute. All are caller programming errors, not
             runtime backend failures.
     """
-    key_attributes = {table.key.partition} if table.key.sort is None else {table.key.partition, table.key.sort}
+    key_attributes = _key_attribute_names(table)
     if set(key) != key_attributes or any(key[attribute] is None for attribute in key_attributes):
         raise ValueError(f"key must name exactly the key attributes of {table.name!r}: {sorted(key_attributes)}")
     if not changes:
@@ -266,11 +269,149 @@ def validate_record_update(
         seen.add(change.attribute)
         if isinstance(change, IncrementAttribute) and type(change.delta) is not int:
             raise ValueError(f"increment delta for {change.attribute!r} must be an integer")
-    for attribute in expected or {}:
+    _check_guard(key_attributes, expected or {})
+
+
+def _key_attribute_names(table: RecordTable) -> set[str]:
+    return {table.key.partition} if table.key.sort is None else {table.key.partition, table.key.sort}
+
+
+def _check_guard(key_attributes: set[str], expected: Mapping[str, ExpectedValue]) -> None:
+    for attribute in expected:
         top = attribute.top if isinstance(attribute, AttributePath) else attribute
         _check_attribute_name(top)
         if top in key_attributes:
             raise ValueError(f"guard on key attribute {top!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class MustNotExist:
+    """Put condition: no item with the write's full key exists."""
+
+
+@dataclass(frozen=True, slots=True)
+class Expected:
+    """Put condition: an equality guard with the update guard's rules.
+
+    A ``None`` value means the attribute is absent (a stored null counts as
+    absent), and an ``AttributePath`` key guards a nested attribute. An item
+    that does not exist holds no attribute, so a guard of only ``None`` values
+    lets the put create it and any other guard fails on it.
+
+    Raises:
+        ValueError: The guard names no attribute.
+    """
+
+    values: Mapping[str, ExpectedValue]
+
+    def __post_init__(self) -> None:
+        if not self.values:
+            raise ValueError("a put guard needs at least one attribute")
+        object.__setattr__(self, "values", MappingProxyType(dict(self.values)))
+
+
+type PutCondition = MustNotExist | Expected
+
+
+@dataclass(frozen=True, slots=True)
+class PutRecord:
+    """Write a whole item, with an optional condition; the item is deep-copied at construction."""
+
+    table: RecordTable
+    item: Mapping[str, Any]
+    condition: PutCondition | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "item", MappingProxyType(deepcopy(dict(self.item))))
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateRecord:
+    """Change an existing item, with ``update``'s rules: the item must exist and ``expected`` guards it."""
+
+    table: RecordTable
+    key: Mapping[str, Any]
+    changes: Sequence[RecordChange]
+    expected: Mapping[str, ExpectedValue] | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "key", MappingProxyType(dict(self.key)))
+        object.__setattr__(self, "changes", tuple(self.changes))
+        if self.expected is not None:
+            object.__setattr__(self, "expected", MappingProxyType(dict(self.expected)))
+
+
+type RecordWrite = PutRecord | UpdateRecord
+
+
+class ConflictReason(StrEnum):
+    """Why a write's condition failed.
+
+    ``EXISTS``: a ``MustNotExist`` put met an item. ``MISSING``: an update
+    named no item. ``GUARD``: an equality guard did not hold.
+    """
+
+    EXISTS = "exists"
+    MISSING = "missing"
+    GUARD = "guard"
+
+
+@dataclass(frozen=True, slots=True)
+class WriteConflict:
+    """The first write, by its position in the batch, whose condition failed."""
+
+    index: int
+    reason: ConflictReason
+
+
+@dataclass(frozen=True, slots=True)
+class AtomicWriteResult:
+    """The outcome of an atomic write: every item written, or a conflict and nothing written."""
+
+    conflict: WriteConflict | None = None
+
+    @property
+    def committed(self) -> bool:
+        """Whether every write in the batch was applied."""
+        return self.conflict is None
+
+
+# Most writes one atomic write may carry: the lowest cap among the stores the
+# records contract targets (DynamoDB transactions, Azure Table entity group transactions).
+MAX_ATOMIC_WRITES = 100
+
+
+def validate_atomic_writes(writes: Sequence[RecordWrite]) -> None:
+    """Check an atomic write's batch before any I/O.
+
+    Raises:
+        ValueError: The batch is empty or holds more than ``MAX_ATOMIC_WRITES``
+            writes; one item (table and full key) is written more than once; a
+            put's item lacks a key attribute, names a reserved attribute or
+            guards a key attribute; an update breaks ``validate_record_update``.
+            All are caller programming errors.
+    """
+    if not writes:
+        raise ValueError("an atomic write needs at least one write")
+    if len(writes) > MAX_ATOMIC_WRITES:
+        raise ValueError(f"an atomic write carries at most {MAX_ATOMIC_WRITES} writes, got {len(writes)}")
+    seen: set[tuple[str, tuple[Any, ...]]] = set()
+    for write in writes:
+        key_attributes = _key_attribute_names(write.table)
+        match write:
+            case PutRecord(table=table, item=item, condition=condition):
+                validate_record_item(item)
+                if any(item.get(attribute) is None for attribute in key_attributes):
+                    raise ValueError(f"item must name the key attributes of {table.name!r}: {sorted(key_attributes)}")
+                if isinstance(condition, Expected):
+                    _check_guard(key_attributes, condition.values)
+                key: Mapping[str, Any] = item
+            case UpdateRecord(table=table, key=key, changes=changes, expected=expected):
+                validate_record_update(table, key, changes, expected)
+        identity = (write.table.name, tuple(key[attribute] for attribute in sorted(key_attributes)))
+        if identity in seen:
+            raise ValueError(f"item {identity!r} is written more than once in one atomic write")
+        seen.add(identity)
 
 
 @runtime_checkable
@@ -328,6 +469,27 @@ class RecordStore(Protocol):
       completed before it is included, and its order is unspecified;
     - items carry no store bookkeeping, and any filtering is the caller's.
 
+    ``write_atomically`` applies several writes (``PutRecord``, ``UpdateRecord``)
+    to items of one store, in any of its tables, as one all-or-nothing step
+    (decisions/cloud-portability.md rule 4):
+
+    - every condition is checked in the same step: a ``MustNotExist`` put, an
+      ``Expected`` put guard, and an update's existence and ``expected`` guard
+      with ``update``'s rules;
+    - when every condition holds it returns ``success`` with an
+      ``AtomicWriteResult`` whose ``conflict`` is ``None``; when one fails it
+      returns ``success`` with the first failing write's ``WriteConflict``
+      (index in the batch and ``ConflictReason``) and writes nothing;
+    - a batch stopped by a concurrent write to one of its items, or by
+      throttling, returns ``TRANSIENT_ERROR`` and writes nothing; the caller
+      may retry it;
+    - a call retried by the store's SDK after a lost response is applied
+      once; a caller's own retry is a new write, so a ``MustNotExist`` put it
+      already made reports ``EXISTS``, and a caller that must tell its own
+      write from another writer's re-reads the items;
+    - an invalid batch (``validate_atomic_writes``) raises ``ValueError``
+      before any I/O; ``MAX_ATOMIC_WRITES`` bounds its size.
+
     Appending to a list attribute is deliberately not offered: a growing
     sequence, such as incident timeline entries, is stored as its own records
     in a separate table.
@@ -353,3 +515,5 @@ class RecordStore(Protocol):
     ) -> OperationResult: ...
 
     def read_all(self, table: RecordTable, *, max_items: int) -> OperationResult: ...
+
+    def write_atomically(self, writes: Sequence[RecordWrite]) -> OperationResult[AtomicWriteResult]: ...

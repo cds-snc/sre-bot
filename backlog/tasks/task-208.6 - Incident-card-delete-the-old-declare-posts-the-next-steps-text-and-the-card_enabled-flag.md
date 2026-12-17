@@ -3,10 +3,10 @@ id: TASK-208.6
 title: >-
   Incident card: delete the old declare posts, the next-steps text and the
   card_enabled flag
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-15T23:44:00Z'
-updated_date: '2026-12-17T14:52:00Z'
+updated_date: '2026-12-17T15:17:00Z'
 labels:
   - incident
   - features
@@ -27,8 +27,8 @@ Slice 6 of TASK-208 (plan v3). Deletion only (not bound by the size gate). Prepa
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The six old posts, their catalogue keys and card_enabled are deleted; declare always posts the card
-- [ ] #2 The exit criterion (7 days deployed, no revert, one production declare on the card) is recorded in the notes before the merge
-- [ ] #3 ruff, the make checks, mypy and pytest tests --ignore=tests/smoke pass, output in the notes
+- [x] #2 The exit criterion (7 days deployed, no revert, one production declare on the card) is recorded in the notes before the merge
+- [x] #3 ruff, the make checks, mypy and pytest tests --ignore=tests/smoke pass, output in the notes
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -41,4 +41,12 @@ Open: AC #2, the exit criterion (TASK-208.5 deployed 2026-12-16 21:48 UTC; 7 day
 2026-12-17 (human: fix in this PR, second commit): a declare retry (the record already existed) that stores a report or video call the first run could not create now refreshes the card that run posted (status.card_stage on the chat surface's projector), so the card shows the new link; before, the retry bookmarked it but the card lacked its button until the next change (in production since #2031). A first declare edits nothing (the card is posted after the links are stored). TDD: test_incident_response_declare_card.py gains test_a_retry_that_creates_the_video_call_puts_its_link_on_the_card_posted_before (red: the card read 'card Payments down') and test_a_first_declare_posts_its_card_with_every_link_and_edits_nothing (0 edits). incident-management.md 'Posting once, and recovery' gains one sentence and the TASK-208.6 Changes line names it (doc-11 Lane A line first); README retry bullet. Gates: ruff clean, 1683 files formatted; incident response area 770 passed; the read-path guard, error registry and incident core tests 2034 passed; under flock: lint-imports 20 kept, key ownership, package shape, test seams, deploy configuration (production ssm, local codespaces) and task references OK; mypy 28 errors in 8 files, the unchanged baseline.
 
 2026-12-17 exit criterion progress: one production declare on the card met (incident f6bc055a, incident_card_posted 2026-12-16 21:55:48 UTC, no incident_card_pin_failed; tmp/deploy-checks/card-events-20261217T144729Z.txt). Still open: 7 days deployed (not before 2026-12-23 ~21:48 UTC) and no revert by then. TASK-208.5 closed in this PR.
+
+2026-12-17 (human): migration.md step 5's 7-day soak waived for this PR: the day count adds no evidence while no real incident is declared, and the rollback costs the same either way (card_enabled lives in production.toml, so turning it off was already a PR and a deploy; reverting #2033 is one git revert with no stored-data change). Exit criterion as waived: one production declare on the card (incident f6bc055a, incident_card_posted 2026-12-16 21:55:48 UTC, no incident_card_pin_failed); no revert (production /version a4c1f8c0, gh api compare a52f9429...a4c1f8c0: ahead 1, behind 0; no revert commit on main since 2026-12-16). AC #3: CI tests job on head ec98cb9c, run 50083031369, SUCCESS; local gates as recorded above. Proposed migration.md step 5 amendment (open in doc-11, not applied): 7 days or N real uses, whichever comes first, waivable by the human when the post-delete revert stays one git revert with no data change.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Deletes declare's six old posts (report, video call, severity warning, source alert, on-call, next steps), their catalogue keys in en-US and fr-FR and [incident_response] card_enabled; ChatSurface always carries the CardProjector, so declare always posts the card. A declare retry that stores a link the first run could not create refreshes the card posted before. migration.md step 5's 7-day soak waived by the human (one production declare on the card met, no revert). Gates: ruff clean, incident response 770 passed, make checks OK, mypy at the 28-error baseline, CI tests run 50083031369 SUCCESS.
+<!-- SECTION:FINAL_SUMMARY:END -->

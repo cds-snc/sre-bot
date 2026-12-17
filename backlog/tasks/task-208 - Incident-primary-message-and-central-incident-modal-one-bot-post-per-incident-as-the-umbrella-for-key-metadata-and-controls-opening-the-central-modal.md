@@ -3,10 +3,10 @@ id: TASK-208
 title: >-
   Incident primary message: one card per incident conversation, updated in
   place, bilingual, with a Details button opening the central modal
-status: In Progress
+status: Done
 assignee: []
 created_date: 2026-10-07 15:17
-updated_date: '2026-12-16T16:21:00Z'
+updated_date: '2026-12-17T15:17:00Z'
 labels:
   - incident
   - features
@@ -89,17 +89,17 @@ COORDINATION
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 decisions/incident-management.md turns 'The incident's primary message and central modal (direction)' into a decision with a dated Changes line: one card per bound conversation, rebuilt from the record, change notices in its thread, a Details / Détails control opening the central modal; languages.md unchanged and cited
-- [ ] #2 Behind the flag, declare posts one card in the new conversation in place of the report, Meet, severity, source-alert, on-call-unavailable and next-steps posts; a re-run with the same idempotency key posts no second card
-- [ ] #3 Each status, severity, role and close change rebuilds the whole card from the current record by chat.update with new block_ids and posts its notice as a reply in the card's thread; a test shows two concurrent changes converge on the newest record
-- [ ] #4 The card's bot-written labels carry every configured language via MultilingualText, people-written text appears once, and the card stays within Slack's 50-block and 3000-character limits with a test at the worst case (every field and role set, longest catalogue strings)
-- [ ] #5 The Details / Détails button opens the central incident modal in the clicker's language
-- [ ] #6 With the flag off, users see today's separate posts unchanged; the flag flip and deleting the old posts are tracked as their own subtask
-- [ ] #7 ruff, mypy, the make checks and pytest tests --ignore=tests/smoke pass for each slice, with output recorded in the notes
-- [ ] #8 The card's MessageReference is stored where the approved domain-model gate decided (proposed: on the IncidentBinding, by a guarded update); an uncertain post is recovered by finding the bot's own card before reposting, and a card that is gone is reposted and its reference replaced
-- [ ] #9 The card is pinned after it is posted; a failed pin (including a missing pins:write scope) is logged and does not fail declare
-- [ ] #10 The card shows the title, severity, status, roles, the source alert and severity warning sections, and link buttons for the Meet and the report; the next-steps command list and Quick actions block are gone, with /sre incident help one context line away
-- [ ] #11 The bookmark and channel-canvas outcome (keep, drop or reduce each) is decided at planning and delivered with the reason recorded
+- [x] #1 decisions/incident-management.md turns 'The incident's primary message and central modal (direction)' into a decision with a dated Changes line: one card per bound conversation, rebuilt from the record, change notices in its thread, a Details / Détails control opening the central modal; languages.md unchanged and cited
+- [x] #2 Behind the flag, declare posts one card in the new conversation in place of the report, Meet, severity, source-alert, on-call-unavailable and next-steps posts; a re-run with the same idempotency key posts no second card
+- [x] #3 Each status, severity, role and close change rebuilds the whole card from the current record by chat.update with new block_ids and posts its notice as a reply in the card's thread; a test shows two concurrent changes converge on the newest record
+- [x] #4 The card's bot-written labels carry every configured language via MultilingualText, people-written text appears once, and the card stays within Slack's 50-block and 3000-character limits with a test at the worst case (every field and role set, longest catalogue strings)
+- [x] #5 The Details / Détails button opens the central incident modal in the clicker's language
+- [x] #6 With the flag off, users see today's separate posts unchanged; the flag flip and deleting the old posts are tracked as their own subtask
+- [x] #7 ruff, mypy, the make checks and pytest tests --ignore=tests/smoke pass for each slice, with output recorded in the notes
+- [x] #8 The card's MessageReference is stored where the approved domain-model gate decided (proposed: on the IncidentBinding, by a guarded update); an uncertain post is recovered by finding the bot's own card before reposting, and a card that is gone is reposted and its reference replaced
+- [x] #9 The card is pinned after it is posted; a failed pin (including a missing pins:write scope) is logged and does not fail declare
+- [x] #10 The card shows the title, severity, status, roles, the source alert and severity warning sections, and link buttons for the Meet and the report; the next-steps command list and Quick actions block are gone, with /sre incident help one context line away
+- [x] #11 The bookmark and channel-canvas outcome (keep, drop or reduce each) is decided at planning and delivered with the reason recorded
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -179,6 +179,8 @@ Screenshots (dev workspace, a TEST incident): 1. the new channel with the pinned
 2026-12-16 (TASK-208.1 implementation): plan D1/D5 corrected: no rendered_version or layout version on the card (record_version is a shape marker, not a revision); the lookup is the generic find_own_message with a MessageTag. Details on TASK-208.1's comment.
 
 2026-12-16 (human): the holiday pause covers webhooks only (no comprehensive survey yet of what enforcing the new endpoint or floor would break); incident work lands as soon as possible to support large incidents before the holidays. TASK-208.5's 'not before 2027-01-12' (plan v3 D11, slice 208.5) is lifted: the flip follows TASK-208.4's merge, after pins:write on both apps and the dev workspace check.
+
+2026-12-17 close: ACs checked against the slices' notes. #1 TASK-208.1 AC #1 (#2021). #2 TASK-208.2 AC #1; unconditional since TASK-208.6. #3 TASK-208.3 AC #1 and #2 (block_ids left to Slack so each chat.update gets new ones, plan D4). #4 TASK-208.2 AC #4. #5 TASK-208.4 AC #1. #6 TASK-208.2 AC #5; the flip is TASK-208.5 and the delete TASK-208.6. #7 each slice's gate AC (TASK-208.1 to 208.6). #8 TASK-208.1 AC #2 and #3 (on the IncidentBinding, guarded set_binding_card), TASK-208.2 AC #1 (own-card recovery), TASK-208.3 AC #3 (repost and reference replaced). #9 TASK-208.2 AC #2. #10 TASK-208.2 AC #3. #11 plan v3 (2026-12-15): bookmarks kept (stay reachable however far the card scrolls, add no messages, the vendor norm) and canvas kept (responders' hand-written notes the card cannot hold), reasons in the plan. TASK-207's open AC #10 is a production measurement in Lane A; its code (TASK-207.1 to 207.4) is merged, so it does not hold this task.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -200,3 +202,9 @@ created: 2026-12-10T14:55:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+One pinned, bilingual incident card per bound conversation, rebuilt from the record on every status, severity, role and close change, with change notices in its thread and Roles, Status, Severity, Details / Détails, video call and report buttons; it replaces declare's six separate posts. Delivered in six slices: TASK-208.1 (#2021, ADR, binding card reference, conversation port), 208.2 (card model, renderer, declare post and pin), 208.3 (refresh and threaded notices), 208.4 (buttons), 208.5 (#2031, on in production 2026-12-16), 208.6 (#2033, old posts and card_enabled deleted; soak waived by the human). Bookmarks and canvas kept.
+<!-- SECTION:FINAL_SUMMARY:END -->
