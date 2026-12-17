@@ -19,7 +19,7 @@ What each entry point receives:
 - **Backstage:** `sub` is a catalog entity ref (`user:default/jane`), not the IdP subject. Email and IdP subject appear only if the sign-in resolver adds them as claims ([identity resolver](https://backstage.io/docs/auth/identity-resolver)). An email resolver is sound only when the auth provider admits intended users with a provider-verified email; the guest provider and `dangerouslyAllowSignInWithoutUserInCatalog` bypass that.
 
 Current state:
-- **No person record, people table or `app/capabilities/people/` exists.** DynamoDB is used through `RecordStore` (`contracts/records/`, implemented in `infrastructure/records/`), which has single-item `put_if_not_exists` but no atomic multi-item write.
+- **No person record or `app/capabilities/people/` exists;** the people table (`sre_bot_people`, `terraform/dynamodb.tf`) does, with no reader (TASK-83.3). DynamoDB is used through `RecordStore` (`contracts/records/`, implemented in `infrastructure/records/`), which has single-item `put_if_not_exists` but no atomic multi-item write.
 - **Every human is keyed by email.** Directory lookups use `users().get(userKey=email)`. The Directory user `id` is read into `provider_user_id`, but only `modules/dev/google.py` uses it. `infrastructure/security/current_user.py` identifies Backstage callers by the `email` claim. Access stores `actor_email` and `approver_email` (`packages/access/request/`), the audit table indexes `user_email`, and retro attendees come from the incident conversation's account emails (`features/incident/postmortem/adapters/attendees.py`).
 - **The bot never receives a Google OIDC `sub`.** No Google page says it equals the Directory `id`, so the two are treated as different values.
 - **The Slack runtime lives in `integrations/slack/`,** so callers can't yet be resolved at an entry point ([platform-entrypoints.md](platform-entrypoints.md)). Directory access is Google-only; there is no Microsoft Graph client.
@@ -81,7 +81,7 @@ Deferred: whether the Backstage resolver adds the IdP subject as a claim or the 
 
 **Home.** People and accounts is a capability at `app/capabilities/people/` ([plugin-architecture.md](plugin-architecture.md)). Its public surface is `api.py` (the Protocol, `Person`, `Identity` and `Account` types, and a provider function) plus its hookspecs; everything else in it is private. Each IdP is read through a directory adapter behind the capability, per [workplace-systems.md](workplace-systems.md) rule 2.
 
-**Records.** People, identities, accounts and links live in a dedicated table owned by the people capability, written through the records contract in `contracts/`. Each identity and each account is claimed by exactly one person: the claim and the link go in one atomic conditional write, so two people can never hold the same identity or account. IdPs and platforms are only read; the people table is the only place the app writes identity data.
+**Records.** People, identities, accounts and links live in a dedicated table owned by the people capability, written through the records contract in `contracts/`. Each identity and each account is claimed by exactly one person: the claim and the link go in one atomic conditional write, so two people can never hold the same identity or account. The table is keyed by two strings, `pk` and `sk`: a person's record, links and homes share the person's partition, and each identity or account is claimed by an item in its `(idp, tenant)` or `(platform, tenant)` partition, so every lookup is a key read and the claim and its link span two partitions (atomic on DynamoDB and PostgreSQL, rule 4 of [cloud-portability.md](cloud-portability.md) for other stores). IdPs and platforms are only read; the people table is the only place the app writes identity data.
 
 **Homes.** A person has a home account per service kind: chat, calendar and mail, files.
 - A home defaults to the account the person actually uses; for chat, that is the platform their requests come from.
@@ -129,7 +129,7 @@ Coordinator: TASK-83. Its slices follow the Decision's adoption order (expand, s
 
 Tolerated until then:
 - no `app/capabilities/people/` package;
-- no people table and no person record;
+- no person record;
 - email-based resolution in legacy modules, in `infrastructure/directory/` lookups and in `infrastructure/security/current_user.py`;
 - chat adapters resolving an email to a platform account for invites and usergroup sync (the incident core's `IncidentConversation.account_ids_for`, `oncall_sync`'s Slack adapter), until TASK-83.6 links Slack accounts through the IdP-asserted email;
 - Backstage callers resolved by `sso_email` until the deferred resolver-claim question is settled;
@@ -157,3 +157,4 @@ Tolerated until then:
 - 2026-12-14: access to one object is granted to a person, never to an unlinked account (TASK-165.2 plan v2 OQ6, human).
 - 2026-12-16: a person may carry a working time zone (IANA, as OIDC `zoneinfo` and SCIM `timezone`), its source to be decided (TASK-83.18); a rotation file's per-member zone is tolerated until then (TASK-221.3 plan v2 G3, human, H137).
 - 2026-12-17: a person named in a managed rotation record is stored by the Slack actor key, never in an item key, until TASK-83 (TASK-221.4.1, human).
+- 2026-12-17: the people table exists, one table keyed `pk` and `sk`, links in the person's partition and claims in their tenant's, no index; empty until TASK-83.4 (TASK-83.3 plan D1-D2, human).

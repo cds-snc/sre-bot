@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-08T18:53:00Z'
+updated_date: '2026-12-17T16:09:00Z'
 labels:
   - identity
 dependencies:
@@ -55,6 +55,7 @@ Nothing consumes it yet, so it can merge without changing behavior.
 - [ ] #7 Full test suite, ruff, mypy and lint-imports pass
 - [ ] #8 A Person can be a merged_into tombstone that resolves to its survivor; provenance includes verified
 - [ ] #9 The README names its first feature consumer task (TASK-165.2 or TASK-83.9) and app/bin/baselines/package_shape.txt holds the capability's readme-consumers entry naming it (plugin-architecture.md capability test 1, amended 2026-11-06); its enablement key goes in [plugins.shared], which this task builds if no earlier cross-area capability did (plugins.md, product-scope.md, 2026-11-06)
+- [ ] #10 The store's RecordTable for sre_bot_people replaces the literal key in app/tests/unit/capabilities/people/test_people_table_declaration.py, so the drift test compares the declaration with terraform (key, indexes, expiry attribute, configured default name), per cloud-portability.md:33 (added 2026-12-17, TASK-83.3 plan D6, human)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -65,6 +66,8 @@ Nothing consumes it yet, so it can merge without changing behavior.
 2026-11-09 (TASK-114.3 plan): 114.3 does not add a planned-consumer option; this task's plan adds it to the generator (with the readme-consumers baseline entry under the migration.md rule 3 named expand-step exception). The layout options it needs (--hookspecs, --service, --adapters) come from 114.3.
 
 2026-11-16 (TASK-146.1 rulings, human): the on-call capability ships Account(platform, tenant, account_id) in capabilities/oncall/api.py shaped as this task specifies, inside OnCallPerson(email | None, account | None). This task moves Account to capabilities/people/api.py and repoints oncall to import it (a capability may import a lower capability's api, plugin-architecture.md:39).
+
+2026-12-17 (TASK-83.3 plan, human-approved): the table is sre_bot_people keyed pk/sk (S), no index, no TTL. Layout input (formats and escaping are this task's): person pk=person#<id> sk=person; links pk=person#<id> sk=identity#<idp>#<tenant>#<subject> / account#<platform>#<tenant>#<account_id>; homes sk=home#<kind>; join records sk=join#<ISO-8601>#<absorbed id>; identity claims pk=identity#<idp>#<tenant> sk=<subject>; account claims (also unlinked, aliases with alias_of) pk=account#<platform>#<tenant> sk=<account_id>. A claim is write_atomically of Put claim (MustNotExist) + Put link (MustNotExist). Also here: decisions/managed-content.md:44 ('a marker item in a transaction, which the records contract does not offer') is stale after #2035 (TASK-83.2); and people-and-accounts.md :22's atomic-write clause and :106.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
