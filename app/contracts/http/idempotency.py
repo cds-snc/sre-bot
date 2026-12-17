@@ -2,7 +2,7 @@
 
 draft-ietf-httpapi-idempotency-key-header-09 (decisions/reliability.md, Idempotency-Key): the key is an
 sf-string, read here also as the bare token most clients send, of 1 to ``max_chars`` characters from
-``[A-Za-z0-9._:-]``. The claim key hashes the caller, the route and the key, so one caller's key never
+``[A-Za-z0-9._:-]``. The claim key hashes the caller, the route and the key as a JSON array, so one caller's key never
 matches another caller's or route's, and neither the raw key nor the caller reaches the store. The
 fingerprint is SHA-256 over the validated request's canonical JSON, so a retry that only reformats the
 body matches. The guard claims through ``IdempotencyStore``: a first request runs, the same body again
@@ -43,8 +43,12 @@ def parse_idempotency_key(header: str | None, *, max_chars: int) -> OperationRes
 
 
 def scoped_claim_key(actor: ActorReference, route_id: str, key: str) -> str:
-    """The store key for ``key`` sent by ``actor`` to ``route_id``: the route in clear, the rest hashed."""
-    digest = hashlib.sha256("\x1f".join((actor.kind, actor.issuer, actor.subject, route_id, key)).encode()).hexdigest()
+    """The store key for ``key`` sent by ``actor`` to ``route_id``: the route in clear, the rest hashed.
+
+    The hash covers a JSON array of the fields, so no field value can shift a boundary between them.
+    """
+    fields = [actor.kind, actor.issuer, actor.subject, route_id, key]
+    digest = hashlib.sha256(json.dumps(fields, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
     return f"http:{route_id}:{digest}"
 
 

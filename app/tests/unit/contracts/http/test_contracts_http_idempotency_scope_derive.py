@@ -1,7 +1,7 @@
 """The claim key scopes an Idempotency-Key to its caller and route, and the fingerprint ignores formatting.
 
 Pure-function tests. Two callers, or two routes, sending the same key get
-different claim keys; neither the raw key nor the caller's subject appears in
+different claim keys, and field boundaries are hashed unambiguously; neither the raw key nor the caller's subject appears in
 the claim key, which the store and its logs hold. The fingerprint is stable
 across key order and changes with any value.
 """
@@ -33,6 +33,16 @@ def test_another_issuer_with_the_same_subject_never_matches() -> None:
     other_issuer = ActorReference(ActorKind.USER, "https://other.example", "user:default/alice")
 
     assert scoped_claim_key(other_issuer, "incidents.declare", KEY) != scoped_claim_key(ALICE, "incidents.declare", KEY)
+
+
+def test_fields_that_share_a_separator_character_never_collide() -> None:
+    """Field boundaries are part of the hash, so moving text across a boundary changes the claim key."""
+    split_in_issuer = ActorReference(ActorKind.USER, "https://a.example\x1fuser", "alice")
+    split_in_subject = ActorReference(ActorKind.USER, "https://a.example", "user\x1falice")
+
+    assert scoped_claim_key(split_in_issuer, "incidents.declare", KEY) != scoped_claim_key(
+        split_in_subject, "incidents.declare", KEY
+    )
 
 
 def test_the_claim_key_names_its_route_and_holds_neither_the_key_nor_the_caller() -> None:
