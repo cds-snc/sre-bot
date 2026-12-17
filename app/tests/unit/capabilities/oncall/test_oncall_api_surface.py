@@ -21,16 +21,24 @@ CAPABILITY = Path(api.__file__).parent
 
 def test_the_api_exports_the_lookup_the_types_the_constants_and_the_accessors() -> None:
     assert set(api.__all__) == {
+        "MANAGE_PERMISSION",
         "OPSGENIE",
         "ROTATIONS",
         "Account",
         "OnCallLookup",
         "OnCallPerson",
+        "Override",
+        "PersonKey",
         "Rotation",
+        "RotationAdmin",
+        "RotationOverride",
         "Schedule",
         "SchedulePurpose",
         "ScheduleReference",
         "Shift",
+        "TimeOff",
+        "build_oncall_lookup",
+        "build_rotation_admin",
         "configured_rotations",
         "get_oncall_lookup",
     }

@@ -7,10 +7,12 @@ Registration is startup-driven and side effect free at import time.
 
 from pathlib import Path
 
+from capabilities.oncall.domain import MANAGE_PERMISSION
 from capabilities.oncall.entrypoints.slack import register_commands
 from contracts.i18n.resources import I18nResourceRegistrar, I18nResourceSpec
 from contracts.plugins.namespace import hookimpl
 from contracts.plugins.requirements import Requirement
+from contracts.security import Permission, PermissionAction, PermissionLevel
 from contracts.slack.registrar import SlackCommandRegistrar
 
 
@@ -22,6 +24,12 @@ def register_requirements() -> tuple[Requirement, ...]:
     only when the Slack transport runs, which itself requires ``[slack.tenant]``.
     """
     return ()
+
+
+@hookimpl
+def register_permissions() -> list[Permission]:
+    """Declare oncall.rotation.manage: swap any shift and record anyone's time off; granted by a role, a write, not privileged."""
+    return [Permission(MANAGE_PERMISSION, PermissionLevel.ROLE, PermissionAction.WRITE, privileged=False)]
 
 
 @hookimpl

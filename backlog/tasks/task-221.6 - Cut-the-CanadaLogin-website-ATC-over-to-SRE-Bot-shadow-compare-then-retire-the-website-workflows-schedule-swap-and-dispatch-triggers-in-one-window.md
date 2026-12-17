@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T21:50:00Z'
-updated_date: '2026-12-16T00:14:00Z'
+updated_date: '2026-12-17T14:32:00Z'
 labels:
   - oncall
 dependencies:
@@ -39,4 +39,6 @@ STEPS. Shadow: compare SRE Bot's schedule with `rotation.py schedule --weeks 12`
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-16 (human): the ATC group handle is cl-atc-website (was canadalogin-website-atc), following the cl-oncall-<role> handles of the Opsgenie mappings; renamed in TASK-221.2's PR (rotation file cl-atc-website.json). Read the old handle in this task's description as the new one.
+
+2026-12-17 (TASK-221.4.1 built): import the website's open vacations and future overrides through RotationAdmin (add_time_off, swap) as the scheduled member or a holder of oncall.rotation.manage; the website's requested_by goes in the write's reason.
 <!-- SECTION:NOTES:END -->

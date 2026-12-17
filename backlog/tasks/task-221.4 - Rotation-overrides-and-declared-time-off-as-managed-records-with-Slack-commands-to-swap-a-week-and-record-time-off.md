@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T21:49:00Z'
-updated_date: '2026-12-16T16:25:00Z'
+updated_date: '2026-12-17T14:33:00Z'
 labels:
   - oncall
   - capabilities
@@ -47,4 +47,6 @@ DOMAIN-MODEL GATE. The plan records the scenario matrix: a whole-week swap; a pa
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-16: plan v1 approved (human, all recommendations D1-D7; tmp/task-221.4/plan.md in Lane A). Coordinator from now on: slices TASK-178.1 (table), TASK-178.2 (managed-content write path), TASK-221.4.1 (kinds, dark, after TASK-221.3.2), TASK-221.4.2 (API and Slack, production). D2: the rotation kinds' kill switch is the typed [oncall] managed_overrides setting until OpenFeature (managed-content.md Migration).
+
+2026-12-17 (TASK-221.4.1, decisions v2 approved): D7 narrowed: no caller-chosen partial period; a future shift is swapped whole and a swap of the shift in progress applies from the time it is made (the website allows current-week swaps); F3's time-off id <user>-<n> replaced by a generated id in one scope 'members', since Slack ids are opaque and unique only with the team id. Domain gate row 'Partial week, on_call' now reads: not offered; paging schedules move to the TASK-146 scheduler.
 <!-- SECTION:NOTES:END -->

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T16:25:00Z'
-updated_date: '2026-12-16T19:19:00Z'
+updated_date: '2026-12-17T14:32:00Z'
 labels:
   - oncall
   - capabilities
@@ -40,4 +40,6 @@ Slice D of the TASK-221.4 plan v1 (approved 2026-12-16, human). API first (D6): 
 2026-12-16 (TASK-221.3.2 E3, human H144): the view gives each shift its own section block (Slack's section text holds at most 3000 characters); AC #3's swapped-week mark and departed-member flag go in that shift's block.
 
 2026-12-16 (TASK-178.2 decision F5, human): the routes follow errors-and-http.md Conditional requests: a strong ETag from the item's version, If-Match passed as based_on (412 PRECONDITION_FAILED when false or lost), a write without one recomputes then 409 WRITE_CONFLICT; Slack passes the version it showed.
+
+2026-12-17 (TASK-221.4.1 built): call capabilities.oncall.api.build_rotation_admin(services) from each surface (swap, cancel_swap, add_time_off, remove_time_off, list_*); refusals are INVALID_STATE with a reason sentence (422), PERMISSION_DENIED (403), NOT_FOUND (404), PRECONDITION_FAILED (409). Time-off ids are generated, so timeoff remove picks from the member's list. Before turning [oncall] managed_overrides on, switch the oncall_sync job and the /sre rotations view to build_oncall_lookup(services) inside their service scopes (registry.service_scopes, registrar.service_scopes); get_oncall_lookup() never reads stored swaps. The view marks Shift.swapped_from and needs_attention.
 <!-- SECTION:NOTES:END -->

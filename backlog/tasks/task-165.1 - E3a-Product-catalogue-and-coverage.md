@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-12-16T15:15:00Z'
+updated_date: '2026-12-16T21:46:00Z'
 labels:
   - incident
 milestone: m-7
@@ -50,6 +50,8 @@ The bot must run standalone: its product catalogue's default source is a product
 2026-12-16 (human, TASK-221.2 plan v2 OQ1 (c)): product contacts. oncall.md (purpose paragraph) and incident-management.md (2026-12-16 Changes line) record that a point_of_contact rotation reaches an incident only as a contact this catalogue lists for the incident's product, invited within its coverage hours and never paged, generalising the Notify management invite (AC #8). AC #9 added. Coverage hours come from TASK-221.3's capability check. Scenarios for the plan: a large product with several specialist rotations; a contact outside coverage at declare; a contact shared by several products; the CanadaLogin product (its website ATC is listed only on the website product or asset, TASK-165.6, never on CanadaLogin, TASK-221 AC #4). May be split into a subtask at planning.
 
 2026-12-16 (TASK-221.3 plan v2, human H137): product contacts read a point_of_contact rotation through capabilities.oncall.api only: schedule_purpose (TASK-221.3.1), then on_call_now (covered now: empty outside coverage hours) and coverage_resumes for the announcement's 'when coverage resumes' (TASK-221.3.2). No separate on-duty call.
+
+Roadmap ruling (human, 2026-12-16): the catalogue is decided together with the Backstage work: the catalog-info.yml files across repositories need maintenance but are the starting point, and reading the catalogue from Backstage as an external source is preferred where an instance has Backstage, so the bot builds less of its own. The bot's own product list stays the standalone default (the bot runs without any workplace system). The catalogue is the join key for owners across incident, access and cloud operations (TASK-166, TASK-227 to TASK-230); its timing follows the Backstage work, not this queue.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

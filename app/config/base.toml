@@ -577,3 +577,9 @@ observation_max_topic_arn_chars = 320
 versioned_table_name = "sre_bot_managed_content"
 expiring_table_name = "sre_bot_managed_content_expiring"
 write_attempts = 3
+
+[oncall]
+# Self-managed rotations: stored swaps apply only when managed_overrides is on (decisions/managed-content.md
+# Migration); an override is kept override_retention_days after its shift ends.
+managed_overrides = false
+override_retention_days = 90

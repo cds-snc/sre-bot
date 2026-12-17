@@ -15,37 +15,40 @@ instead of surfacing at the first lookup.
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
-from datetime import UTC, datetime, time
+from datetime import UTC, date, datetime, time
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import structlog
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from pydantic_core import InitErrorDetails
 
 from capabilities.oncall.domain import (
     ROTATIONS,
+    SLACK_PLATFORM,
     Account,
     Coverage,
     OnCallPerson,
+    Override,
     Rotation,
     Schedule,
     SchedulePurpose,
     ScheduleReference,
+    apply_overrides,
     coverage_resumes,
     on_duty,
     shift_windows,
 )
-from capabilities.oncall.interfaces import ScheduleSource
+from capabilities.oncall.interfaces import OverrideReader, ScheduleSource
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
 
 ROTATIONS_DIRECTORY = "rotation_files"
-SLACK_PLATFORM = "slack"
 _HANDLE_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 type WeekdayName = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -95,6 +98,9 @@ class CoverageFile(BaseModel):
     def to_coverage(self) -> Coverage:
         """The domain coverage, weekdays as ISO numbers."""
         return Coverage(weekdays=frozenset(_WEEKDAYS.index(day) + 1 for day in self.weekdays), start=self.start, end=self.end)
+
+
+logger = structlog.get_logger()
 
 
 class MemberFile(BaseModel):
@@ -240,11 +246,23 @@ def _now() -> datetime:
 
 
 class RotationsSource(ScheduleSource):
-    """``ScheduleSource`` over the loaded rotations; reads memory only, so it never fails on I/O."""
+    """``ScheduleSource`` over the loaded rotations, with stored overrides applied when a reader is given.
 
-    def __init__(self, schedules: tuple[Schedule, ...], *, clock: Callable[[], datetime] = _now) -> None:
+    Providers give a reader only when [oncall] managed_overrides is on. A reader that fails answers
+    the computed rotation, so a store outage never empties a group; an override naming someone no
+    longer on the roster is not applied and is logged, with the handle and the shift date only.
+    """
+
+    def __init__(
+        self,
+        schedules: tuple[Schedule, ...],
+        *,
+        clock: Callable[[], datetime] = _now,
+        overrides: OverrideReader | None = None,
+    ) -> None:
         self._schedules = {schedule.reference.id: schedule for schedule in schedules}
         self._clock = clock
+        self._reader = overrides
 
     async def on_call_now(
         self, reference: ScheduleReference, *, rotation: str | None = None
@@ -253,7 +271,8 @@ class RotationsSource(ScheduleSource):
         schedule = self._schedules.get(reference.id)
         if schedule is None:
             return _not_found(reference)
-        person = on_duty(schedule.rotations[0], self._clock())
+        overrides = await self._overrides(schedule)
+        person = on_duty(schedule.rotations[0], self._clock(), overrides)
         return OperationResult.success(() if person is None else (person,))
 
     async def coverage_resumes(self, reference: ScheduleReference) -> OperationResult[datetime | None]:
@@ -261,15 +280,34 @@ class RotationsSource(ScheduleSource):
         schedule = self._schedules.get(reference.id)
         if schedule is None:
             return _not_found(reference)
-        return OperationResult.success(coverage_resumes(schedule.rotations[0], self._clock()))
+        overrides = await self._overrides(schedule)
+        return OperationResult.success(coverage_resumes(schedule.rotations[0], self._clock(), overrides))
 
     async def get_schedule(self, reference: ScheduleReference, *, horizon_weeks: int = 12) -> OperationResult[Schedule]:
-        """Return the schedule with the active shift and those starting within the horizon."""
+        """Return the schedule with the active shift and those starting within the horizon, swaps applied."""
         schedule = self._schedules.get(reference.id)
         if schedule is None:
             return _not_found(reference)
-        shifts = shift_windows(schedule.rotations[0], self._clock(), horizon_weeks)
-        return OperationResult.success(replace(schedule, shifts=shifts))
+        rotation = schedule.rotations[0]
+        shifts = shift_windows(rotation, self._clock(), horizon_weeks)
+        return OperationResult.success(
+            replace(schedule, shifts=apply_overrides(rotation, shifts, await self._overrides(schedule)))
+        )
+
+    async def _overrides(self, schedule: Schedule) -> Mapping[date, Override]:
+        if self._reader is None:
+            return {}
+        handle = schedule.reference.id
+        read = await self._reader.overrides(handle)
+        if not read.is_success:
+            logger.warning("oncall_overrides_unavailable", rotation=handle, status=read.status, error_code=read.error_code)
+            return {}
+        overrides = read.data or {}
+        rotation = schedule.rotations[0]
+        for override in overrides.values():
+            if any(handover.person not in rotation.members for handover in override.handovers):
+                logger.warning("oncall_override_member_not_on_roster", rotation=handle, shift=override.shift.isoformat())
+        return overrides
 
     async def schedule_purpose(self, reference: ScheduleReference) -> OperationResult[SchedulePurpose]:
         """Return the purpose the rotation's file states."""

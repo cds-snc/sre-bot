@@ -56,7 +56,7 @@ A kind starts provisioned unless its owners need in-flight change, because manag
 | On-call schedule mappings (a schedule source's schedule to a Slack user group) | provisioned | none; model validation only | TASK-146 re-cut |
 | Self-managed rosters (members and cadence) | managed | none; model validation only | TASK-146 re-cut |
 | Rotation overrides (a person replaces the assignee for a period) | managed | none; model validation only | TASK-221.4 |
-| Declared time off (a member's inclusive date range, no reason; deleted after its period ends) | managed | none; model validation only | TASK-221.4 |
+| Declared time off (a member's inclusive date range, no reason; deleted when the shift holding its last day ends) | managed | none; model validation only | TASK-221.4 |
 | Organisation wording (message overrides by key over the app's generic strings, [i18n.md](i18n.md)) | provisioned | the app's i18n message format, never Liquid | each surface's rebuild |
 
 ## Consequences
@@ -88,3 +88,4 @@ Tickets: TASK-165, TASK-166, TASK-168, the TASK-146 re-cut, the incident surface
 - 2026-11-25: the kinds table names each kind's engine (conditions, RFC 9535 singular paths, python-liquid; i18n format for wording); a non-public value in a managed record is encrypted at the application level and never exported (TASK-168, lands with TASK-37.1).
 - 2026-11-26: a text template shown as the bot's wording holds one Liquid template per supported language, required by the kind's model; payload values are data, never template text (TASK-37.2.1, human).
 - 2026-12-15: Accepted with #2018 (TASK-221.1, human): rotation overrides and declared time off are managed kinds; time off holds no reason and is deleted after its period ends.
+- 2026-12-17: declared time off is deleted when the shift holding its last day ends, as managed-content.md states (TASK-221.4.1).

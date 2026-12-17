@@ -3,8 +3,8 @@ id: TASK-130
 title: Design periodic access reviews (recertification) of standing group memberships
 status: To Do
 assignee: []
-created_date: '2026-09-25 18:06'
-updated_date: '2026-10-15 17:50'
+created_date: 2026-09-25 18:06
+updated_date: '2026-12-16T21:46:00Z'
 labels:
   - architecture
   - identity
@@ -15,8 +15,8 @@ dependencies:
   - TASK-129
 references:
   - decisions/people-and-accounts.md
-  - 'https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-2/'
-  - 'https://github.com/cds-snc/sre-bot/issues/1675'
+  - https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-2/
+  - https://github.com/cds-snc/sre-bot/issues/1675
 priority: low
 ordinal: 278000
 ---
@@ -43,3 +43,9 @@ Output: a UX and flow proposal validated with group managers, then an amendment 
 - [ ] #2 The authorization decision record is amended with the chosen review model: reviewers, cadence, the unanswered-review outcome, and how removals reach the IdP with an audit record
 - [ ] #3 Follow-up implementation tasks are created under the single-PR size gate; no production code changes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Roadmap ruling (human, 2026-12-16): periodic reviews are the backstop for what automation misses: owners from the catalogue (TASK-165.1) confirm standing access on a schedule; anything not confirmed is flagged for removal. Ordered in the access delivery map (TASK-166.7); baseline GC Cloud Guardrails, Manage Access (regular review of administrative accounts).
+<!-- SECTION:NOTES:END -->

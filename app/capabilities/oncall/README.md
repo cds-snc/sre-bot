@@ -3,8 +3,9 @@
 Who is on call for a schedule right now, and the schedule's shifts, in feature-free vocabulary.
 `api.py` exposes `OnCallLookup` (`on_call_now`, `get_schedule`, `schedule_purpose`, `coverage_resumes`, `list_schedules`,
 each returning an `OperationResult`), the domain types (`ScheduleReference`, `Schedule`,
-`SchedulePurpose`, `Rotation`, `Shift`, `OnCallPerson`, `Account`), the provider `get_oncall_lookup()` and the synchronous config-time
-accessor `configured_rotations()`.
+`SchedulePurpose`, `Rotation`, `Shift`, `OnCallPerson`, `Account`, `Override`), the provider `get_oncall_lookup()`, the
+scoped builders `build_oncall_lookup(services)` and `build_rotation_admin(services)` (swaps and declared time off), and the
+synchronous config-time accessor `configured_rotations()`.
 
 The source is chosen by `ScheduleReference.system`, never by a setting: `rotations` (self-managed
 weekly rotations) and `opsgenie` (over the async Opsgenie client). An unknown system returns
@@ -55,6 +56,29 @@ Every five minutes, `packages/oncall_sync` reads the current assignment through 
 updates the Slack UserGroup named by `slack-usergroup-handle`, creating it when missing. Outside
 coverage hours it keeps the group's last person (Slack cannot empty a usergroup) and logs the gap at
 INFO; the group changes when the next person is first covered, at their own 09:00.
+
+### Swaps and declared time off
+
+Swaps (rotation overrides) and declared time off are managed content (decisions/managed-content.md),
+written only through `RotationAdmin` (`build_rotation_admin(services)` in an entry point's service
+scope), which checks, versions and audits every change:
+
+- A swap puts another roster member on one shift, named by the shift's local start date. A future
+  shift is swapped whole; a swap of the shift in progress applies from the time it is made and is
+  swapped back to the scheduled member rather than removed. The record keeps every handover of the
+  shift, so who covered the part already worked never changes. A past shift never changes. The
+  shift's member, the current substitute, or a holder of `oncall.rotation.manage` may swap. Kept
+  `[oncall] override_retention_days` (default 90) after the shift ends.
+- Time off is a member's inclusive date range with no reason, declared by the member or a holder of
+  the permission, and kept until the shift holding its last day ends. It never changes who is on
+  duty; the availability conflict check reads it.
+- People are stored by their Slack key (team and user id), never in an item key; only people of the
+  configured Slack workspace match a roster member or act as one.
+
+The lookup built by `build_oncall_lookup(services)` applies stored swaps only when
+`[oncall] managed_overrides` is on (default off); `get_oncall_lookup()` never reads them. A store
+read failure answers the computed rotation with a WARNING, and a swap naming someone no longer on
+the roster is not applied: the shift is flagged `needs_attention`.
 
 ### Slack commands
 
