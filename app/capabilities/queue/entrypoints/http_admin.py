@@ -110,7 +110,7 @@ router = APIRouter(
     ),
     status_code=status.HTTP_202_ACCEPTED,
     response_model=RedriveAccepted,
-    responses=problem_responses(409),
+    responses=problem_responses(400, 409),
 )
 async def start_redrive(caller: Caller, trail: Trail, redrive: Redrive) -> RedriveAccepted:
     """Start the redrive and record the attempt."""
@@ -128,8 +128,13 @@ def _event(caller: AuditCaller, result: OperationResult[Any]) -> AuditEvent:
     else:
         refused = result.status is OperationStatus.PERMANENT_ERROR
         outcome = AuditOutcome.REFUSED if refused else AuditOutcome.FAILED
+        # An adapter's raw code is not a registered one; the audit event records the fallback and
+        # the reason keeps the adapter's message.
         error_code = result.error_code
-        code = ErrorCode(error_code) if error_code is not None and error_code in ErrorCode.__members__ else None
+        if error_code is not None and error_code in ErrorCode.__members__:
+            code = ErrorCode(error_code)
+        else:
+            code = ErrorCode.UNEXPECTED_ERROR
     return AuditEvent(
         actor=caller.actor,
         action=REDRIVE_ACTION,

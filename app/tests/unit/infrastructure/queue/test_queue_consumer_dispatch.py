@@ -1,12 +1,14 @@
 """The consumer host's dispatch: claim, handle, then delete, hold or hand back.
 
 The host runs over the in-memory queue on a manual clock and an idempotency store on the
-in-memory conditional-write store. Handlers are async stubs that count their calls. Each case
+in-memory conditional-write store (or a subclass that reports every completion as a lost
+claim). Handlers are async stubs that count their calls. Each case
 drives one ``poll_once`` and asserts through the queue (what a later receive returns, after
 the clock moves) and the handler's call count, never through the host's internals.
 """
 
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from structlog.testing import capture_logs
@@ -55,7 +57,16 @@ def _message(number: int = 1) -> QueueMessage:
     )
 
 
-def _host(handler: _Handler, clock: _Clock) -> tuple[ConsumerHost, InMemoryQueue, QueueBinding]:
+class _ClaimLostOnComplete(InMemoryConditionalWriteStore):
+    """Reports every completion as a lost claim, as a claim taken over after its expiry would."""
+
+    def complete(self, key: str, outcome: dict[str, Any], claim_token: str) -> bool:
+        return False
+
+
+def _host(
+    handler: _Handler, clock: _Clock, store: InMemoryConditionalWriteStore | None = None
+) -> tuple[ConsumerHost, InMemoryQueue, QueueBinding]:
     queue = InMemoryQueue(visibility_timeout_seconds=_VISIBILITY, max_receive_count=5, clock=clock)
     handlers = QueueHandlerTable()
     handlers.register(message_type=_TYPE, claim_prefix="tests:ping", handler=handler)
@@ -66,7 +77,7 @@ def _host(handler: _Handler, clock: _Clock) -> tuple[ConsumerHost, InMemoryQueue
         handlers=handlers,
     )
     claims = IdempotencyStore(
-        InMemoryConditionalWriteStore(record_ttl_seconds=3600, in_progress_ttl_seconds=300),
+        store or InMemoryConditionalWriteStore(record_ttl_seconds=3600, in_progress_ttl_seconds=300),
         read_failure_policy=ReadFailurePolicy.FAIL_CLOSED,
     )
     host = ConsumerHost([binding], claims, max_in_flight=4, wait_seconds=1, shutdown_budget_seconds=5)
@@ -183,3 +194,19 @@ async def test_a_message_claimed_elsewhere_is_left_for_its_owner():
 
     assert handler.calls == []
     assert _visible(queue) == [_message()]
+
+
+async def test_a_success_whose_claim_was_lost_leaves_the_message_for_redelivery():
+    clock, handler = _Clock(), _Handler()
+    store = _ClaimLostOnComplete(record_ttl_seconds=3600, in_progress_ttl_seconds=300)
+    host, queue, binding = _host(handler, clock, store)
+    queue.send(_message())
+
+    with capture_logs() as captured:
+        await host.poll_once(binding)
+    clock.now += _VISIBILITY + 1
+
+    assert len(handler.calls) == 1
+    assert _visible(queue) == [_message()]
+    (event,) = _events(captured, "queue_claim_lost")
+    assert event["binding"] == "work"

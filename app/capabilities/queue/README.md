@@ -26,7 +26,7 @@ Nothing polls until `[queue] enabled` is true; until then producers' entries wai
 
   | Method | Path | Does |
   | --- | --- | --- |
-  | POST | `/api/v1/admin/queue/redrive` | Moves the dead letters back to the work queue (202 with the move task's handle; 409 while a move runs) |
+  | POST | `/api/v1/admin/queue/redrive` | Moves the dead letters back to the work queue (202 with the move task's handle; 409 while a move runs; 400 when SQS refuses the request) |
 
 ## Classification
 

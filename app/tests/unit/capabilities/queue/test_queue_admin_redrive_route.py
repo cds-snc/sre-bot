@@ -3,7 +3,7 @@
 The app mounts the plugin's routes through its register_routes hook and installs the host problem
 handler. Its lifespan registers a JwtAuthenticator over a key generated at runtime, an Authorizer
 (the host's over the plugin's declared permission and no role, or a static grant), and the
-in-memory dead-letter redrive over an in-memory queue. The audit trail is replaced through
+in-memory dead-letter redrive over an in-memory queue, or a stub failing with an unregistered code. The audit trail is replaced through
 dependency_overrides with the in-memory trail, so each test asserts on the answer, the queue and
 the recorded events.
 """
@@ -23,8 +23,8 @@ from capabilities.audit.api import AuditOutcome, AuditSurface
 from capabilities.queue import plugin
 from capabilities.queue.api import ADMIN_PERMISSION
 from capabilities.queue.entrypoints.http_admin import get_audit_trail
-from contracts.operations import ErrorCode
-from contracts.queue import DeadLetterRedrive, QueueMessage, parse_message
+from contracts.operations import ErrorCode, OperationResult, OperationStatus
+from contracts.queue import DeadLetterRedrive, QueueMessage, RedriveStarted, parse_message
 from contracts.security import ActorKind, ActorReference, Authenticator, Authorizer
 from infrastructure.queue.in_memory import InMemoryDeadLetterRedrive, InMemoryQueue
 from server.problems import install_problem_handler
@@ -53,8 +53,15 @@ def _host_authorizer() -> HostAuthorizer:
     return HostAuthorizer({permission.id: permission for permission in plugin.register_permissions()}, {}, membership=None)
 
 
+class _RawAdapterError(DeadLetterRedrive):
+    """Fails as the SQS adapter does on an error code the host does not register."""
+
+    def start(self) -> OperationResult[RedriveStarted]:
+        return OperationResult.error(OperationStatus.PERMANENT_ERROR, "move tasks are not supported", "UnsupportedOperation")
+
+
 @contextmanager
-def _routes(authorizer: Authorizer) -> Iterator[_Routes]:
+def _routes(authorizer: Authorizer, failing: DeadLetterRedrive | None = None) -> Iterator[_Routes]:
     key = generate_ec_key()
     settings = issuer_settings()
     queue = InMemoryQueue(visibility_timeout_seconds=0, max_receive_count=1)
@@ -67,7 +74,7 @@ def _routes(authorizer: Authorizer) -> Iterator[_Routes]:
             Authenticator, JwtAuthenticator(stubbed_jwks_manager(settings, key.public_key()), settings, "local")
         )
         registry.register_value(Authorizer, authorizer)
-        registry.register_value(DeadLetterRedrive, redrive)
+        registry.register_value(DeadLetterRedrive, failing or redrive)
         yield
 
     app = FastAPI(lifespan=lifespan)
@@ -140,6 +147,18 @@ def test_a_redrive_already_running_answers_409_and_is_audited_as_refused():
     (event,) = routes.audit.events
     assert event.outcome is AuditOutcome.REFUSED
     assert event.error_code is ErrorCode.INVALID_STATE
+
+
+def test_an_unregistered_adapter_error_answers_a_problem_and_is_audited_with_the_fallback_code():
+    with _routes(StaticAuthorizer([(ACTOR, ADMIN_PERMISSION)]), _RawAdapterError()) as routes:
+        answer = routes.client.post(ROUTE, headers=routes.auth)
+
+    assert answer.status_code == 400
+    assert answer.headers["content-type"] == "application/problem+json"
+    assert "UnsupportedOperation" not in answer.text
+    (event,) = routes.audit.events
+    assert event.outcome is AuditOutcome.REFUSED
+    assert event.error_code is ErrorCode.UNEXPECTED_ERROR
 
 
 def test_the_permission_is_declared_by_the_plugin_as_a_role_write_permission():

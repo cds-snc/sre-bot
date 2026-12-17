@@ -31,7 +31,7 @@ class QueueSettings(ConfigurationSlice):
 
     model_config = SettingsConfigDict(toml_table_header=("queue",), env_prefix="QUEUE__")
 
-    enabled: bool = Field(default=False, description="Run the consumer host and the relay sweeper")
+    enabled: bool = Field(default=False, description="Run the consumer host and the relay sweeper; needs [scheduler] enabled")
     queue_name: str = Field(default="sre-bot-work", description="The work queue's name")
     dead_letter_queue_name: str = Field(default="sre-bot-work-dlq", description="The dead-letter queue's name")
     outbox_table_name: str = Field(default="sre_bot_outbox", description="The outbox table's name")

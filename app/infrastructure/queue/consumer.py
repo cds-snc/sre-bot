@@ -10,7 +10,10 @@ maximum receive count it moves to the dead-letter queue.
 
 On stop the host receives no more, hands back what it received but has not started
 (visibility 0), waits for in-flight handlers within the shutdown budget, and cancels the
-rest, whose claims it releases so their messages run again after the visibility timeout.
+rest, whose claims it releases so their messages run again after the visibility timeout; a
+claim still being written when the cancellation comes is awaited and released too. A success
+whose claim was lost before it completed (``complete`` returns False) leaves the message, so the
+redelivery finds the claim completed by its new owner or runs the handler again.
 """
 
 import asyncio
@@ -22,7 +25,7 @@ from dataclasses import dataclass
 
 import structlog
 
-from contracts.coordination import ClaimResult, IdempotencyStore
+from contracts.coordination import ClaimOutcome, ClaimResult, IdempotencyStore
 from contracts.operations import OperationResult, OperationStatus
 from contracts.queue import (
     MAX_RECEIVE_BATCH,
@@ -150,7 +153,7 @@ class ConsumerHost:
         with structlog.contextvars.bound_contextvars(
             message_id=message.id, message_type=message.type, correlation_id=message.correlation_id
         ):
-            claim = await asyncio.to_thread(self.claims.claim, key)
+            claim = await self._claim(key)
             if claim.result is ClaimResult.COMPLETED:
                 logger.info("queue_message_duplicate", binding=binding.name)
                 await self._call(binding, "delete", binding.queue.delete, received.receipt)
@@ -169,11 +172,24 @@ class ConsumerHost:
                 return
             await self._settle(binding, received, key, token, outcome)
 
+    async def _claim(self, key: str) -> ClaimOutcome:
+        """Claim ``key``; a cancellation during the call waits for it and releases what it acquired."""
+        claiming = asyncio.ensure_future(asyncio.to_thread(self.claims.claim, key))
+        try:
+            return await asyncio.shield(claiming)
+        except asyncio.CancelledError:
+            acquired = await asyncio.shield(claiming)
+            if acquired.claim_token is not None:
+                await asyncio.shield(asyncio.to_thread(self.claims.release, key, acquired.claim_token))
+            raise
+
     async def _settle(
         self, binding: QueueBinding, received: ReceivedMessage, key: str, token: str, outcome: OperationResult[None]
     ) -> None:
         if outcome.is_success:
-            await asyncio.to_thread(self.claims.complete, key, {}, token)
+            if not await asyncio.to_thread(self.claims.complete, key, {}, token):
+                logger.warning("queue_claim_lost", binding=binding.name, receive_count=received.receive_count)
+                return
             await self._call(binding, "delete", binding.queue.delete, received.receipt)
             return
         await asyncio.to_thread(self.claims.release, key, token)

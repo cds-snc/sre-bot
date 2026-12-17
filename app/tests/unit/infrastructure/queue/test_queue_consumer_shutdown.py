@@ -3,13 +3,18 @@
 The host runs its real loop over the in-memory queue. A queue wrapper asks the host to stop
 from inside a receive, so the batch that receive returns is the "received but unstarted" one
 the host must hand back; a handler gated on an event stands for one still in flight when the
-stop comes. Assertions read the queue afterwards (receive counts and visibility).
+stop comes. A store whose claim waits on a gate stands for a claim still in DynamoDB when the
+cancellation comes. Assertions read the queue afterwards (receive counts and visibility) and
+whether a fresh claim on the message's key succeeds.
 """
 
 import asyncio
+import threading
 from datetime import UTC, datetime
 
-from contracts.coordination import IdempotencyStore, ReadFailurePolicy
+import pytest
+
+from contracts.coordination import ClaimOutcome, IdempotencyStore, ReadFailurePolicy
 from contracts.operations import OperationResult
 from contracts.queue import QueueHandlerTable, QueueMessage, ReceivedMessage, parse_message
 from infrastructure.coordination.in_memory import InMemoryConditionalWriteStore
@@ -142,3 +147,52 @@ async def test_a_handler_still_running_when_the_budget_ends_is_cancelled_and_its
     assert cancelled == [True]
     assert [parse_message(message.body).id for message in _receive_all(queue)] == ["ping:item-1"]
     assert host.claims.claim("tests:ping:ping:item-1").claim_token is not None
+
+
+class _GatedClaim(InMemoryConditionalWriteStore):
+    """Holds each claim until the gate opens, then claims, as a slow DynamoDB write would."""
+
+    def __init__(self) -> None:
+        super().__init__(record_ttl_seconds=3600, in_progress_ttl_seconds=300)
+        self.entered = threading.Event()
+        self.gate = threading.Event()
+        self.claimed = threading.Event()
+
+    def claim(self, key: str) -> ClaimOutcome:
+        self.entered.set()
+        self.gate.wait(5)
+        outcome = super().claim(key)
+        self.claimed.set()
+        return outcome
+
+
+async def test_a_cancellation_during_the_claim_releases_the_claim_it_acquired():
+    store = _GatedClaim()
+    clock = _Clock()
+    queue = InMemoryQueue(visibility_timeout_seconds=120, clock=clock)
+    handlers = QueueHandlerTable()
+    handled: list[QueueMessage] = []
+
+    async def handler(message: QueueMessage) -> OperationResult[None]:
+        handled.append(message)
+        return OperationResult.success()
+
+    handlers.register(message_type=_TYPE, claim_prefix="tests:ping", handler=handler)
+    binding = QueueBinding(
+        name="work", queue=queue, parse=lambda body: parse_message(body, known_types=handlers.types()), handlers=handlers
+    )
+    claims = IdempotencyStore(store, read_failure_policy=ReadFailurePolicy.FAIL_CLOSED)
+    host = ConsumerHost([binding], claims, max_in_flight=4, wait_seconds=1, shutdown_budget_seconds=1)
+    queue.send(_message(1))
+
+    polling = asyncio.create_task(host.poll_once(binding))
+    await asyncio.to_thread(store.entered.wait, 5)
+    polling.cancel()
+    await asyncio.sleep(0)
+    store.gate.set()
+    with pytest.raises(asyncio.CancelledError):
+        await polling
+    await asyncio.to_thread(store.claimed.wait, 5)
+
+    assert handled == []
+    assert claims.claim("tests:ping:ping:item-1").claim_token is not None
