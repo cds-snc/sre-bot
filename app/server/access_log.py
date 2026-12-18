@@ -8,8 +8,9 @@ the duration follows the ``<what>_duration_s`` rule and runs until the last body
 Every status logs at INFO; an exact liveness hit (GET on /version or /health, 200, no query
 string) logs at DEBUG (decisions/health-checks.md). A path under a credential route template
 logs as the template with its query keys only, and OpenTelemetry's signature query keys log
-their values as ``REDACTED`` on any path. An unhandled exception logs status 500 with
-``error.type`` and no traceback, then propagates: Starlette's server error middleware answers
+their values as ``REDACTED`` on any path, keys compared decoded. An unhandled exception logs
+``error.type`` and no traceback, with status 500 when no response had started (else the status
+already sent, which the client has), then propagates: Starlette's server error middleware answers
 it and the server logs the traceback once (decisions/errors-and-http.md).
 
 uvicorn's own access line is turned off by the logging pipeline (infrastructure/logging/setup.py).
@@ -18,6 +19,7 @@ uvicorn's own access line is turned off by the logging pipeline (infrastructure/
 import time
 from collections.abc import Iterable
 from typing import Any, Final
+from urllib.parse import unquote_plus
 
 import structlog
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -119,17 +121,18 @@ def _logged_target(path: str, query: str, templates: tuple[str, ...]) -> tuple[s
     redacted = redact_path(target, templates)
     if redacted != target:
         logged_path, _separator, logged_query = redacted.partition("?")
-        return logged_path, logged_query
+        return logged_path, _redact_signatures(logged_query)
     return path, _redact_signatures(query)
 
 
 def _redact_signatures(query: str) -> str:
+    """Log REDACTED as the value of each signature key, matched on the decoded key and kept as sent."""
     if not query:
         return query
     pairs = []
     for pair in query.split("&"):
         key, separator, _value = pair.partition("=")
-        pairs.append(f"{key}=REDACTED" if separator and key in _SIGNATURE_KEYS else pair)
+        pairs.append(f"{key}=REDACTED" if separator and unquote_plus(key) in _SIGNATURE_KEYS else pair)
     return "&".join(pairs)
 
 

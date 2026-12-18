@@ -8,7 +8,7 @@ with a stub app, because no HTTP client can leave before the response starts in-
 """
 
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Iterator, MutableMapping, Sequence
 from typing import Any
 
 import pytest
@@ -94,7 +94,7 @@ async def _answer_200(scope: Scope, receive: Receive, send: Send) -> None:
     await send({"type": "http.response.body", "body": b"", "more_body": False})
 
 
-def _access_events(logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _access_events(logs: Sequence[MutableMapping[str, Any]]) -> list[MutableMapping[str, Any]]:
     return [entry for entry in logs if entry["event"] == ACCESS_EVENT]
 
 
@@ -271,3 +271,40 @@ def test_a_percent_encoded_credential_path_is_redacted(client: TestClient) -> No
     (event,) = _access_events(logs)
     assert event["url.path"] == "/hook/{webhook_id}"
     assert "tok-enc-1" not in repr(event)
+
+
+def test_a_percent_encoded_signature_key_is_still_redacted(client: TestClient) -> None:
+    """Keys are decoded before the signature match, and the logged key keeps the spelling sent."""
+    with capture_logs() as logs:
+        client.get("/items/1?X-Amz-Sign%61ture=secret-1&page=2")
+
+    (event,) = _access_events(logs)
+    assert event["url.query"] == "X-Amz-Sign%61ture=REDACTED&page=2"
+    assert "secret-1" not in repr(event)
+
+
+def test_a_signature_key_on_a_credential_route_logs_redacted(client: TestClient) -> None:
+    """On a credential route every value is dropped, and a signature key still says REDACTED, as on any path."""
+    with capture_logs() as logs:
+        client.post("/hook/tok-sig-1?sig=secret-2&mode=y")
+
+    (event,) = _access_events(logs)
+    assert event["url.query"] == "sig=REDACTED&mode="
+    assert "secret-2" not in repr(event)
+
+
+async def test_an_exception_after_the_response_started_keeps_the_status_sent() -> None:
+    """Once headers are sent the client has that status, so the event keeps it and marks the failure with error.type."""
+
+    async def fails_mid_body(scope: Scope, receive: Receive, send: Send) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"a", "more_body": True})
+        raise RuntimeError("stream broke")
+
+    middleware = AccessLogMiddleware(fails_mid_body, redacted_route_templates=TEMPLATES, user_agent_max_chars=256)
+    with capture_logs() as logs, pytest.raises(RuntimeError):
+        await middleware(_scope(), _receive, _discard)
+
+    (event,) = _access_events(logs)
+    assert event["http.response.status_code"] == 200
+    assert event["error.type"] == "RuntimeError"
