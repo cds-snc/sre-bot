@@ -2,8 +2,10 @@
 
 A hidden incident is indistinguishable from one that does not exist: the single read gives the same
 result, and a listing neither returns a short page for it nor names it in a page token
-(decisions/incident-coordination.md). Whether the caller may read security incidents is asked only
-once a security incident was actually read, since the check goes to the identity provider.
+(decisions/incident-coordination.md). A security incident is seen by its members and by callers who
+may read security incidents. Membership is asked first, for each security incident read, since it is
+the bot's own record; whether the caller may read security incidents is asked only once a security
+incident was read that the caller is no member of, since that check goes to the identity provider.
 """
 
 import base64
@@ -19,6 +21,13 @@ from features.incident.core.api import Incident, IncidentStore, IncidentViewer, 
 
 # Answers whether the caller may read security incidents; a check that could not be made answers no.
 type RestrictedCheck = Callable[[], Awaitable[bool]]
+# Answers whether the caller is a member of the incident; a check that could not be made answers no.
+type MemberCheck = Callable[[Incident], Awaitable[bool]]
+
+
+async def _no_member(incident: Incident) -> bool:
+    return False
+
 
 _TOKEN_VERSION = 1
 # The precision of a stored opening time, so "before this" can include the instant itself.
@@ -58,8 +67,9 @@ class _Position:
 class _Sight:
     """What one caller sees during one call; asks the restricted check at most once, when first needed."""
 
-    def __init__(self, may_read_restricted: RestrictedCheck) -> None:
+    def __init__(self, may_read_restricted: RestrictedCheck, is_member: MemberCheck) -> None:
         self._check = may_read_restricted
+        self._is_member = is_member
         self._restricted: bool | None = None
 
     async def restricted(self) -> bool:
@@ -70,18 +80,20 @@ class _Sight:
     async def sees(self, incident: Incident) -> bool:
         if can_view(incident, IncidentViewer(may_read=True)):
             return True
+        if can_view(incident, IncidentViewer(may_read=True, is_member=await self._is_member(incident))):
+            return True
         return can_view(incident, IncidentViewer(may_read=True, may_read_restricted=await self.restricted()))
 
 
 async def get_visible(
-    incidents: IncidentStore, incident_id: str, may_read_restricted: RestrictedCheck
+    incidents: IncidentStore, incident_id: str, may_read_restricted: RestrictedCheck, *, is_member: MemberCheck = _no_member
 ) -> OperationResult[Incident]:
     """Return the incident, or the one NOT_FOUND given for an unknown incident and for a hidden one.
 
     A record that cannot be read may be a security incident's, so only a caller who may read those
     learns it exists.
     """
-    sight = _Sight(may_read_restricted)
+    sight = _Sight(may_read_restricted, is_member)
     result = await incidents.get(incident_id)
     if result.data is not None:
         return result if await sight.sees(result.data) else no_such_incident()
@@ -97,6 +109,7 @@ async def list_visible(
     *,
     page_size: int | None,
     page_token: str | None,
+    is_member: MemberCheck = _no_member,
 ) -> OperationResult[IncidentPage]:
     """Return one page of the open incidents the caller may see, most recently opened first.
 
@@ -111,7 +124,7 @@ async def list_visible(
     if page_token is not None and after is None:
         return _invalid("page_token is not one this listing issued")
 
-    sight = _Sight(may_read_restricted)
+    sight = _Sight(may_read_restricted, is_member)
     seen: list[OpenIncident] = []
     opened_before = None if after is None else after.opened_at + _INSTANT
     while True:

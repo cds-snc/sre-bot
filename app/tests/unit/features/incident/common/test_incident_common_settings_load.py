@@ -269,6 +269,7 @@ def test_base_declares_the_tables_and_empty_document_ids() -> None:
         "timeline_table": "sre_bot_incident_timeline",
         "status_updates_table": "sre_bot_incident_status_updates",
         "bindings_table": "sre_bot_incident_bindings",
+        "members_table": "sre_bot_incident_members",
         "full_read_max_items": 10000,
         "timeline_update_attempts": 3,
         "conversation_name_attempts": 5,

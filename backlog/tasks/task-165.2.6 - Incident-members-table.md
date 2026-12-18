@@ -1,10 +1,10 @@
 ---
 id: TASK-165.2.6
 title: Incident members table
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-14T20:23:00Z'
-updated_date: '2026-12-18T15:36:00Z'
+updated_date: '2026-12-18T16:33:00Z'
 labels:
   - incident
 milestone: m-7
@@ -22,7 +22,7 @@ Sixth slice of TASK-165.2, terraform only. An empty table, applied before the co
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The members table exists in production, empty, with its keys matching the declaration planned for TASK-165.2.7.
+- [x] #1 The members table exists in production, empty, with its keys matching the declaration planned for TASK-165.2.7.
 - [x] #2 The table is on-demand under the two ceilings, has deletion protection and 35 days of point-in-time recovery, is in the table list for the task role and the backups, and the declaration tests cover its keys and settings
 - [x] #3 Every DynamoDB permission of the task role is in its own policy attached to the task role, the shared policy holds none, and the task role keeps every table and index it had
 <!-- AC:END -->
@@ -57,6 +57,8 @@ Rollout: the merge runs tf_apply and an unchanged-code deploy (a test under app/
 Open: AC #1 after the merge's apply (tf_apply run and its post check; the agent reads them, no human check).
 
 2026-12-18 (Copilot on #2052): the plan's rollback said git revert while the table is empty; deletion protection makes that apply fail on the table delete. Rollback corrected in the plan and the PR body: revert terraform/iam.tf alone for the policy split; the empty table stays; removing it is two PRs (protection off, then delete).
+
+- AC #1 (2026-12-18): #2052 merged as cde17ff5, production /version reports cde17ff5. Terraform Apply run 50329438139 succeeded with its post-apply check passed: sre_bot_incident_members created (PK/SK strings, the keys TASK-165.2.7's members_table declares), sre-botDynamoDB attached to the task role, 'Apply complete! Resources: 4 added, 1 changed, 1 destroyed'. Deploy run 50329438304 succeeded. The table is empty: nothing writes it until TASK-165.2.7 ships with members_enabled on.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -70,3 +72,9 @@ created: 2026-12-17T17:46:00Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Provisioned the incident members table (sre_bot_incident_members, PK/SK, on-demand under the ceilings, deletion protection, 35-day PITR, backed up) and moved every DynamoDB permission of the task role into its own sre-botDynamoDB policy. Applied to production by #2052 (cde17ff5); the table is empty until TASK-165.2.7 writes it.
+<!-- SECTION:FINAL_SUMMARY:END -->

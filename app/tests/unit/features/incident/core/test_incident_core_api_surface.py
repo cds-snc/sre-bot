@@ -64,6 +64,7 @@ def test_api_exports_exactly_the_public_names() -> None:
         "IncidentConversation",
         "IncidentListProjection",
         "IncidentListRebuild",
+        "IncidentMember",
         "IncidentReport",
         "IncidentScan",
         "IncidentStore",
@@ -79,6 +80,8 @@ def test_api_exports_exactly_the_public_names() -> None:
         "MeetingRequest",
         "MeetingScheduler",
         "MeetingStatus",
+        "MemberSource",
+        "MemberStore",
         "MessageReference",
         "MessageTag",
         "OpenIncident",
@@ -112,6 +115,7 @@ def test_api_exports_exactly_the_public_names() -> None:
         "build_incident_store",
         "build_legacy_upgrade",
         "build_meeting_scheduler",
+        "build_member_store",
         "build_status_update_store",
         "build_timeline_store",
         "can_view",
@@ -216,6 +220,7 @@ def test_conversation_interface_is_async_on_the_reference_with_operation_results
             "set_purpose",
             "add_bookmark",
             "invite",
+            "remove",
             "archive",
             "is_writable",
             "is_private",
@@ -249,6 +254,7 @@ def test_conversation_interface_is_async_on_the_reference_with_operation_results
     assert inspect.signature(methods["is_writable"]).return_annotation == OperationResult[bool]
     assert inspect.signature(methods["is_private"]).return_annotation == OperationResult[bool]
     assert inspect.signature(methods["invite"]).parameters["account_ids"].annotation == Sequence[str]
+    assert inspect.signature(methods["remove"]).parameters["account_id"].annotation is str
     assert inspect.signature(api.conversation_is_writable).parameters["conversation"].annotation == (
         api.ConversationReference | None
     )

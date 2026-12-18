@@ -11,7 +11,8 @@ a bare valid status (``status Closed``, the form retired after 2025-11-01)
 answers a pointer to ``status update`` and changes nothing.
 TODO(TASK-145.13): delete the pointer with the legacy contract.
 
-``register`` also registers the roles commands and modal (``slack_roles.py``), ``close``
+``register`` also registers the roles commands and modal (``slack_roles.py``), ``members`` and its modal
+(``slack_members.py``), ``close``
 and the archive button (``slack_archive.py``), ``show`` with its update modal
 (``slack_show.py``), ``/incident`` with the declare form and the alert buttons
 (``slack_declare.py``), the floppy-disk reaction listeners (``slack_capture.py``),
@@ -54,6 +55,7 @@ from features.incident.response.entrypoints.slack_capture import register_captur
 from features.incident.response.entrypoints.slack_card import SlackCardRenderer, register_card
 from features.incident.response.entrypoints.slack_card_actions import register_card_actions
 from features.incident.response.entrypoints.slack_declare import register_declare
+from features.incident.response.entrypoints.slack_members import register_members
 from features.incident.response.entrypoints.slack_nudge import register_stale_notice
 from features.incident.response.entrypoints.slack_roles import register_roles
 from features.incident.response.entrypoints.slack_show import register_show
@@ -117,6 +119,7 @@ def register(registrar: SlackCommandRegistrar) -> None:
         example_keys=[f"{STATUS_DOMAIN}.update.examples.default"],
     )
     register_roles(registrar, scopes)
+    register_members(registrar, scopes)
     register_archive(registrar, scopes)
     register_show(registrar, scopes)
     register_declare(registrar, scopes)

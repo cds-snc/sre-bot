@@ -95,6 +95,7 @@ from features.incident.core.domain import (
     Incident,
     IncidentBinding,
     IncidentChanges,
+    IncidentMember,
     IncidentViewer,
     Keep,
     MeetingAttachment,
@@ -102,6 +103,7 @@ from features.incident.core.domain import (
     MeetingChange,
     MeetingRequest,
     MeetingStatus,
+    MemberSource,
     MessageReference,
     MessageTag,
     ParagraphBlock,
@@ -133,15 +135,18 @@ from features.incident.core.legacy_upgrade import LegacyUpgrade, RolesRead, Upgr
 from features.incident.core.store import (
     IncidentScan,
     IncidentStore,
+    MemberStore,
     OpenIncident,
     OpenIncidentPage,
     RecordIncidentStore,
+    RecordMemberStore,
     RecordStatusUpdateStore,
     RecordTimelineStore,
     StatusUpdateStore,
     TimelineStore,
     bindings_table,
     incidents_table,
+    members_table,
     no_such_incident,
     status_updates_table,
     timeline_table,
@@ -150,6 +155,10 @@ from features.incident.core.store import (
 logger = structlog.get_logger()
 
 __all__ = [
+    "IncidentMember",
+    "MemberSource",
+    "MemberStore",
+    "build_member_store",
     "AttendeeBusy",
     "BindingKind",
     "BulletBlock",
@@ -488,6 +497,10 @@ class IncidentConversation(Protocol):
         """
         ...
 
+    async def remove(self, conversation: ConversationReference, account_id: str) -> OperationResult[None]:
+        """Remove one chat account from the conversation; an account not in it, or the bot itself, counts as removed."""
+        ...
+
     async def archive(self, conversation: ConversationReference) -> OperationResult[None]:
         """Archive the conversation; one already archived is a success."""
         ...
@@ -633,6 +646,11 @@ def build_incident_store(records: RecordStore, systems: ConfiguredSystems, setti
         bindings=bindings_table(settings.bindings_table),
         timeline=timeline_table(settings.timeline_table),
     )
+
+
+def build_member_store(records: RecordStore, settings: IncidentCoreSettings) -> MemberStore:
+    """Return the ``MemberStore`` over the resolved ``RecordStore``, in the configured members table."""
+    return RecordMemberStore(records, members_table(settings.members_table))
 
 
 def build_status_update_store(records: RecordStore, settings: IncidentCoreSettings) -> StatusUpdateStore:
