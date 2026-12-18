@@ -368,17 +368,23 @@ class GoogleDirectoryProvider(DirectoryProvider):
         return None
 
     def _build_directory_member(self, item: dict[str, Any]) -> DirectoryMember | None:
-        """Convert a Google member record into a canonical directory member."""
+        """Convert a Google member record into a canonical directory member.
+
+        A member's ``id`` is the underlying entity's id, so a USER member's id is the user's
+        Directory id, carried as ``provider_user_id``.
+        """
 
         member_email = self._extract_email(item, "email", "primaryEmail")
         if not member_email:
             return None
+        member_id = str(item.get("id") or "").strip() or None
+        member_type = str(item.get("type") or "").strip().upper() or None
 
         return DirectoryMember(
             email=member_email,
-            membership_id=str(item.get("id") or "").strip() or None,
-            provider_user_id=None,
-            member_type=(str(item.get("type") or "").strip().upper() or None),
+            membership_id=member_id,
+            provider_user_id=member_id if member_type == "USER" else None,
+            member_type=member_type,
             role=item.get("role"),
             provider="google",
         )
@@ -529,7 +535,8 @@ class GoogleDirectoryProvider(DirectoryProvider):
         """Return the member list for a group.
 
         Args:
-            group_key: Fully-qualified group email — normalised to lowercase.
+            group_key: Fully-qualified group email or Directory group id —
+                stripped and lowercased.
             include_member_types: Optional set of member types to include
                 (for example {"USER"}, {"GROUP"}, or both). Defaults to no
                 filtering.

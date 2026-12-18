@@ -669,7 +669,7 @@ class TestGetGroupMembers:
             DirectoryMember(
                 email="user@example.com",
                 membership_id="1",
-                provider_user_id=None,
+                provider_user_id="1",
                 member_type="USER",
                 role="MEMBER",
                 provider="google",
@@ -677,7 +677,7 @@ class TestGetGroupMembers:
             DirectoryMember(
                 email="admin@example.com",
                 membership_id="2",
-                provider_user_id=None,
+                provider_user_id="2",
                 member_type="USER",
                 role="OWNER",
                 provider="google",
@@ -687,6 +687,18 @@ class TestGetGroupMembers:
             groupKey="sg-admin@example.com",
             includeDerivedMembership=True,
         )
+
+    def test_a_group_member_of_another_type_carries_no_user_id(self, provider, google_service):
+        # Arrange
+        members = [{"email": "sg-child@example.com", "id": "g1", "type": "GROUP"}]
+        google_service.members.return_value.list.return_value = _request({"members": members})
+
+        # Act
+        result = provider.get_group_members("sg-admin@example.com")
+
+        # Assert
+        assert result.data is not None
+        assert [(m.membership_id, m.provider_user_id) for m in result.data] == [("g1", None)]
 
     def test_returns_all_member_types_by_default(self, provider, google_service):
         # Arrange
@@ -715,7 +727,7 @@ class TestGetGroupMembers:
             DirectoryMember(
                 email="user@example.com",
                 membership_id="1",
-                provider_user_id=None,
+                provider_user_id="1",
                 member_type="USER",
                 role="MEMBER",
                 provider="google",
@@ -760,7 +772,7 @@ class TestGetGroupMembers:
             DirectoryMember(
                 email="user@example.com",
                 membership_id="1",
-                provider_user_id=None,
+                provider_user_id="1",
                 member_type="USER",
                 role="MEMBER",
                 provider="google",
@@ -826,7 +838,7 @@ class TestGetGroupMembers:
             DirectoryMember(
                 email="user@example.com",
                 membership_id="1",
-                provider_user_id=None,
+                provider_user_id="1",
                 member_type="USER",
                 role="MEMBER",
                 provider="google",
@@ -1989,7 +2001,7 @@ class TestListGroupsWithMembers:
             DirectoryMember(
                 email="alice@example.com",
                 membership_id="m1",
-                provider_user_id=None,
+                provider_user_id="m1",
                 member_type="USER",
                 role=None,
                 provider="google",

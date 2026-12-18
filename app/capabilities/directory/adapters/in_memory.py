@@ -61,6 +61,7 @@ class InMemoryDirectoryProvider(DirectoryProvider):
         }
         self._groups = {(email := _email(group.group_email)): _normalised_group(group, email) for group in groups}
         self._aliases = {alias: email for email, group in self._groups.items() for alias in group.aliases}
+        self._aliases |= {group.provider_group_id: email for email, group in self._groups.items() if group.provider_group_id}
         self._members: dict[str, list[DirectoryMember]] = {}
         for group_key, listed in (members or {}).items():
             self._members.setdefault(self._key(group_key), []).extend(
@@ -75,7 +76,9 @@ class InMemoryDirectoryProvider(DirectoryProvider):
         return scripted(*args) if callable(scripted) else scripted
 
     def _key(self, group_key: str) -> str:
-        """The group's primary email for its email or any alias; the lowercased key when no group has it."""
+        """The group's primary email for its email, any alias or its provider group id; the lowercased key when no group has it."""
+        if group_key.strip() in self._aliases:
+            return self._aliases[group_key.strip()]
         key = _email(group_key)
         return self._aliases.get(key, key)
 

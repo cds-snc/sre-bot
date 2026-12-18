@@ -39,7 +39,7 @@ def build_google_import(services: ServiceResolver, *, directory: DirectoryProvid
     policy = ImportPolicy(
         idp=IdentityProvider.GOOGLE,
         tenant=services.get(ConfiguredSystems).tenants()[WorkplaceSystem.GOOGLE],
-        non_human_org_units=settings.google_non_human_org_units,
+        non_human_groups=settings.google_non_human_groups,
         max_deactivations=settings.google_import_max_deactivations,
         max_identities=settings.google_import_max_identities,
     )

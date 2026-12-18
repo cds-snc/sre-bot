@@ -1,8 +1,8 @@
 """The IdP identity import: one run reads a tenant's directory listing and brings the people table in line with it.
 
 The IdP is the authority for who exists (decisions/people-and-accounts.md). A run lists every user
-of the tenant through the directory capability, skips guests, users of the configured non-human
-organisational units and users of another tenant, and then, per identity keyed by its directory id:
+of the tenant through the directory capability, skips guests, the user members (direct or nested) of the
+configured non-human groups and users of another tenant, and then, per identity keyed by its directory id:
 creates a person for an active member not yet known, refreshes the profile its primary identity
 supplies (display name, email, and the manager held as a person id), turns an identity inactive when
 the user is suspended, archived, out of scope or absent from the listing, and active again when they
@@ -84,14 +84,9 @@ class ImportPolicy:
 
     idp: IdentityProvider
     tenant: str
-    non_human_org_units: tuple[str, ...] = ()
+    non_human_groups: tuple[str, ...] = ()
     max_deactivations: int = 25
     max_identities: int = 20000
-
-    def is_non_human(self, user: DirectoryUser) -> bool:
-        """Whether the user sits in a configured non-human unit or a unit beneath it."""
-        path = (user.org_unit_path or "").rstrip("/")
-        return any(path == unit or path.startswith(f"{unit}/") for unit in self.non_human_org_units)
 
 
 @dataclass(slots=True)
@@ -171,13 +166,18 @@ class IdentityImport:
         listing = await asyncio.to_thread(self._directory.list_users)
         if not listing.is_success:
             return OperationResult.error(listing.status, listing.message or "the directory listing failed", listing.error_code)
+        non_human = await self._non_human_ids()
+        if not non_human.is_success or non_human.data is None:
+            return OperationResult.error(
+                non_human.status, non_human.message or "a non-human group could not be read", non_human.error_code
+            )
         states = await self._people.identities_in(self._policy.idp, self._policy.tenant, max_items=self._policy.max_identities)
         if not states.is_success:
             return OperationResult.error(states.status, states.message or "the identity read failed", states.error_code)
         report = ImportReport(applied=apply)
         users = listing.data or []
         by_subject = {state.identity.subject: state for state in states.data or () if state.person_id is not None}
-        plan = self._plan(users, by_subject, report)
+        plan = self._plan(users, by_subject, non_human.data, report)
         if len(by_subject) + len(plan.creates) > self._policy.max_identities:
             return OperationResult.permanent_error(
                 message=f"the tenant would hold more than {self._policy.max_identities} identities",
@@ -194,7 +194,23 @@ class IdentityImport:
             report.refreshed = len(refreshes) - report.email_keyed
         return OperationResult.success(data=report)
 
-    def _plan(self, users: Sequence[DirectoryUser], states: dict[str, IdentityState], report: ImportReport) -> _Plan:
+    async def _non_human_ids(self) -> OperationResult[frozenset[str]]:
+        """The Directory ids of the USER members, direct or nested, of every configured non-human group.
+
+        Any group the directory cannot read, or does not know, fails the whole set: a partial set
+        would let non-human accounts become people.
+        """
+        ids: set[str] = set()
+        for group in self._policy.non_human_groups:
+            members = await asyncio.to_thread(self._directory.get_group_members, group, {"USER"})
+            if not members.is_success:
+                return OperationResult.error(members.status, members.message or "group read failed", members.error_code)
+            ids |= {m.provider_user_id for m in members.data or () if m.member_type == "USER" and m.provider_user_id}
+        return OperationResult.success(data=frozenset(ids))
+
+    def _plan(
+        self, users: Sequence[DirectoryUser], states: dict[str, IdentityState], non_human: frozenset[str], report: ImportReport
+    ) -> _Plan:
         plan = _Plan()
         report.listed = len(users)
         for user in users:
@@ -204,7 +220,7 @@ class IdentityImport:
             elif user.is_guest:
                 report.skipped_guest += 1
                 plan.out_of_scope.add(user.provider_user_id)
-            elif self._policy.is_non_human(user):
+            elif user.provider_user_id in non_human:
                 report.skipped_non_human += 1
                 plan.out_of_scope.add(user.provider_user_id)
             else:

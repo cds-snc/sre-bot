@@ -79,8 +79,8 @@ class PeopleSettings(ConfigurationSlice):
         ge=1,
         description="Most Google identities the import expects to hold; more fails the run instead of reading a partial list.",
     )
-    google_non_human_org_units: tuple[str, ...] = env_only(
-        "Google organisational unit paths whose users (and those of units beneath) are not people, such as shared mailboxes.",
+    google_non_human_groups: tuple[str, ...] = env_only(
+        "Directory group ids whose user members, direct or nested, are not people, such as shared mailboxes and service accounts.",
         "local",
         default=(),
     )
@@ -123,12 +123,13 @@ class PeopleSettings(ConfigurationSlice):
             raise ValueError("a platform tenant is listed once")
         return sources
 
-    @field_validator("google_non_human_org_units")
+    @field_validator("google_non_human_groups")
     @classmethod
-    def _absolute_paths(cls, paths: tuple[str, ...]) -> tuple[str, ...]:
-        if any(not path.startswith("/") or path == "/" for path in paths):
-            raise ValueError("an organisational unit is an absolute path below the root, such as /Shared mailboxes")
-        return tuple(path.rstrip("/") for path in paths)
+    def _group_ids(cls, groups: tuple[str, ...]) -> tuple[str, ...]:
+        ids = tuple(group.strip() for group in groups)
+        if any(not group or "@" in group or any(char.isspace() for char in group) for group in ids):
+            raise ValueError("a non-human group is a Directory group id, not an address")
+        return tuple(dict.fromkeys(ids))
 
 
 @lru_cache(maxsize=1)

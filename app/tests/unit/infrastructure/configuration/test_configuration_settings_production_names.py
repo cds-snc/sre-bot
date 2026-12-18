@@ -19,6 +19,7 @@ import pytest
 from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings
 
+from capabilities.people.settings import PeopleSettings
 from capabilities.webhooks.settings import WebhooksSettings
 from features.cloud_operations.spending.settings import CloudOperationsSpendingSettings
 from features.incident.common.settings import IncidentCoreSettings
@@ -77,6 +78,7 @@ PRODUCTION_NAMES: list[tuple[type[BaseSettings], str, str, str, Any]] = [
         '["group-b", "group-c"]',
         ("group-b", "group-c"),
     ),
+    (PeopleSettings, "PEOPLE__GOOGLE_NON_HUMAN_GROUPS", "google_non_human_groups", '["03abc", "04def"]', ("03abc", "04def")),
     (IdentitySettings, "ENVIRONMENT", "environment", "production", "production"),
     (IdentitySettings, "GIT_SHA", "git_sha", "sentinel-sha", "sentinel-sha"),
 ]
