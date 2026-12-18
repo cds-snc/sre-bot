@@ -18,7 +18,15 @@ from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
 from capabilities.directory.adapters.in_memory import InMemoryDirectoryProvider
 from capabilities.directory.api import DirectoryUser
 from capabilities.people.api import Account, IdentityProvider, Platform, Provenance
-from capabilities.people.domain import AccountState, EmailKeyer, FlagReason, SlackMember, SlackMembership, SsoEmailSource
+from capabilities.people.domain import (
+    AccountState,
+    EmailKeyer,
+    FlagReason,
+    NoticeBy,
+    SlackMember,
+    SlackMembership,
+    SsoEmailSource,
+)
 from capabilities.people.service import (
     SLACK_IMPORT_JOB,
     IdentityImport,
@@ -102,6 +110,7 @@ class World:
             max_accounts=policy.pop("max_accounts", 100),
             max_identities=100,
             reconfirm_days=365,
+            notice=policy.pop("notice", False),
         )
         assert not policy
 
@@ -393,3 +402,16 @@ async def test_the_job_audits_as_its_machine_actor() -> None:
 
     (event,) = world.audit.events[seeded:]
     assert event.actor.subject == f"job:{SLACK_IMPORT_JOB}"
+
+
+@pytest.mark.parametrize(("notice", "due"), [(False, 0), (True, 1)])
+async def test_an_sso_email_link_writes_its_due_notice_only_while_notices_are_on(notice: bool, due: int) -> None:
+    world = World(notice=notice)
+    await world.seed(1)
+
+    report = await world.run([_member(1)])
+
+    assert report.linked == 1
+    listed = (await world.people.due_link_notices(10)).data or ()
+    assert len(listed) == due
+    assert all(n.by is NoticeBy.IMPORT and n.account == Account.slack(TEAM, "U0001") for n in listed)

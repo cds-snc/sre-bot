@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from capabilities.people.settings import ImportMode, PeopleSettings, get_people_settings
+from capabilities.people.settings import ImportMode, LinkNoticeMode, PeopleSettings, get_people_settings
 from contracts.configuration import ConfigurationError, install_configuration_files
 from server.configuration.loader import TomlConfigurationFiles
 
@@ -222,6 +222,58 @@ def test_the_backstage_caller_link_is_off_and_retries_an_unmatched_account_after
 )
 def test_an_unknown_link_mode_or_a_retry_bound_below_one_is_refused(tmp_path: Path, line: str) -> None:
     _install(tmp_path, f"[people]\n{line}\n")
+
+    with pytest.raises(ConfigurationError):
+        PeopleSettings()
+
+
+def test_the_link_notice_is_off_every_five_minutes_with_a_four_minute_lease_and_fifty_a_run(tmp_path: Path) -> None:
+    _install(tmp_path)
+
+    settings = PeopleSettings()
+
+    assert settings.link_notice_mode is LinkNoticeMode.OFF
+    assert (settings.link_notice_interval_seconds, settings.link_notice_lease_ttl_seconds) == (300, 240)
+    assert settings.link_notice_max_per_run == 50
+    assert settings.link_notice_contact_channel == ""
+
+
+NOTICE_ON = 'link_notice_mode = "apply"\nlink_notice_contact_channel = "C0CONTACT"\n'
+
+
+@pytest.mark.parametrize("mode", ["slack_import_mode", "backstage_link_mode"])
+def test_a_link_writing_mode_is_refused_while_the_link_notice_is_off(tmp_path: Path, mode: str) -> None:
+    _install(tmp_path, f'[people]\n{mode} = "apply"\n')
+
+    with pytest.raises(ConfigurationError, match="link_notice_mode"):
+        PeopleSettings()
+
+
+@pytest.mark.parametrize("mode", ["slack_import_mode", "backstage_link_mode"])
+def test_a_link_writing_mode_loads_once_the_link_notice_is_on(tmp_path: Path, mode: str) -> None:
+    _install(tmp_path, f'[people]\n{mode} = "apply"\n{NOTICE_ON}')
+
+    settings = PeopleSettings()
+
+    assert settings.link_notice_mode is LinkNoticeMode.APPLY and settings.link_notice_contact_channel == "C0CONTACT"
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        'link_notice_mode = "apply"\n',
+        'link_notice_mode = "apply"\nlink_notice_contact_channel = "#sre help"\n',
+        'link_notice_mode = "dry_run"\n',
+        f"{NOTICE_ON}link_notice_lease_ttl_seconds = 300\n",
+        f"{NOTICE_ON}link_notice_interval_seconds = 59\n",
+        f"{NOTICE_ON}link_notice_max_per_run = 0\n",
+        f"{NOTICE_ON}link_notice_max_per_run = 501\n",
+    ],
+)
+def test_an_apply_without_a_contact_channel_a_lease_not_under_the_interval_or_a_bad_bound_is_refused(
+    tmp_path: Path, lines: str
+) -> None:
+    _install(tmp_path, f"[people]\n{lines}")
 
     with pytest.raises(ConfigurationError):
         PeopleSettings()

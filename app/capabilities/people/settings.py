@@ -4,7 +4,7 @@ from datetime import date
 from enum import StrEnum
 from functools import lru_cache
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
 from capabilities.people.domain import EMAIL_KEY_SECRET_MIN_LENGTH, IdentityProvider, Platform
@@ -19,6 +19,13 @@ class ImportMode(StrEnum):
 
     OFF = "off"
     DRY_RUN = "dry_run"
+    APPLY = "apply"
+
+
+class LinkNoticeMode(StrEnum):
+    """Whether a link change makes its notice due and the notice job sends it: off or apply."""
+
+    OFF = "off"
     APPLY = "apply"
 
 
@@ -46,7 +53,7 @@ class SsoEmailSourceEntry(BaseModel):
 
 
 class PeopleSettings(ConfigurationSlice):
-    """Keys of [people]: the table, merge-hop bound, the Google and Slack imports and the SSO email link sources."""
+    """Keys of [people]: the table, merge-hop bound, the Google and Slack imports, the SSO email link sources and the link notice."""
 
     model_config = SettingsConfigDict(toml_table_header=("people",), env_prefix="PEOPLE__")
 
@@ -136,6 +143,38 @@ class PeopleSettings(ConfigurationSlice):
         ge=1,
         description="Most unmatched accounts the retry window keeps in memory; past it the oldest is dropped.",
     )
+
+    link_notice_mode: LinkNoticeMode = Field(
+        default=LinkNoticeMode.OFF,
+        description="Link notices: off writes none and registers no job; apply makes each link change's notice due and sends it.",
+    )
+    link_notice_interval_seconds: int = Field(default=300, ge=60, description="Seconds between two runs of the link notice job.")
+    link_notice_lease_ttl_seconds: int = Field(
+        default=240,
+        ge=60,
+        description="Lease time-to-live of the link notice job across replicas, in seconds; shorter than its interval.",
+    )
+    link_notice_max_per_run: int = Field(
+        default=50, ge=1, le=500, description="Most due link notices one run of the job handles."
+    )
+    link_notice_contact_channel: str = Field(
+        default="",
+        description="Slack channel id a link notice names for a person who did not expect the change; required in apply.",
+    )
+
+    @model_validator(mode="after")
+    def _link_notice_holds(self) -> PeopleSettings:
+        """No automatic link without its notice, and a notice always names where to report (decisions/people-and-accounts.md)."""
+        writes_links = [name for name in ("slack_import_mode", "backstage_link_mode") if getattr(self, name) is ImportMode.APPLY]
+        if writes_links and self.link_notice_mode is not LinkNoticeMode.APPLY:
+            raise ValueError(f"{', '.join(writes_links)} = apply needs link_notice_mode = apply")
+        if self.link_notice_mode is LinkNoticeMode.APPLY:
+            channel = self.link_notice_contact_channel
+            if not channel or any(char.isspace() for char in channel) or channel.startswith("#"):
+                raise ValueError("link_notice_mode = apply needs link_notice_contact_channel, a Slack channel id")
+        if self.link_notice_lease_ttl_seconds >= self.link_notice_interval_seconds:
+            raise ValueError("link_notice_lease_ttl_seconds is shorter than link_notice_interval_seconds")
+        return self
 
     @field_validator("email_key_secret")
     @classmethod

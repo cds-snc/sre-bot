@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T18:45:00Z'
-updated_date: '2026-12-17T23:58:00Z'
+updated_date: '2026-12-18T20:27:00Z'
 labels:
   - observability
 dependencies:
@@ -35,4 +35,6 @@ Scheduled jobs meet faults that an operator fixes with a configuration change: t
 2026-12-17 (TASK-83.6 plan v2, human-approved): further notice sources: new flagged sso_email links (once per flag), the Slack import's deactivation guard, and an sso_email source past its reconfirm date.
 
 2026-12-17 (TASK-83.20 J4): a configured non-human group the Google import cannot read or find fails the run and logs people_google_import_failed at ERROR; the shared operator notice should announce it once in the SRE ops channel.
+
+2026-12-18 (TASK-83.7.2 J6, human): the people link notice job is a third caller: a fault of the bot's own Slack token (invalid_auth, missing_scope, account_inactive, ...) stops its run and logs people_link_notice_run at ERROR with stopped=operator_fault and slack_error; TODO(TASK-231) in capabilities/people/entrypoints/link_notice_job.py marks where the shared operator notice replaces that log.
 <!-- SECTION:NOTES:END -->

@@ -656,3 +656,12 @@ sso_email_reconfirm_days = 365
 backstage_link_mode = "off"
 caller_link_retry_seconds = 60
 caller_link_retry_max_entries = 10000
+# Link notices (NIST SP 800-63C-4 3.8): off or apply. In apply each link change makes its notice due in
+# the same write, and a leased job sends due notices as Slack direct messages; its schedule, lease (shorter
+# than the interval), the most notices one run handles, and the Slack channel id a notice names for
+# reporting a mistake (required in apply). slack_import_mode or backstage_link_mode = apply needs apply here.
+link_notice_mode = "off"
+link_notice_interval_seconds = 300
+link_notice_lease_ttl_seconds = 240
+link_notice_max_per_run = 50
+link_notice_contact_channel = ""

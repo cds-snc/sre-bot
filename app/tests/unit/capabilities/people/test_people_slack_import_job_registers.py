@@ -109,18 +109,29 @@ def test_the_default_mode_registers_no_slack_job() -> None:
     assert registry.registrations == []
 
 
+def _apply(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Slack import's apply, with the link notice it needs on."""
+    monkeypatch.setenv("PEOPLE__SLACK_IMPORT_MODE", "apply")
+    monkeypatch.setenv("PEOPLE__LINK_NOTICE_MODE", "apply")
+    monkeypatch.setenv("PEOPLE__LINK_NOTICE_CONTACT_CHANNEL", "C0CONTACT")
+
+
 @pytest.mark.parametrize("mode", ["dry_run", "apply"])
 def test_a_run_mode_registers_one_hourly_leased_slack_job(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
-    monkeypatch.setenv("PEOPLE__SLACK_IMPORT_MODE", mode)
+    if mode == "apply":
+        _apply(monkeypatch)
+    else:
+        monkeypatch.setenv("PEOPLE__SLACK_IMPORT_MODE", mode)
     registry = _Registry(_scopes())
 
     plugin.register_background_jobs(registry)
 
-    assert registry.registrations == [_Registration("people.slack_import", timedelta(minutes=60), timedelta(seconds=900), False)]
+    slack_jobs = [registration for registration in registry.registrations if registration.job_name == "people.slack_import"]
+    assert slack_jobs == [_Registration("people.slack_import", timedelta(minutes=60), timedelta(seconds=900), False)]
 
 
 def test_without_a_slack_tenant_the_job_is_not_registered_and_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PEOPLE__SLACK_IMPORT_MODE", "apply")
+    _apply(monkeypatch)
     registry = _Registry(_scopes(tenants={WorkplaceSystem.GOOGLE: "C1"}))
 
     with capture_logs() as logs:

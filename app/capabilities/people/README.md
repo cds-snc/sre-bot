@@ -110,14 +110,45 @@ Slack workspace (`users.list`, through `adapters/slack.py`) and keeps account cl
   `caller_link_retry_max_entries` (10000) remembered per process.
 - `[people] backstage_link_mode` is `off` (default), `dry_run` (reads links, logs
   `people_caller_link_decided` with the verdict, writes nothing) or `apply`. Production `apply`
-  waits the link notice (TASK-83.7) and the owners' dated confirmation (TASK-83.16 AC #7).
+  needs `link_notice_mode = "apply"` and waits the owners' dated confirmation (TASK-83.16 AC #7).
+
+## Link notices
+
+NIST SP 800-63C-4 3.8: a person is told when an account is linked to them or unlinked
+(decisions/people-and-accounts.md, Link notice).
+
+- A link or unlink given a notice draft (the Slack import's and the Backstage resolver's `sso_email`
+  links while the notice is on; SRE's in TASK-83.7.3) writes one `notice#link` item in the same
+  atomic write: kind, time, who (`import`, `backstage`, `sre` with the admin's Slack id and
+  reason), the account and the person id, never an email. No notice for a person created from its
+  directory identity, a flag, an unflag, or anything turning inactive.
+- A Tier-2 leased job (`people.link_notice`) reads the oldest due notices, at most
+  `[people] link_notice_max_per_run` (50), and tells the account named and the person's other
+  linked, unflagged Slack accounts in the tenant by direct message (`chat.postMessage` to the user
+  id), in the reader's Slack locale (`users.info` `include_locale`), else the instance's first
+  language: what changed, when (a Slack date token), by whom, the reason, and
+  `link_notice_contact_channel` for a mistake. How each reader ended is recorded on the notice under a
+  version guard, so nobody is told twice; the notice closes once every reader is told or gone,
+  by a closing mark under the same guard and then a delete. Names, reasons and ids are escaped
+  before they enter Slack markup.
+- A reader Slack says is gone (`users.info` deleted or a bot, `channel_not_found`, `is_archived`,
+  `user_not_found` and the like) closes the notice for them and logs
+  `people_link_notice_undeliverable` at WARNING. A transient refusal keeps it due. A rate limit or a
+  fault of the bot's token (`invalid_auth`, `missing_scope`, `account_inactive`, ...) stops the run
+  with every notice due. A person with no Slack account keeps it due until one is linked.
+- `[people] link_notice_mode` is `off` (default: nothing due, no job) or `apply`, every
+  `link_notice_interval_seconds` (300) under a `link_notice_lease_ttl_seconds` (240) lease; apply
+  needs `link_notice_contact_channel` (a Slack channel id). The settings refuse `slack_import_mode`
+  or `backstage_link_mode` = `apply` while it is off, and Backstage `apply` is held to `dry_run`
+  (`people_backstage_link_held`, WARNING) while no Slack tenant is configured. Each run logs `people_link_notice_run` with
+  counts only: INFO, WARNING when a notice closed undeliverable, ERROR on a token fault.
 
 Email keys are an HMAC under `PEOPLE__EMAIL_KEY_SECRET` (environment only, at least 32
 characters; the terraform placeholder counts as unset). Without it the imports fail their runs
 with `PEOPLE_EMAIL_KEY_UNCONFIGURED` and callers are unresolved.
 
 Homes (only as an explicit override), alias account claims, SRE review of flags, joins and the
-retention scrub come with the tasks that first write them (TASK-83.7, 83.19, 83.14, 83.17). No
+retention scrub come with the tasks that first write them (TASK-83.7.3, 83.19, 83.14, 83.17). No
 hookspecs yet: the first hook lands with its first consumer.
 
 ## Classification

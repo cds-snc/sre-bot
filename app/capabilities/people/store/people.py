@@ -8,11 +8,15 @@ Each identity or account is held by at most one person: a link writes the claim 
 it holds no person yet) and the link item in one ``write_atomically``, and an unlink clears the
 claim's person under a guard naming the holder and marks the link removed, so a removed link stays
 as history and a later link takes the cleared claim over (decisions/people-and-accounts.md,
-Records). Every write's audit event follows its commit or its refusal.
+Records). A link or unlink given a notice draft also writes its due link notice in that same atomic
+write, so a link change is never committed without the notice that tells the person (Link notice).
+Every write's audit event follows its commit or its refusal.
 """
 
 import asyncio
+import uuid
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -34,11 +38,15 @@ from capabilities.people.api import (
 )
 from capabilities.people.domain import (
     AccountState,
+    Delivery,
     EmailKey,
     EmailKeyer,
     FlagReason,
     IdentityState,
     LinkEvidence,
+    LinkNotice,
+    LinkNoticeDraft,
+    NoticeKind,
     SlackMembership,
     is_person_id,
     new_person_id,
@@ -59,6 +67,19 @@ from capabilities.people.store.items import (
     LINK_TARGET,
     MEMBERSHIP,
     MERGED_INTO,
+    NOTICE_ACCOUNT,
+    NOTICE_ADMIN,
+    NOTICE_AT,
+    NOTICE_BY,
+    NOTICE_CLOSED_AT,
+    NOTICE_KIND,
+    NOTICE_PARTITION,
+    NOTICE_PLATFORM,
+    NOTICE_REASON,
+    NOTICE_RECORD_UNREADABLE,
+    NOTICE_TENANT,
+    NOTICE_TOLD,
+    NOTICE_VERSION,
     PERSON_ID,
     PERSON_RECORD_UNREADABLE,
     PERSON_TARGET,
@@ -70,6 +91,7 @@ from capabilities.people.store.items import (
     SEEN_AT,
     STATUS,
     _account_state_from,
+    _notice_from,
     _optional,
     _person_from,
     _profile_values,
@@ -94,6 +116,7 @@ from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
 from contracts.records import (
     AtomicWriteResult,
+    ConflictReason,
     Expected,
     MustNotExist,
     PutRecord,
@@ -210,11 +233,21 @@ class RecordPeople(People):
         return OperationResult.success(data=person)
 
     async def link(
-        self, caller: AuditCaller, person_id: str, target: LinkTarget, provenance: Provenance
+        self,
+        caller: AuditCaller,
+        person_id: str,
+        target: LinkTarget,
+        provenance: Provenance,
+        *,
+        notice: LinkNoticeDraft | None = None,
     ) -> OperationResult[Link]:
-        """Claim the target for the person and write the link, guarded on a live person and a free claim."""
+        """Claim the target for the person and write the link, guarded on a live person and a free claim.
+
+        With ``notice``, the same write makes the link's notice due; ``ValueError`` when the target is not an account.
+        """
         provenance = Provenance(provenance)
         now = self._clock()
+        notices = self._notice_writes(person_id, target, NoticeKind.LINKED, notice, now)
         audit_target = self._link_target(person_id, target)
         if not is_person_id(person_id):
             await self._record(caller, "people.link.create", audit_target, AuditOutcome.REFUSED, ErrorCode.NOT_FOUND)
@@ -228,7 +261,9 @@ class RecordPeople(People):
             if not read.is_success and read.status is not OperationStatus.NOT_FOUND:
                 return _relay(read)
             exists = read.is_success and read.data is not None
-        written = await self._write([live_person, *self._link_writes(person_id, target, provenance, now, claim_exists=exists)])
+        written = await self._write(
+            [live_person, *self._link_writes(person_id, target, provenance, now, claim_exists=exists), *notices]
+        )
         if not written.is_success:
             await self._record(caller, "people.link.create", audit_target, AuditOutcome.FAILED, _audit_code(written.error_code))
             return _relay(written)
@@ -246,11 +281,22 @@ class RecordPeople(People):
         return _claimed()
 
     async def unlink(
-        self, caller: AuditCaller, person_id: str, target: LinkTarget, provenance: Provenance
+        self,
+        caller: AuditCaller,
+        person_id: str,
+        target: LinkTarget,
+        provenance: Provenance,
+        *,
+        notice: LinkNoticeDraft | None = None,
     ) -> OperationResult[None]:
-        """Clear the claim under a guard naming the person and mark the link removed, in one atomic step."""
+        """Clear the claim under a guard naming the person and mark the link removed, in one atomic step.
+
+        With ``notice``, the same write makes the unlink's notice due; ``ValueError`` when the target is not an account.
+        """
         provenance = Provenance(provenance)
-        now = self._clock().isoformat()
+        moment = self._clock()
+        now = moment.isoformat()
+        notices = self._notice_writes(person_id, target, NoticeKind.UNLINKED, notice, moment)
         audit_target = self._link_target(person_id, target)
         if not is_person_id(person_id):
             await self._record(caller, "people.link.remove", audit_target, AuditOutcome.REFUSED, ErrorCode.NOT_FOUND)
@@ -268,6 +314,7 @@ class RecordPeople(People):
                 [SetAttribute(REMOVED_AT, now), SetAttribute("removed_provenance", provenance.value)],
                 expected={REMOVED_AT: None},
             ),
+            *notices,
         ]
         written = await self._write(writes)
         if not written.is_success:
@@ -624,12 +671,19 @@ class RecordPeople(People):
         return OperationResult.success()
 
     async def link_sso_email(
-        self, caller: AuditCaller, person_id: str, account: Account, evidence: LinkEvidence
+        self,
+        caller: AuditCaller,
+        person_id: str,
+        account: Account,
+        evidence: LinkEvidence,
+        *,
+        notice: LinkNoticeDraft | None = None,
     ) -> OperationResult[Link]:
         """Link an imported account to the person by sso_email, recording its evidence on the claim and the link.
 
-        One atomic write guarded on a live person and an unheld claim; audited as ``people.link.create``.
-        ``ALREADY_CLAIMED`` when another person holds the account, ``NOT_FOUND`` when the person is gone.
+        One atomic write guarded on a live person and an unheld claim, with the link's due notice when
+        ``notice`` is given; audited as ``people.link.create``. ``ALREADY_CLAIMED`` when another person
+        holds the account, ``NOT_FOUND`` when the person is gone.
         """
         now = self._clock()
         audit_target = self._link_target(person_id, account)
@@ -654,6 +708,7 @@ class RecordPeople(People):
                 {**link_key(person_id, account), "provenance": Provenance.SSO_EMAIL.value, "linked_at": now.isoformat()}
                 | {name: value for name, value in basis.items() if name != LINK_PROVENANCE},
             ),
+            *self._notice_writes(person_id, account, NoticeKind.LINKED, notice, now),
         ]
         written = await self._write(writes)
         if not written.is_success:
@@ -714,6 +769,103 @@ class RecordPeople(People):
             )
         await self._record(caller, action, audit_target, AuditOutcome.APPLIED, reason=reason_text)
         return OperationResult.success()
+
+    async def due_link_notices(self, limit: int) -> OperationResult[tuple[LinkNotice, ...]]:
+        """The oldest due link notices, at most ``limit``; an unreadable notice item is logged and skipped."""
+        read = await asyncio.to_thread(self._records.query, self._table, RecordQuery(partition=NOTICE_PARTITION, limit=limit))
+        if not read.is_success:
+            return _relay(read)
+        notices: list[LinkNotice] = []
+        for item in read.data or []:
+            if NOTICE_CLOSED_AT in item:
+                continue
+            try:
+                notices.append(_notice_from(item))
+            except KeyError, TypeError, ValueError:
+                logger.warning(NOTICE_RECORD_UNREADABLE, sort=item.get(SORT))
+        return OperationResult.success(data=tuple(notices))
+
+    async def close_link_notice(self, notice: LinkNotice) -> OperationResult[None]:
+        """Close the notice as read: mark it closed under its version guard, then delete its item.
+
+        ``WRITE_CONFLICT`` (transient) when another run changed the notice since it was read, and
+        nothing changes; a notice already gone counts as closed. Once marked, no other run can record
+        a reader on it, and the listing skips it should the delete fail.
+        """
+        key = {PARTITION: NOTICE_PARTITION, SORT: notice.key}
+        marked = await self._write(
+            [
+                UpdateRecord(
+                    self._table,
+                    key,
+                    [SetAttribute(NOTICE_CLOSED_AT, self._clock().isoformat()), SetAttribute(NOTICE_VERSION, notice.version + 1)],
+                    expected={NOTICE_VERSION: notice.version or None},
+                )
+            ]
+        )
+        if not marked.is_success:
+            return _relay(marked)
+        if marked.data is not None and not marked.data.committed:
+            if marked.data.conflict is not None and marked.data.conflict.reason is ConflictReason.MISSING:
+                return OperationResult.success()
+            return OperationResult.transient_error(
+                message="the notice changed since it was read", error_code=ErrorCode.WRITE_CONFLICT
+            )
+        deleted = await asyncio.to_thread(self._records.delete, self._table, key)
+        if not deleted.is_success and deleted.status is not OperationStatus.NOT_FOUND:
+            return _relay(deleted)
+        return OperationResult.success()
+
+    async def record_notice_reader(self, notice: LinkNotice, user_id: str, outcome: Delivery) -> OperationResult[LinkNotice]:
+        """Record how telling one reader ended on the notice, guarded on the version read; the notice as now stored.
+
+        ``WRITE_CONFLICT`` (transient) when another run changed or closed the notice meanwhile.
+        """
+        told = {reader: done.value for reader, done in notice.told.items()} | {user_id: Delivery(outcome).value}
+        version = notice.version + 1
+        written = await self._write(
+            [
+                UpdateRecord(
+                    self._table,
+                    {PARTITION: NOTICE_PARTITION, SORT: notice.key},
+                    [SetAttribute(NOTICE_TOLD, told), SetAttribute(NOTICE_VERSION, version)],
+                    expected={NOTICE_VERSION: notice.version or None},
+                )
+            ]
+        )
+        if not written.is_success:
+            return _relay(written)
+        if written.data is not None and not written.data.committed:
+            return OperationResult.transient_error(
+                message="the notice changed or closed during the write", error_code=ErrorCode.WRITE_CONFLICT
+            )
+        updated = replace(notice, told={reader: Delivery(done) for reader, done in told.items()}, version=version)
+        return OperationResult.success(data=updated)
+
+    def _notice_writes(
+        self, person_id: str, target: LinkTarget, kind: NoticeKind, draft: LinkNoticeDraft | None, now: datetime
+    ) -> list[RecordWrite]:
+        """The due notice of a link change, as the one write to add to it; none without a draft."""
+        if draft is None:
+            return []
+        if not isinstance(target, Account) or target.tenant is None:
+            raise ValueError("a link notice names an account with its tenant")
+        item: dict[str, Any] = {
+            PARTITION: NOTICE_PARTITION,
+            SORT: _join(now.isoformat(), link_sort(target), uuid.uuid4().hex),
+            PERSON_ID: person_id,
+            NOTICE_KIND: kind.value,
+            NOTICE_AT: now.isoformat(),
+            NOTICE_BY: draft.by.value,
+            NOTICE_PLATFORM: Platform(target.platform).value,
+            NOTICE_TENANT: target.tenant,
+            NOTICE_ACCOUNT: target.account_id,
+        }
+        if draft.admin_id:
+            item[NOTICE_ADMIN] = draft.admin_id
+        if draft.reason:
+            item[NOTICE_REASON] = draft.reason
+        return [PutRecord(self._table, item)]
 
     async def _other_identities(
         self, person_id: str, identity: Identity, now: datetime
