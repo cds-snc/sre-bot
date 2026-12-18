@@ -16,7 +16,7 @@ from the scheduler settings, and drive the held lease with freezegun.
 from collections.abc import Callable, Iterator
 from datetime import timedelta
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from freezegun import freeze_time
@@ -91,7 +91,9 @@ def test_a_lease_ttl_leases_the_job_under_its_scheduler_name(
         _register(cadence, job, timedelta(minutes=15))
         _scheduled(schedule_lib, cadence)()
 
-    get_lease_store.assert_called_once_with(900)
+    # An interval job longer than the due check also takes its due record's store, interval less the margin.
+    expected = [call(900)] if cadence == "daily" else [call(900), call(295)]
+    assert get_lease_store.call_args_list == expected
     assert run_if_leased.call_args.args[1] == "scheduler:upgrade"
     job.assert_called_once()
 
@@ -167,7 +169,7 @@ def test_the_hold_is_the_ttl_or_the_interval_less_the_margin_whichever_is_shorte
 def test_the_margin_comes_from_the_scheduler_settings(
     schedule_lib: MagicMock, get_lease_store: MagicMock, margin: int, hold: timedelta
 ) -> None:
-    settings = MagicMock(lease_hold_margin_seconds=margin)
+    settings = MagicMock(lease_hold_margin_seconds=margin, due_check_seconds=60)
     with (
         patch("jobs.scheduled_tasks.get_scheduler_settings", return_value=settings),
         patch("jobs.scheduled_tasks.run_if_leased") as run_if_leased,

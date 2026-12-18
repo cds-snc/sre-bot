@@ -303,6 +303,9 @@ default_tier2_lease_ttl_seconds = 1800
 # A Tier-2 lease is held after a short run until this many seconds before the job's next
 # interval (never longer than its TTL), so another replica cannot run the same tick.
 lease_hold_margin_seconds = 5
+# A Tier-2 interval job longer than this is checked this often and runs when its interval has
+# passed since the fleet's last start, so a deploy neither restarts its count nor runs it again.
+due_check_seconds = 60
 
 [notify_api_key_leak]
 channel_id = ""

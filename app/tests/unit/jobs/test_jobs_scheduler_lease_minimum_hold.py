@@ -8,7 +8,9 @@ for the shared DynamoDB table. freezegun drives time: the job takes 0.1 s, and
 the second replica ticks a moment after the first, as two containers whose clocks
 started at different times do. The control drops the hold from run_if_leased to
 show the double run the hold closes (seen in production on 2026-11-17: two
-reports 0.7 s apart).
+reports 0.7 s apart). The due check is set longer than every interval here, so
+no due record gates the job and the hold alone keeps the replicas apart, as it
+does for a job whose interval is not longer than the due check.
 """
 
 from collections.abc import Callable, Iterator
@@ -52,7 +54,11 @@ def _runs_per_tick(schedule_lib: MagicMock, *, every: timedelta, lease_ttl: time
             frozen.tick(0.1)
 
         lease_store = _shared_lease_store(int(lease_ttl.total_seconds()))
-        with patch("jobs.scheduled_tasks.get_lease_store", return_value=lease_store):
+        settings = MagicMock(lease_hold_margin_seconds=5, due_check_seconds=86400)
+        with (
+            patch("jobs.scheduled_tasks.get_lease_store", return_value=lease_store),
+            patch("jobs.scheduled_tasks.get_scheduler_settings", return_value=settings),
+        ):
             for _ in range(2):
                 _ScheduleBackgroundJobRegistry(service_scopes=MagicMock()).register_interval(
                     job_name="short_job", every=every, job=job, lease_ttl=lease_ttl

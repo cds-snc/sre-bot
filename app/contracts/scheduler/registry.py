@@ -47,8 +47,12 @@ class BackgroundJobRegistry(Protocol):
     ) -> None:
         """Register a job that runs repeatedly at the given interval.
 
-        The first run is one interval after registration, so every deploy restarts
-        the count; the next run is counted from the end of the previous one.
+        Tier-1: the first run is one interval after registration, so every deploy
+        restarts the count; the next run is counted from the end of the previous one.
+        Tier-2 with an interval longer than the scheduler's due check: the job is due
+        one interval after the fleet's last start, recorded in the coordination store,
+        and every replica checks it each due check, so a deploy neither restarts the
+        count nor runs it again; an overdue job runs once (decisions/reliability.md).
         ``run_at_start`` True asks for one run when the scheduler starts instead, the
         next one interval after that run ends: for a Tier-1 job whose first result
         matters soon after a deploy, such as a per-replica copy of an external read.

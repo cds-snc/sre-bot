@@ -31,6 +31,15 @@ class SchedulerSettings(ConfigurationSlice):
             " and clock skew between replicas."
         ),
     )
+    due_check_seconds: int = Field(
+        default=60,
+        ge=1,
+        description=(
+            "Seconds between due checks of a Tier-2 interval job whose interval is longer: such a job"
+            " runs when its interval has passed since the fleet's last start, recorded in the"
+            " coordination store, so a deploy neither restarts its count nor runs it again."
+        ),
+    )
 
 
 @lru_cache(maxsize=1)

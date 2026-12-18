@@ -133,31 +133,39 @@ def test_plugin_jobs_register_on_the_same_registry_after_the_host_jobs(
 
 
 def test_a_legacy_job_runs_under_its_unchanged_lease_key() -> None:
-    """Through the real registry, provision_aws_identity_center leases scheduler:provision_aws_identity_center for 1800 s."""
-    lease_store = LeaseStore(
-        InMemoryConditionalWriteStore(record_ttl_seconds=3600, in_progress_ttl_seconds=300),
-        read_failure_policy=ReadFailurePolicy.FAIL_CLOSED,
-    )
+    """Through the real registry, provision_aws_identity_center leases scheduler:provision_aws_identity_center for 1800 s.
+
+    One LeaseStore per TTL, as production caches them: the run lease's (1800 s) and the
+    due record's (2 h less the margin). The run is gated by its due record, so the first
+    check runs it and leaves the run lease held under the unchanged key.
+    """
+    stores: dict[int, LeaseStore] = {}
+
+    def store_for(ttl_seconds: int) -> LeaseStore:
+        return stores.setdefault(
+            ttl_seconds,
+            LeaseStore(
+                InMemoryConditionalWriteStore(record_ttl_seconds=3600, in_progress_ttl_seconds=ttl_seconds),
+                read_failure_policy=ReadFailurePolicy.FAIL_CLOSED,
+            ),
+        )
+
     body = MagicMock(__name__="provision_aws_identity_center", __module__="jobs.scheduled_tasks")
 
     with (
         patch.object(scheduled_tasks, "schedule_lib") as schedule_lib,
-        patch.object(scheduled_tasks, "get_lease_store", return_value=lease_store) as get_lease_store,
+        patch.object(scheduled_tasks, "get_lease_store", side_effect=store_for) as get_lease_store,
         patch.object(scheduled_tasks, "provision_aws_identity_center", body),
     ):
         builders: dict[tuple[int, ...], MagicMock] = {}
         schedule_lib.every.side_effect = lambda *interval: builders.setdefault(interval, MagicMock())
         init(MagicMock(), MagicMock())
-        (provision_registration,) = builders[(7200,)].seconds.do.call_args_list
+        (provision_registration,) = builders[(60,)].seconds.do.call_args_list
         provision_run = provision_registration.args[0]
 
-        held = lease_store.acquire("scheduler:provision_aws_identity_center")
         provision_run()
-        body.assert_not_called()
-
-        assert held is not None
-        lease_store.release("scheduler:provision_aws_identity_center", held)
         provision_run()
 
     body.assert_called_once_with()
     get_lease_store.assert_any_call(1800)
+    assert stores[1800].acquire("scheduler:provision_aws_identity_center") is None
