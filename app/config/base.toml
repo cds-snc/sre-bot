@@ -624,7 +624,7 @@ failure_notice_group = ""
 table_name = "sre_bot_people"
 max_merge_hops = 5
 # The Google Directory import: off, dry_run (counts only) or apply; its schedule, lease and guards.
-# The non-human organisational units are an environment value only (PEOPLE__GOOGLE_NON_HUMAN_ORG_UNITS).
+# The non-human groups (Directory group ids) are an environment value only (PEOPLE__GOOGLE_NON_HUMAN_GROUPS).
 google_import_mode = "off"
 google_import_interval_minutes = 60
 google_import_lease_ttl_seconds = 900

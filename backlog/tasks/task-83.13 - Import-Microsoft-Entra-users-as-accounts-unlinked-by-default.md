@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-17T19:05:00Z'
+updated_date: '2026-12-17T23:58:00Z'
 labels:
   - identity
 dependencies:
@@ -45,6 +45,8 @@ It uses the same job shape as TASK-83.5. Each Entra user becomes a person with a
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-17 (TASK-83.5): reuse capabilities/people/service.py IdentityImport with an ImportPolicy for (entra, tid): guests are DirectoryUser.is_guest (userType Guest), no org units (org_unit_path None); identity state lives on the claim and a person is inactive only when no identity stays active, so an Entra identity keeps a joined person active; add entra_import_* keys beside google_import_* in [people] (mode, interval, lease, max_deactivations, max_identities).
+
+2026-12-17 (TASK-83.20, decision N1, human): Google non-human accounts are recognised by membership of configured Directory groups, not organisational units; the Entra import follows the same rule with its own group setting (Entra has no units).
 <!-- SECTION:NOTES:END -->
 
 ## Comments

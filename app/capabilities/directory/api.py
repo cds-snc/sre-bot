@@ -100,10 +100,12 @@ class DirectoryProvider(Protocol):
         """Return all members of a group.
 
         Args:
-            group_key: Fully-qualified group email (normalised to lowercase).
+            group_key: Fully-qualified group email, or the provider's group
+                id (normalised to lowercase).
             include_member_types: Optional set of member types to include
                 (for example ``{"USER"}``, ``{"GROUP"}``, or both). If not
-                provided, providers should return all member types.
+                provided, providers should return all member types. A USER
+                member carries the user's id in ``provider_user_id``.
 
         Returns:
             OperationResult: success with the DirectoryMember list for the group.

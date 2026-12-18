@@ -69,7 +69,7 @@ def test_the_google_import_is_off_hourly_with_a_fifteen_minute_lease_by_default(
     assert settings.google_import_lease_ttl_seconds == 900
     assert settings.google_import_max_deactivations == 25
     assert settings.google_import_max_identities == 20000
-    assert settings.google_non_human_org_units == ()
+    assert settings.google_non_human_groups == ()
 
 
 @pytest.mark.parametrize("mode", ["dry_run", "apply"])
@@ -90,22 +90,23 @@ def test_an_unknown_mode_a_short_interval_or_a_negative_guard_is_refused(tmp_pat
         PeopleSettings()
 
 
-def test_non_human_org_units_come_from_the_environment_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The unit paths map the organisation, so they are an environment value; a file holding them is refused."""
+def test_non_human_groups_come_from_the_environment_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Group ids are opaque provider ids kept out of the repository, so a file holding them is refused."""
     _install(tmp_path)
-    monkeypatch.setenv("PEOPLE__GOOGLE_NON_HUMAN_ORG_UNITS", '["/Shared mailboxes", "/Service accounts"]')
+    monkeypatch.setenv("PEOPLE__GOOGLE_NON_HUMAN_GROUPS", '["03abc", " 04def ", "03abc"]')
 
-    assert PeopleSettings().google_non_human_org_units == ("/Shared mailboxes", "/Service accounts")
+    assert PeopleSettings().google_non_human_groups == ("03abc", "04def")
 
-    monkeypatch.delenv("PEOPLE__GOOGLE_NON_HUMAN_ORG_UNITS")
-    _install(tmp_path, '[people]\ngoogle_non_human_org_units = ["/Shared"]\n')
+    monkeypatch.delenv("PEOPLE__GOOGLE_NON_HUMAN_GROUPS")
+    _install(tmp_path, '[people]\ngoogle_non_human_groups = ["03abc"]\n')
     with pytest.raises(ConfigurationError):
         PeopleSettings()
 
 
-def test_a_non_human_org_unit_is_an_absolute_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("entry", ["bots@example.test", "03 abc", ""])
+def test_a_non_human_group_is_a_bare_group_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str) -> None:
     _install(tmp_path)
-    monkeypatch.setenv("PEOPLE__GOOGLE_NON_HUMAN_ORG_UNITS", '["Shared"]')
+    monkeypatch.setenv("PEOPLE__GOOGLE_NON_HUMAN_GROUPS", f'["{entry}"]')
 
     with pytest.raises(ConfigurationError):
         PeopleSettings()

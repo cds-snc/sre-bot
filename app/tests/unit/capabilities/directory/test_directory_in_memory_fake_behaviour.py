@@ -243,3 +243,13 @@ def test_listed_users_carry_the_import_fields_with_the_manager_email_normalised(
         True,
     )
     assert listed[0].manager_email == "alice@example.com"
+
+
+def test_a_group_is_found_by_its_provider_group_id() -> None:
+    group = DirectoryGroup(group_email="bots@example.com", group_slug="bots", provider_group_id="03abc")
+    member = DirectoryMember(email="mailbox@example.com", provider_user_id="1001", member_type="USER")
+    directory = InMemoryDirectoryProvider(groups=[group], members={"bots@example.com": [member]})
+
+    result = directory.get_group_members("03abc", {"USER"})
+
+    assert result.data == [member]

@@ -14,7 +14,7 @@ import pytest
 from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
 from capabilities.audit.api import AuditSurface
 from capabilities.directory.adapters.in_memory import InMemoryDirectoryProvider
-from capabilities.directory.api import DirectoryUser
+from capabilities.directory.api import DirectoryGroup, DirectoryMember, DirectoryUser
 from capabilities.people.api import Identity, IdentityProvider, Person, PersonStatus, Provenance
 from capabilities.people.domain import EmailKey
 from capabilities.people.service import GOOGLE_IMPORT_JOB, IdentityImport, ImportPolicy, ImportReport
@@ -28,6 +28,8 @@ pytestmark = pytest.mark.unit
 
 TENANT = "C0123abc"
 TABLE = people_table("sre_bot_people")
+NON_HUMAN = "03nonhuman"
+NON_HUMAN_GROUP = DirectoryGroup(group_email="non-human@example.test", group_slug="non-human", provider_group_id=NON_HUMAN)
 
 
 def _user(n: int, **fields: Any) -> DirectoryUser:
@@ -41,6 +43,17 @@ def _user(n: int, **fields: Any) -> DirectoryUser:
         "org_unit_path": "/Staff",
     }
     return DirectoryUser(**(values | fields))
+
+
+def _directory(users: list[DirectoryUser], non_human: tuple[int, ...] = (), **kwargs: Any) -> InMemoryDirectoryProvider:
+    """The directory listing ``users``, with the non-human group holding users ``non_human`` and a group member."""
+    members = [
+        DirectoryMember(email=f"user{n}@example.test", provider_user_id=f"10000{n}", member_type="USER") for n in non_human
+    ]
+    members.append(DirectoryMember(email="nested@example.test", membership_id="g9", member_type="GROUP"))
+    return InMemoryDirectoryProvider(
+        users=users, groups=[NON_HUMAN_GROUP], members={NON_HUMAN_GROUP.group_email: members}, **kwargs
+    )
 
 
 def _identity(n: int) -> Identity:
@@ -57,14 +70,21 @@ class World:
         self.policy = ImportPolicy(
             idp=IdentityProvider.GOOGLE,
             tenant=TENANT,
-            non_human_org_units=policy.pop("non_human_org_units", ()),
+            non_human_groups=policy.pop("non_human_groups", ()),
             max_deactivations=policy.pop("max_deactivations", 25),
             max_identities=policy.pop("max_identities", 100),
         )
         assert not policy
 
-    async def run(self, users: list[DirectoryUser], *, apply: bool = True, people: RecordPeople | None = None) -> ImportReport:
-        result = await self.run_result(InMemoryDirectoryProvider(users=users), apply=apply, people=people)
+    async def run(
+        self,
+        users: list[DirectoryUser],
+        *,
+        apply: bool = True,
+        people: RecordPeople | None = None,
+        non_human: tuple[int, ...] = (),
+    ) -> ImportReport:
+        result = await self.run_result(_directory(users, non_human), apply=apply, people=people)
         assert result.is_success and result.data is not None, result
         return result.data
 
@@ -126,13 +146,12 @@ async def test_a_renamed_user_keeps_the_person_and_identity_with_the_new_email()
     [
         ({"is_active": False}, "suspended"),
         ({"archived": True}, "archived"),
-        ({"org_unit_path": "/Shared mailboxes"}, "out_of_scope"),
         ({"is_guest": True}, "out_of_scope"),
         (None, "absent"),
     ],
 )
 async def test_a_user_who_leaves_turns_inactive_and_is_kept(later: dict[str, Any] | None, reason: str) -> None:
-    world = World(non_human_org_units=("/Shared mailboxes",))
+    world = World(non_human_groups=(NON_HUMAN,))
     await world.run([_user(1), _user(2)])
     person = await world.person(1)
 
@@ -172,19 +191,19 @@ async def test_an_email_given_to_a_new_user_makes_a_new_person() -> None:
     assert stale is not None and stale.status is PersonStatus.INACTIVE
 
 
-async def test_guests_non_human_units_other_tenants_and_inactive_newcomers_never_become_people() -> None:
-    world = World(non_human_org_units=("/Shared mailboxes",))
+async def test_guests_non_human_group_members_other_tenants_and_inactive_newcomers_never_become_people() -> None:
+    world = World(non_human_groups=(NON_HUMAN,))
     users = [
         _user(1, is_guest=True),
-        _user(2, org_unit_path="/Shared mailboxes"),
-        _user(3, org_unit_path="/Shared mailboxes/Finance"),
+        _user(2),
+        _user(3),
         _user(4, tenant_id="C0999zzz"),
         _user(5, is_active=False),
         _user(6, archived=True),
-        _user(7, org_unit_path="/Shared mailboxes archive"),
+        _user(7),
     ]
 
-    report = await world.run(users)
+    report = await world.run(users, non_human=(2, 3))
 
     assert [n for n in range(1, 8) if await world.person(n) is not None] == [7]
     assert (report.skipped_guest, report.skipped_non_human, report.skipped_other_tenant, report.skipped_inactive) == (
@@ -374,3 +393,54 @@ async def test_a_dry_run_counts_the_claims_it_would_key() -> None:
     report = await world.run([_user(1)], apply=False)
 
     assert report.email_keyed == 1
+
+
+async def test_a_person_whose_user_joins_a_non_human_group_turns_inactive() -> None:
+    world = World(non_human_groups=(NON_HUMAN,))
+    await world.run([_user(1), _user(2)])
+
+    report = await world.run([_user(1), _user(2)], non_human=(1,))
+
+    after = await world.person(1)
+    assert after is not None and after.status is PersonStatus.INACTIVE
+    assert (report.skipped_non_human, report.deactivated) == (1, 1)
+    assert world.audit.events[-1].reason == "out_of_scope"
+
+
+async def test_a_group_member_of_another_type_or_with_another_id_is_not_skipped() -> None:
+    world = World(non_human_groups=(NON_HUMAN,))
+    other = DirectoryMember(email="user1@example.test", provider_user_id="999", member_type="USER")
+    directory = InMemoryDirectoryProvider(
+        users=[_user(1)], groups=[NON_HUMAN_GROUP], members={NON_HUMAN_GROUP.group_email: [other]}
+    )
+
+    result = await world.run_result(directory)
+
+    assert result.data is not None and (result.data.created, result.data.skipped_non_human) == (1, 0)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        OperationResult.transient_error("directory unavailable", error_code=ErrorCode.CONNECTION_ERROR),
+        OperationResult.error(OperationStatus.NOT_FOUND, "no such group", "NOT_FOUND"),
+    ],
+    ids=["unreadable", "unknown"],
+)
+async def test_a_non_human_group_the_run_cannot_read_fails_it_before_any_write(failure: OperationResult[Any]) -> None:
+    world = World(non_human_groups=(NON_HUMAN,))
+    directory = _directory([_user(1)], results={"get_group_members": failure})
+
+    result = await world.run_result(directory)
+
+    assert result.status is failure.status
+    assert world.items() == []
+
+
+async def test_without_non_human_groups_no_group_is_read() -> None:
+    world = World()
+    directory = _directory([_user(1)])
+
+    await world.run_result(directory)
+
+    assert [name for name, _ in directory.calls if name == "get_group_members"] == []

@@ -35,9 +35,11 @@ A scheduled, read-only job (`people.google_import`, Tier-2 leased) lists every u
 configured Google tenant through the directory capability's `api.py` and brings people in line:
 
 - An active member not yet known becomes a person with a google identity keyed by the Directory
-  user id, never the email. Guests (`isGuestUser`), users of another customer id and users in a
-  unit listed in `PEOPLE__GOOGLE_NON_HUMAN_ORG_UNITS` (that unit and those beneath it; an
-  environment value only, SSM in production) never become people.
+  user id, never the email. Guests (`isGuestUser`), users of another customer id and the user
+  members, direct or nested, of the groups listed in `PEOPLE__GOOGLE_NON_HUMAN_GROUPS` (Directory
+  group ids; an environment value only, SSM in production) never become people, matched on the
+  member id, which is the user's Directory id. A group the run cannot read or find fails the run
+  before any write.
 - The profile comes from the person's primary identity: display name, email, and the manager held
   as a person id, resolved through the same listing's active members (else empty). A fingerprint
   on the identity's claim lets an unchanged user cost no read and no write; a change is audited as

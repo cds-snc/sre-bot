@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T18:45:00Z'
-updated_date: '2026-12-17T20:21:00Z'
+updated_date: '2026-12-17T23:58:00Z'
 labels:
   - observability
 dependencies:
@@ -33,4 +33,6 @@ Scheduled jobs meet faults that an operator fixes with a configuration change: t
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-17 (TASK-83.6 plan v2, human-approved): further notice sources: new flagged sso_email links (once per flag), the Slack import's deactivation guard, and an sso_email source past its reconfirm date.
+
+2026-12-17 (TASK-83.20 J4): a configured non-human group the Google import cannot read or find fails the run and logs people_google_import_failed at ERROR; the shared operator notice should announce it once in the SRE ops channel.
 <!-- SECTION:NOTES:END -->
