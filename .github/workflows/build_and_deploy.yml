@@ -177,10 +177,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
           WAIT_POLL_SECONDS: "15"
           WAIT_TIMEOUT_SECONDS: "1800"
         run: |
-          if ! .github/workflows/scripts/wait-for-terraform-apply.sh "$REPOSITORY" "$SHA" 2> wait-error.txt; then
+          if ! .github/workflows/scripts/wait-for-terraform-apply.sh "$REPOSITORY" "$SHA" "$BEFORE" 2> wait-error.txt; then
             result=$(tr '\n' ' ' < wait-error.txt)
             echo "message=$result" >> "$GITHUB_OUTPUT"
             echo "::error::$result"
