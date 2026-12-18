@@ -140,6 +140,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
+      actions: read
     # Deploys and rollbacks run one at a time in arrival order; none is dropped
     concurrency:
       group: ecs-deploy
@@ -165,6 +166,26 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           ACTOR: ${{ github.triggering_actor }}
         run: .github/workflows/scripts/require-admin.sh "$REPOSITORY" "$ACTOR"
+
+      # A push that changes terraform/ and the app also starts Terraform Apply, which registers the task
+      # definition and IAM policies this deploy renders from; waits for its apply step, before the AWS
+      # session starts so a long apply does not use up the session (decisions/deployment.md, Serialization)
+      - name: Wait for this commit's Terraform Apply
+        id: wait-apply
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          WAIT_POLL_SECONDS: "15"
+          WAIT_TIMEOUT_SECONDS: "1800"
+        run: |
+          if ! .github/workflows/scripts/wait-for-terraform-apply.sh "$REPOSITORY" "$SHA" 2> wait-error.txt; then
+            result=$(tr '\n' ' ' < wait-error.txt)
+            echo "message=$result" >> "$GITHUB_OUTPUT"
+            echo "::error::$result"
+            exit 1
+          fi
 
       - name: Configure aws credentials using OIDC
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
@@ -284,7 +305,7 @@ jobs:
         if: failure()
         env:
           SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}
-          MESSAGE: ${{ steps.verify.outputs.message }}
+          MESSAGE: ${{ steps.wait-apply.outputs.message || steps.verify.outputs.message }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           jq -n --arg text "❌ ECS deployment for sre-bot failed. ${MESSAGE:-See the run.} $RUN_URL" '{text: $text}' \
