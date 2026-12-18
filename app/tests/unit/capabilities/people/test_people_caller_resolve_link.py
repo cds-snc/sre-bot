@@ -20,7 +20,7 @@ from structlog.testing import capture_logs
 from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
 from capabilities.audit.api import AuditOutcome, AuditSurface, job_caller
 from capabilities.people.api import Account, Identity, IdentityProvider, Platform, Profile, Provenance
-from capabilities.people.domain import EmailKeyer, FlagReason, PersonStatus, SsoEmailSource
+from capabilities.people.domain import EmailKeyer, FlagReason, NoticeBy, PersonStatus, SsoEmailSource
 from capabilities.people.service import BackstageCallerResolver, CallerLinkPolicy
 from capabilities.people.settings import ImportMode, PeopleSettings
 from capabilities.people.store.items import people_table
@@ -82,6 +82,7 @@ class World:
             reconfirm_days=365,
             retry_seconds=policy.pop("retry_seconds", 60),
             retry_max_entries=policy.pop("retry_max_entries", 100),
+            notice=policy.pop("notice", False),
         )
         assert not policy
         self.resolver = BackstageCallerResolver(self.people, self.policy, clock=self.clock)
@@ -396,3 +397,15 @@ async def test_a_states_person_id_is_always_the_linked_holder() -> None:
     link = await world.resolve()
 
     assert link.state is PersonLinkState.LINKED and link.person_id == ada
+
+
+@pytest.mark.parametrize(("notice", "due"), [(False, 0), (True, 1)])
+async def test_a_first_request_link_writes_its_due_notice_only_while_notices_are_on(notice: bool, due: int) -> None:
+    world = World(notice=notice)
+    await world.person(1)
+
+    await world.resolve()
+
+    listed = (await world.people.due_link_notices(10)).data or ()
+    assert len(listed) == due
+    assert all(n.by is NoticeBy.BACKSTAGE and n.account == _account() for n in listed)

@@ -6,20 +6,30 @@ import structlog
 
 from capabilities.audit.api import build_audit_trail
 from capabilities.directory.api import DirectoryProvider, get_directory_provider
-from capabilities.people.adapters.slack import SlackWorkspace, SlackWorkspaceMembers, configured_workspace
+from capabilities.people.adapters.slack import (
+    SlackDirectMessages,
+    SlackWorkspace,
+    SlackWorkspaceMembers,
+    configured_workspace,
+)
 from capabilities.people.domain import EmailKeyer, IdentityProvider, Platform, SsoEmailSource
-from capabilities.people.interfaces import SlackMembers
+from capabilities.people.interfaces import DirectMessages, SlackMembers
 from capabilities.people.service import (
     BackstageCallerResolver,
     CallerLinkPolicy,
     IdentityImport,
     ImportPolicy,
+    LinkNoticePolicy,
+    LinkNoticeSender,
+    NoticeWording,
     SlackAccountImport,
     SlackImportPolicy,
 )
-from capabilities.people.settings import PeopleSettings, get_people_settings
+from capabilities.people.settings import LinkNoticeMode, PeopleSettings, get_people_settings
 from capabilities.people.store.items import people_table
 from capabilities.people.store.people import RecordPeople
+from contracts.i18n.translator import Translator
+from contracts.languages import LanguagePolicy
 from contracts.records import RecordStore
 from contracts.services import ServiceResolver
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
@@ -109,6 +119,7 @@ def build_slack_import(
         max_accounts=settings.slack_import_max_accounts,
         max_identities=settings.google_import_max_identities,
         reconfirm_days=settings.sso_email_reconfirm_days,
+        notice=settings.link_notice_mode is LinkNoticeMode.APPLY,
     )
     return SlackAccountImport(build_record_people(services), members or SlackWorkspaceMembers(), policy)
 
@@ -129,5 +140,24 @@ def build_backstage_caller_resolver(services: ServiceResolver) -> BackstageCalle
         reconfirm_days=settings.sso_email_reconfirm_days,
         retry_seconds=settings.caller_link_retry_seconds,
         retry_max_entries=settings.caller_link_retry_max_entries,
+        notice=settings.link_notice_mode is LinkNoticeMode.APPLY,
     )
     return BackstageCallerResolver(build_record_people(services), policy)
+
+
+def build_link_notice_sender(services: ServiceResolver, *, messages: DirectMessages | None = None) -> LinkNoticeSender | None:
+    """The link notice sender for the configured Slack tenant; ``None`` when no Slack tenant is configured.
+
+    ``messages`` replaces the bot's Slack direct messages.
+    """
+    settings = get_people_settings()
+    tenant = services.get(ConfiguredSystems).tenants().get(WorkplaceSystem.SLACK)
+    if not tenant:
+        return None
+    wording = NoticeWording(
+        services.get(Translator), services.get(LanguagePolicy).reply_languages, settings.link_notice_contact_channel
+    )
+    policy = LinkNoticePolicy(
+        tenant=tenant, contact_channel=settings.link_notice_contact_channel, max_per_run=settings.link_notice_max_per_run
+    )
+    return LinkNoticeSender(build_record_people(services), messages or SlackDirectMessages(), wording, policy)

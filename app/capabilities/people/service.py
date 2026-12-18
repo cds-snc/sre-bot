@@ -41,26 +41,33 @@ from capabilities.people.api import Platform
 from capabilities.people.domain import (
     Account,
     AccountState,
+    Delivery,
+    DeliveryFailure,
     EmailKeyer,
     FlagReason,
     Identity,
     IdentityProvider,
     IdentityState,
     LinkEvidence,
+    LinkNotice,
+    LinkNoticeDraft,
+    NoticeBy,
     PersonStatus,
     Profile,
     Provenance,
     Recheck,
     SlackMember,
     SlackMembership,
+    SlackReader,
     SsoEmailSource,
     Verdict,
     decide_sso_email,
     recheck_sso_email,
 )
-from capabilities.people.interfaces import SlackMembers
+from capabilities.people.interfaces import DirectMessages, SlackMembers
 from capabilities.people.settings import ImportMode
 from capabilities.people.store.people import RecordPeople
+from contracts.i18n.translator import Translator
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
@@ -68,6 +75,7 @@ from contracts.security import ActorKind, ActorReference, PersonLink, Unresolved
 
 GOOGLE_IMPORT_JOB = "people.google_import"
 SLACK_IMPORT_JOB = "people.slack_import"
+LINK_NOTICE_JOB = "people.link_notice"
 
 # A run stops this long before its lease expires (at most a tenth of a short lease), so no other
 # replica can start the same import while it still writes (decisions/reliability.md).
@@ -391,6 +399,7 @@ class SlackImportPolicy:
     max_accounts: int = 20000
     max_identities: int = 20000
     reconfirm_days: int = 365
+    notice: bool = False
 
 
 @dataclass(slots=True)
@@ -701,7 +710,13 @@ class SlackAccountImport:
                 elif self._failed(deactivated, report):
                     return
         for account, person_id, evidence in plan.links:
-            linked = await self._people.link_sso_email(self._caller, person_id, account, evidence)
+            linked = await self._people.link_sso_email(
+                self._caller,
+                person_id,
+                account,
+                evidence,
+                notice=LinkNoticeDraft(NoticeBy.IMPORT) if self._policy.notice else None,
+            )
             if linked.is_success:
                 report.linked += 1
             elif linked.error_code == ErrorCode.ALREADY_CLAIMED:
@@ -744,6 +759,7 @@ class CallerLinkPolicy:
     reconfirm_days: int
     retry_seconds: int
     retry_max_entries: int
+    notice: bool = False
 
 
 class _RetryWindow:
@@ -946,7 +962,8 @@ class BackstageCallerResolver:
         if decision.verdict is not Verdict.LINK or identity is None or identity.person_id is None or decision.evidence is None:
             self._retry.remember(account, now)
             return PersonLink.unlinked()
-        linked = await self._people.link_sso_email(caller, identity.person_id, account, decision.evidence)
+        draft = LinkNoticeDraft(NoticeBy.BACKSTAGE) if self._policy.notice else None
+        linked = await self._people.link_sso_email(caller, identity.person_id, account, decision.evidence, notice=draft)
         if not linked.is_success and linked.error_code != ErrorCode.ALREADY_CLAIMED:
             return _failed(linked)
         self._retry.forget(account)
@@ -956,3 +973,227 @@ class BackstageCallerResolver:
         if reread.data is None or reread.data.person_id is None:
             return PersonLink.unlinked()
         return await self._linked(actor, reread.data, caller)
+
+
+# The catalogue keys the link notice reads (capabilities/people/locales), checked by the parity test.
+NOTICE_DOMAIN = "people.link_notice"
+NOTICE_KEYS = tuple(
+    f"{NOTICE_DOMAIN}.{key}"
+    for key in (
+        "linked.self",
+        "linked.other",
+        "unlinked.self",
+        "unlinked.other",
+        "by.import",
+        "by.backstage",
+        "by.sre",
+        "account.slack",
+        "account.teams",
+        "account.backstage",
+        "reason",
+        "not_you",
+        "unnamed",
+    )
+)
+
+
+def date_token(value: datetime) -> str:
+    """A Slack date token with the day and time, shown in the reader's own zone; the fallback is UTC."""
+    fallback = value.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    return f"<!date^{int(value.timestamp())}^{{date_short}} {{time}}|{fallback}>"
+
+
+class NoticeWording:
+    """A link notice's text from the people catalogue, in the reader's language (decisions/languages.md).
+
+    ``languages`` is the language policy's choice for a reader's Slack locale: its match, else the
+    instance's languages, the first of which is used.
+    """
+
+    def __init__(self, translator: Translator, languages: Callable[[str | None], tuple[str, ...]], contact_channel: str) -> None:
+        self._translator = translator
+        self._languages = languages
+        self._contact_channel = contact_channel
+
+    def text(self, notice: LinkNotice, *, locale: str | None, own: bool, person_name: str | None) -> str:
+        """What changed, when, by whom, an admin's reason and where to report it; ``own`` when the reader is the account."""
+        language = self._languages(locale)[0]
+
+        def t(key: str, **variables: str) -> str:
+            return self._translator.translate(f"{NOTICE_DOMAIN}.{key}", language, **variables)
+
+        by = t(f"by.{notice.by.value}", admin=f"<@{notice.admin_id}>" if notice.admin_id else "")
+        variables = {"person": person_name or t("unnamed"), "when": date_token(notice.at), "by": by}
+        if own:
+            lines = [t(f"{notice.kind.value}.self", **variables)]
+        else:
+            account = t(f"account.{notice.account.platform}", id=notice.account.account_id)
+            lines = [t(f"{notice.kind.value}.other", account=account, **variables)]
+        if notice.reason:
+            lines.append(t("reason", reason=notice.reason))
+        lines.append(t("not_you", channel=self._contact_channel))
+        return "\n".join(lines)
+
+
+@dataclass(frozen=True, slots=True)
+class LinkNoticePolicy:
+    """The Slack tenant whose accounts read link notices, the contact channel and the most notices one run handles."""
+
+    tenant: str
+    contact_channel: str
+    max_per_run: int
+
+
+@dataclass(slots=True)
+class LinkNoticeReport:
+    """The counts of one link notice run; ``stopped`` says why it ended early, with the Slack code for a token fault."""
+
+    listed: int = 0
+    sent: int = 0
+    undeliverable: int = 0
+    retried: int = 0
+    waiting_no_account: int = 0
+    readers_sent: int = 0
+    oldest_due_age_s: float = 0.0
+    stopped: str = "none"
+    slack_error: str | None = None
+
+
+class LinkNoticeSender:
+    """Sends due link notices as Slack direct messages (NIST SP 800-63C-4 3.8; SP 800-63B-4 4.6).
+
+    A notice's readers are the Slack account it names and the person's other Slack accounts in the
+    tenant that are linked and not flagged. Each reader is told at most once: how it ended is recorded
+    on the notice under a version guard, so an overlapping run conflicts instead of telling them again.
+    Delivery is at least once: a message sent just before a failed record is sent again on the next
+    run, since a repeat is preferred to a lost notice. A notice closes once every reader is told or
+    gone (counted undeliverable when none was told); a transient refusal keeps it due; a person with
+    no Slack account keeps it due until one is linked. A rate limit, or a fault of the bot's own token,
+    stops the run with every notice still due.
+    """
+
+    def __init__(
+        self,
+        people: RecordPeople,
+        messages: DirectMessages,
+        wording: NoticeWording,
+        policy: LinkNoticePolicy,
+        *,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._people = people
+        self._messages = messages
+        self._wording = wording
+        self._policy = policy
+        self._clock = clock
+
+    async def run(self) -> OperationResult[LinkNoticeReport]:
+        """Handle the oldest due notices, at most ``max_per_run``; a store read failure fails the run."""
+        due = await self._people.due_link_notices(self._policy.max_per_run)
+        if not due.is_success:
+            return OperationResult.error(due.status, due.message or "the due link notices could not be read", due.error_code)
+        notices = due.data or ()
+        now = self._clock()
+        report = LinkNoticeReport(listed=len(notices))
+        if notices:
+            report.oldest_due_age_s = round(max((now - notice.at).total_seconds() for notice in notices), 3)
+        for notice in notices:
+            stop = await self._deliver(notice, report)
+            if stop is not None:
+                report.stopped, report.slack_error = stop.outcome.value, stop.code
+                break
+        return OperationResult.success(data=report)
+
+    async def _deliver(self, notice: LinkNotice, report: LinkNoticeReport) -> DeliveryFailure | None:
+        """Tell the notice's readers not told yet and close it when all are done; a failure that stops the run."""
+        readers = await self._readers(notice)
+        if readers is None:
+            report.retried += 1
+            return None
+        person_name, users = readers
+        if not users:
+            report.waiting_no_account += 1
+            return None
+        retry = False
+        for user_id in users:
+            if user_id in notice.told:
+                continue
+            refused = await self._tell(notice, user_id, own=user_id == self._own(notice), person_name=person_name)
+            if refused is not None and refused.outcome in (Delivery.RATE_LIMITED, Delivery.OPERATOR_FAULT):
+                return refused
+            if refused is not None and refused.outcome is Delivery.RETRY:
+                retry = True
+                continue
+            outcome = Delivery.SENT if refused is None else refused.outcome
+            if outcome is Delivery.SENT:
+                report.readers_sent += 1
+            recorded = await self._people.record_notice_reader(notice, user_id, outcome)
+            if not recorded.is_success or recorded.data is None:
+                report.retried += 1
+                return None
+            notice = recorded.data
+        if retry:
+            report.retried += 1
+            return None
+        closed = await self._people.close_link_notice(notice)
+        if not closed.is_success:
+            report.retried += 1
+            return None
+        if Delivery.SENT in notice.told.values():
+            report.sent += 1
+        else:
+            report.undeliverable += 1
+        return None
+
+    def _own(self, notice: LinkNotice) -> str | None:
+        """The Slack user id the notice names, when it names a Slack account of the tenant."""
+        account = notice.account
+        if account.platform == Platform.SLACK.value and account.tenant == self._policy.tenant:
+            return account.account_id
+        return None
+
+    async def _readers(self, notice: LinkNotice) -> tuple[str | None, list[str]] | None:
+        """The person's display name and the Slack user ids to tell, the named account first; ``None`` when unreadable."""
+        person = await self._people.get_person(notice.person_id)
+        if not person.is_success:
+            return None
+        users: list[str] = []
+        own = self._own(notice)
+        if own is not None:
+            users.append(own)
+        if person.data is None:
+            return None, users
+        links = await self._people.links(person.data.id)
+        if not links.is_success:
+            return None
+        for link in links.data or ():
+            target = link.target
+            if (
+                isinstance(target, Account)
+                and target.platform == Platform.SLACK.value
+                and target.tenant == self._policy.tenant
+                and link.flag_reason is None
+                and target.account_id not in users
+            ):
+                users.append(target.account_id)
+        return person.data.profile.display_name, users
+
+    async def _tell(self, notice: LinkNotice, user_id: str, *, own: bool, person_name: str | None) -> DeliveryFailure | None:
+        """Read the reader, then message them; ``None`` once Slack accepted the message, else why not."""
+        reader = await self._messages.reader(user_id)
+        if isinstance(reader, SlackReader) and (reader.deleted or reader.bot):
+            reader = DeliveryFailure(Delivery.GONE, "deleted" if reader.deleted else "bot")
+        if isinstance(reader, DeliveryFailure):
+            return self._closed_for(notice, user_id, reader)
+        text = self._wording.text(notice, locale=reader.locale, own=own, person_name=person_name)
+        refused = await self._messages.send(user_id, text)
+        if refused is not None:
+            return self._closed_for(notice, user_id, refused)
+        return None
+
+    @staticmethod
+    def _closed_for(notice: LinkNotice, user_id: str, failure: DeliveryFailure) -> DeliveryFailure:
+        """The failure as given, logged once when it closes the notice for this reader."""
+        if failure.outcome is Delivery.GONE:
+            logger.warning("people_link_notice_undeliverable", notice=notice.key, user_id=user_id, slack_error=failure.code)
+        return failure

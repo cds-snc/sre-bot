@@ -153,6 +153,88 @@ class Link:
     flag_reason: FlagReason | None = None
 
 
+class NoticeKind(StrEnum):
+    """What a link notice tells the person: an account linked to them, or unlinked from them."""
+
+    LINKED = "linked"
+    UNLINKED = "unlinked"
+
+
+class NoticeBy(StrEnum):
+    """Who made the change a link notice tells: the directory import, a Backstage sign-in, or SRE."""
+
+    IMPORT = "import"
+    BACKSTAGE = "backstage"
+    SRE = "sre"
+
+
+class Delivery(StrEnum):
+    """How sending a link notice to one reader ended.
+
+    ``GONE`` closes it for that reader (Slack says the reader cannot receive it); ``RETRY`` keeps it due;
+    ``RATE_LIMITED`` and ``OPERATOR_FAULT`` (a fault of the bot's own token) also stop the run.
+    """
+
+    SENT = "sent"
+    GONE = "gone"
+    RETRY = "retry"
+    RATE_LIMITED = "rate_limited"
+    OPERATOR_FAULT = "operator_fault"
+
+
+@dataclass(frozen=True, slots=True)
+class LinkNoticeDraft:
+    """What the writer of a link change adds for its notice: who made it and, for SRE, the admin's Slack id and reason."""
+
+    by: NoticeBy
+    admin_id: str | None = None
+    reason: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "by", NoticeBy(self.by))
+        if self.by is NoticeBy.SRE and not self.admin_id:
+            raise ValueError("an SRE link notice names its admin")
+
+
+@dataclass(frozen=True, slots=True)
+class LinkNotice:
+    """A due link notice (NIST SP 800-63C-4 3.8): an account linked to or unlinked from a person, when and by whom.
+
+    ``key`` is the notice's own key in the store; it holds ids only, never an email. ``told`` records,
+    by Slack user id, how telling each reader already ended, so no later run tells them again;
+    ``version`` guards that record against an overlapping run.
+    """
+
+    key: str
+    kind: NoticeKind
+    person_id: str
+    account: Account
+    at: datetime
+    by: NoticeBy
+    admin_id: str | None = None
+    reason: str | None = None
+    told: Mapping[str, Delivery] = field(default_factory=dict)
+    version: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class SlackReader:
+    """A Slack user a link notice is sent to, as ``users.info`` reads them: their locale, and whether Slack still has them."""
+
+    user_id: str
+    locale: str | None
+    deleted: bool = False
+    bot: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryFailure:
+    """A reader Slack would not read or message, with the Slack code that said so."""
+
+    outcome: Delivery
+    code: str
+
+
 @dataclass(frozen=True, slots=True)
 class IdentityState:
     """An identity's claim as an IdP import reads it: the person holding it, whether the IdP still has it active, and

@@ -16,9 +16,13 @@ from capabilities.people.api import (
 )
 from capabilities.people.domain import (
     AccountState,
+    Delivery,
     FlagReason,
     IdentityState,
     LinkEvidence,
+    LinkNotice,
+    NoticeBy,
+    NoticeKind,
     SlackMembership,
 )
 from capabilities.people.store.keys import (
@@ -59,6 +63,21 @@ FLAG_REASON = "flag_reason"
 FLAGGED_AT = "flagged_at"
 # One item per flagged link, so SRE lists flags with one query: pk FLAG_PARTITION, sk the link's sort key.
 FLAG_PARTITION = "flag#link"
+# One item per due link notice, so the notice job lists them with one query: pk NOTICE_PARTITION, sk
+# the event's time then the account's link sort key, so the oldest is read first. The item is the due
+# state: closing the notice deletes it. It holds ids only (decisions/people-and-accounts.md, Link notice).
+NOTICE_PARTITION = "notice#link"
+NOTICE_KIND = "kind"
+NOTICE_AT = "at"
+NOTICE_BY = "by"
+NOTICE_ADMIN = "admin_id"
+NOTICE_REASON = "reason"
+NOTICE_PLATFORM = "platform"
+NOTICE_TENANT = "tenant"
+NOTICE_ACCOUNT = "account_id"
+# On a notice item: how telling each reader ended, by Slack user id, and the version that guards it.
+NOTICE_TOLD = "told"
+NOTICE_VERSION = "version"
 SEEN_AT = "seen_at"
 PROFILE_ATTRIBUTES = ("display_name", "email", MANAGER_ID)
 LINK_TARGET = "person_link"
@@ -66,6 +85,7 @@ PERSON_TARGET = "person"
 
 PERSON_RECORD_UNREADABLE = "people_person_record_unreadable"
 LINK_RECORD_UNREADABLE = "people_link_record_unreadable"
+NOTICE_RECORD_UNREADABLE = "people_link_notice_unreadable"
 
 
 BY_EMAIL_KEY = "by_email_key"
@@ -148,3 +168,22 @@ def _account_state_from(platform: Platform, tenant: str, item: dict[str, Any]) -
 
 def _optional(name: str, value: str | None) -> SetAttribute | RemoveAttribute:
     return SetAttribute(name, value) if value else RemoveAttribute(name)
+
+
+def _notice_from(item: dict[str, Any]) -> LinkNotice:
+    """The link notice an item holds; raises ``KeyError`` or ``ValueError`` when it cannot be read."""
+    at = datetime.fromisoformat(item[NOTICE_AT])
+    if at.tzinfo is None:
+        raise ValueError("a notice's time is timezone-aware")
+    return LinkNotice(
+        key=str(item[SORT]),
+        kind=NoticeKind(item[NOTICE_KIND]),
+        person_id=item[PERSON_ID],
+        account=Account(Platform(item[NOTICE_PLATFORM]).value, item[NOTICE_TENANT], item[NOTICE_ACCOUNT]),
+        at=at,
+        by=NoticeBy(item[NOTICE_BY]),
+        admin_id=_text(item, NOTICE_ADMIN),
+        reason=_text(item, NOTICE_REASON),
+        told={str(user_id): Delivery(outcome) for user_id, outcome in (item.get(NOTICE_TOLD) or {}).items()},
+        version=int(item.get(NOTICE_VERSION) or 0),
+    )
