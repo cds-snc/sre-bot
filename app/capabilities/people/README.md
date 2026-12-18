@@ -94,7 +94,8 @@ Slack workspace (`users.list`, through `adapters/slack.py`) and keeps account cl
 
 - The registered Authenticator resolves each accepted caller through `api.py` `CallerResolver`
   (`build_caller_resolver`) and sets the actor reference's person link: linked (active person),
-  inactive, unlinked, or unresolved (off, no secret, or records unreadable). It never refuses.
+  inactive, unlinked, or unresolved (off, no secret, or records unreadable). It never refuses. A
+  flagged link keeps its person but `active_person_id` is `None` until SRE resolves the flag.
 - The account is (backstage, the issuer, the entity ref in `sub`); its claim holds no email, name
   or membership, only `seen_at` (moved once a day) and, once linked, the evidence keys.
 - A linked account resolves through its link only. One not yet linked links by `sso_email` when the

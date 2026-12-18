@@ -827,45 +827,77 @@ class BackstageCallerResolver:
         if not person.is_success:
             return _failed(person)
         if person.data is None:
-            return PersonLink.unlinked()
+            logger.warning(LINK_FAILED, error_code=ErrorCode.NOT_FOUND, step="person")
+            return PersonLink.unresolved(UnresolvedReason.ERROR)
         apply = self._policy.mode is ImportMode.APPLY
+        flagged = claim.flag_reason is not None
         if claim.provenance is Provenance.SSO_EMAIL and claim.evidence is not None:
-            await self._recheck(actor, claim, holder, caller, apply=apply)
+            rechecked = await self._recheck(actor, claim, holder, caller, apply=apply, survivor=person.data.id)
+            if isinstance(rechecked, PersonLink):
+                return rechecked
+            flagged = rechecked
         if apply:
             await self._mark_seen(claim)
         if person.data.status is PersonStatus.ACTIVE:
-            return PersonLink.linked(person.data.id)
-        return PersonLink.inactive(person.data.id)
+            return PersonLink.linked(person.data.id, flagged=flagged)
+        return PersonLink.inactive(person.data.id, flagged=flagged)
 
     async def _recheck(
-        self, actor: ActorReference, claim: AccountState, holder: str, caller: AuditCaller, *, apply: bool
-    ) -> None:
-        """Flag the link when the token's email no longer gives its evidence, clear it when it does again; never move it."""
+        self,
+        actor: ActorReference,
+        claim: AccountState,
+        holder: str,
+        caller: AuditCaller,
+        *,
+        apply: bool,
+        survivor: str,
+    ) -> bool | PersonLink:
+        """Flag the link when the token's email no longer gives its evidence, clear it when it does again; never move it.
+
+        The evidence now is the token's email key and the key the holder's identity holds (the holder
+        or, after a merge, its survivor), read with
+        how many active identities of the source hold the token's key. Answers whether the link is
+        flagged after this request (a flag whose clearing could not be written stays flagged), or
+        unresolved when the identities cannot be read.
+        """
         evidence = claim.evidence
         if evidence is None:
-            return
+            return claim.flag_reason is not None
+        source = self._policy.sources.get(actor.issuer)
         key = self._people.email_key(actor.display_email)
-        current = LinkEvidence(key.value, evidence.identity_key) if key is not None else None
+        current: LinkEvidence | None = None
+        active_matches = 0
+        if key is not None and source is not None:
+            found = await self._people.identities_with_email_key(key, source.idp, source.idp_tenant)
+            if not found.is_success:
+                return _failed(found)
+            states = found.data or ()
+            active_matches = sum(1 for state in states if state.active and state.person_id)
+            if any(state.person_id in (holder, survivor) for state in states):
+                current = LinkEvidence(key.value, key.value)
         action, reason = recheck_sso_email(
             evidence,
             claim.flag_reason,
             current=current,
-            active_matches=1,
+            active_matches=active_matches,
             eligible=actor.email_verified is not False,
-            source_present=claim.account.tenant in self._policy.sources,
+            source_present=source is not None,
         )
-        if action in (Recheck.FLAG, Recheck.OPEN):
+        flagged = action in (Recheck.FLAG, Recheck.OPEN)
+        if flagged:
             logger.warning("people_flagged_link_used", reason=str(reason or claim.flag_reason))
         if not apply:
-            return
+            return flagged
         if action is Recheck.FLAG and reason is not None:
             written = await self._people.flag_link(caller, holder, claim.account, reason)
         elif action is Recheck.UNFLAG:
             written = await self._people.unflag_link(caller, holder, claim.account)
         else:
-            return
+            return flagged
         if not written.is_success:
             logger.warning(LINK_FAILED, error_code=written.error_code or ErrorCode.UNEXPECTED_ERROR, step="flag")
+            return True
+        return flagged
 
     async def _mark_seen(self, claim: AccountState) -> None:
         today = self._clock().date()

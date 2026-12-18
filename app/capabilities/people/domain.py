@@ -198,10 +198,11 @@ class EmailKeyer:
         return cls(secret.encode())
 
     def of(self, email: str | None) -> EmailKey | None:
-        """The key of ``email``; ``None`` when it is empty, not an address, or not ASCII."""
-        normalized = (email or "").strip().lower()
-        if not normalized or "@" not in normalized or not normalized.isascii():
+        """The key of ``email``; ``None`` when it is empty, not an address, or not ASCII before case folding."""
+        stripped = (email or "").strip()
+        if not stripped or "@" not in stripped or not stripped.isascii():
             return None
+        normalized = stripped.lower()
         digest = hmac.new(self.secret, normalized.encode(), hashlib.sha256).hexdigest()
         return EmailKey(f"{EMAIL_KEY_VERSION}:{digest}")
 

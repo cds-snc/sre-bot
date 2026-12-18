@@ -4,7 +4,7 @@ The resolver runs over the real people store on the in-memory records store and 
 a person imported from a Google identity whose email key the keyer wrote. Each test builds a caller
 as the Authenticator would and asserts the person link it gets, what the store then holds and what
 was audited or logged: a link only by sso_email to exactly one active identity of a confirmed
-source, through the stored link afterwards, never moved, flagged when the token's email diverges;
+source, through the stored link afterwards, never moved, flagged when the token's email diverges, and a flagged link names no active person;
 unresolved, never refused, when resolution is off or the records fail; an unmatched account tried
 again only after the retry window. A clock stub moves time; nothing sleeps.
 """
@@ -235,7 +235,7 @@ async def test_concurrent_first_requests_make_one_claim_and_one_link() -> None:
     assert len(applied) == 1
 
 
-async def test_a_diverging_token_email_flags_the_link_once_and_still_resolves_to_the_same_person() -> None:
+async def test_a_diverging_token_email_flags_the_link_once_and_names_no_active_person_while_flagged() -> None:
     world = World()
     ada = await world.person(1)
     await world.resolve()
@@ -245,7 +245,8 @@ async def test_a_diverging_token_email_flags_the_link_once_and_still_resolves_to
         first = await world.resolve(moved)
         second = await world.resolve(moved)
 
-    assert first == second == PersonLink.linked(ada)
+    assert first == second == PersonLink.linked(ada, flagged=True)
+    assert first.active_person_id is None
     claim = world.claim()
     assert claim is not None and claim["flag_reason"] == FlagReason.EVIDENCE_DIVERGED.value and claim["person_id"] == ada
     assert world.actions() == ["people.link.create", "people.link.flag"]
@@ -256,15 +257,72 @@ async def test_a_diverging_token_email_flags_the_link_once_and_still_resolves_to
 
 async def test_a_flag_clears_when_the_token_email_agrees_again() -> None:
     world = World()
-    await world.person(1)
+    ada = await world.person(1)
     await world.resolve()
     await world.resolve(_caller(email="ada.new@example.test"))
 
-    await world.resolve()
+    link = await world.resolve()
 
+    assert link == PersonLink.linked(ada) and link.active_person_id == ada
     claim = world.claim()
     assert claim is not None and "flag_reason" not in claim
     assert world.actions() == ["people.link.create", "people.link.flag", "people.link.unflag"]
+
+
+async def test_a_link_whose_identity_no_longer_holds_the_token_email_is_flagged() -> None:
+    world = World()
+    ada = await world.person(1)
+    await world.resolve()
+    identity = Identity(IdentityProvider.GOOGLE, GOOGLE, "100000000000000000001")
+    moved = KEYER.of("ada.moved@example.test")
+    assert moved is not None
+    world.records.update(TABLE, claim_key(identity), [SetAttribute("email_key", moved.value)])
+
+    link = await world.resolve()
+
+    assert link == PersonLink.linked(ada, flagged=True)
+    claim = world.claim()
+    assert claim is not None and claim["flag_reason"] == FlagReason.EVIDENCE_DIVERGED.value
+
+
+async def test_a_second_active_identity_with_the_token_email_flags_the_link_as_ambiguous() -> None:
+    world = World()
+    ada = await world.person(1)
+    await world.resolve()
+    await world.person(2)
+
+    link = await world.resolve()
+
+    assert link == PersonLink.linked(ada, flagged=True)
+    claim = world.claim()
+    assert claim is not None and claim["flag_reason"] == FlagReason.AMBIGUOUS.value
+
+
+async def test_a_link_to_an_identity_that_went_inactive_is_not_flagged() -> None:
+    world = World()
+    ada = await world.person(1)
+    await world.resolve()
+    identity = Identity(IdentityProvider.GOOGLE, GOOGLE, "100000000000000000001")
+    world.records.update(TABLE, claim_key(identity), [SetAttribute("idp_active", False)])
+
+    link = await world.resolve()
+
+    assert link == PersonLink.linked(ada)
+    claim = world.claim()
+    assert claim is not None and "flag_reason" not in claim
+
+
+async def test_a_link_to_a_person_record_that_no_longer_exists_is_unresolved_as_an_error() -> None:
+    world = World()
+    ada = await world.person(1)
+    await world.resolve()
+    world.records.delete(TABLE, person_key(ada))
+
+    with capture_logs() as logs:
+        link = await world.resolve()
+
+    assert link == PersonLink.unresolved(UnresolvedReason.ERROR)
+    assert any(log["event"] == "people_caller_link_failed" and log.get("step") == "person" for log in logs)
 
 
 async def test_a_link_to_an_inactive_person_resolves_as_inactive() -> None:

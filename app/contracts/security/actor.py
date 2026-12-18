@@ -36,12 +36,14 @@ class PersonLink:
 
     A consumer that grants access by person reads ``active_person_id`` and denies anything else;
     unresolved is a failure to know, never a verdict, so such a consumer fails closed on it
-    (decisions/security.md).
+    (decisions/security.md). A link is ``flagged`` while its basis no longer holds and SRE has not
+    resolved it: it keeps its person for display and audit but names no active person.
     """
 
     state: PersonLinkState
     person_id: str | None = None
     reason: UnresolvedReason | None = None
+    flagged: bool = False
 
     def __post_init__(self) -> None:
         names_person = self.state in (PersonLinkState.LINKED, PersonLinkState.INACTIVE)
@@ -49,16 +51,18 @@ class PersonLink:
             raise ValueError("a person id is given exactly when the caller is linked, active or not")
         if (self.state is PersonLinkState.UNRESOLVED) != (self.reason is not None):
             raise ValueError("a reason is given exactly when the caller is unresolved")
+        if self.flagged and not names_person:
+            raise ValueError("only a link to a person can be flagged")
 
     @classmethod
-    def linked(cls, person_id: str) -> PersonLink:
-        """The caller is an active person."""
-        return cls(PersonLinkState.LINKED, person_id)
+    def linked(cls, person_id: str, *, flagged: bool = False) -> PersonLink:
+        """The caller is an active person; ``flagged`` while the link awaits SRE."""
+        return cls(PersonLinkState.LINKED, person_id, flagged=flagged)
 
     @classmethod
-    def inactive(cls, person_id: str) -> PersonLink:
-        """The caller's account is linked to a person who is no longer active."""
-        return cls(PersonLinkState.INACTIVE, person_id)
+    def inactive(cls, person_id: str, *, flagged: bool = False) -> PersonLink:
+        """The caller's account is linked to a person who is no longer active; ``flagged`` while the link awaits SRE."""
+        return cls(PersonLinkState.INACTIVE, person_id, flagged=flagged)
 
     @classmethod
     def unlinked(cls) -> PersonLink:
@@ -72,8 +76,8 @@ class PersonLink:
 
     @property
     def active_person_id(self) -> str | None:
-        """The person's id when the caller is linked to an active person; else ``None``."""
-        return self.person_id if self.state is PersonLinkState.LINKED else None
+        """The person's id when the caller is linked to an active person by an unflagged link; else ``None``."""
+        return self.person_id if self.state is PersonLinkState.LINKED and not self.flagged else None
 
 
 NOT_RESOLVED = PersonLink.unresolved(UnresolvedReason.DISABLED)

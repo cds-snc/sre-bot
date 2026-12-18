@@ -2,7 +2,8 @@
 
 Pure value tests, no stubs. A reference starts unresolved because resolution is off, so a consumer
 that grants by person denies it by default; only a linked state names an active person, an inactive
-one keeps the id for display and audit, and the link never takes part in equality, hashing or the
+one keeps the id for display and audit, a flagged link keeps its id but names no active person
+until SRE resolves the flag, and the link never takes part in equality, hashing or the
 rate-limit key, which stay (kind, issuer, subject).
 """
 
@@ -31,6 +32,26 @@ def test_only_a_linked_state_names_an_active_person() -> None:
     assert PersonLink.inactive(_PERSON).person_id == _PERSON
     assert PersonLink.unlinked().active_person_id is None
     assert PersonLink.unresolved(UnresolvedReason.ERROR).active_person_id is None
+
+
+def test_a_flagged_link_keeps_its_person_but_names_no_active_person() -> None:
+    flagged = PersonLink.linked(_PERSON, flagged=True)
+
+    assert flagged.state is PersonLinkState.LINKED and flagged.person_id == _PERSON
+    assert flagged.active_person_id is None
+    assert PersonLink.inactive(_PERSON, flagged=True).active_person_id is None
+    assert PersonLink.linked(_PERSON).flagged is False
+
+
+@pytest.mark.parametrize(
+    "state",
+    [PersonLinkState.UNLINKED, PersonLinkState.UNRESOLVED],
+)
+def test_only_a_link_to_a_person_can_be_flagged(state: PersonLinkState) -> None:
+    reason = UnresolvedReason.ERROR if state is PersonLinkState.UNRESOLVED else None
+
+    with pytest.raises(ValueError):
+        PersonLink(state, None, reason, flagged=True)
 
 
 def test_equality_and_hash_ignore_the_person_link() -> None:

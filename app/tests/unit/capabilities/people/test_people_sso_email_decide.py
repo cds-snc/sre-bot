@@ -196,3 +196,8 @@ def test_a_flag_clears_when_the_evidence_agrees_again_and_a_sound_link_is_kept()
     assert cleared == (Recheck.UNFLAG, None)
     assert kept == (Recheck.KEEP, None)
     assert identity_gone_inactive == (Recheck.KEEP, None)
+
+
+def test_an_address_with_a_unicode_letter_that_lowercases_to_ascii_has_no_key() -> None:
+    assert KEYER.of("\u212aate@example.test") is None
+    assert KEYER.of("kate@example.test") is not None

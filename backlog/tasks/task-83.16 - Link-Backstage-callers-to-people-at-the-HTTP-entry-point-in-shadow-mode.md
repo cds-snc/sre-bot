@@ -4,7 +4,7 @@ title: Link Backstage callers to people at the HTTP entry point in shadow mode
 status: In Progress
 assignee: []
 created_date: '2026-12-09T19:06:00Z'
-updated_date: '2026-12-18T15:55:00Z'
+updated_date: '2026-12-18T17:05:00Z'
 labels:
   - identity
 dependencies:
@@ -103,4 +103,11 @@ Before the mode leaves off in production: the Google apply, AC #7 (Backstage own
 2026-12-18 (human, doc-11 Backstage ruling): deferred until the organisation can leverage Backstage. The implementation (ACs #1-#5 verified as above) is parked on branch task-83.16-backstage-people-shadow, pushed without a PR. To resume: rebase on main, regenerate app/.env.example (make env-example), rerun the gates, open the PR. Program-scope consequences: the Google apply no longer waits this task (the Google import rewrites a stored email_key that differs from the computed one, so the v1-to-v2 keyed switch re-keys every identity on its first run); the link-notice gate on the Slack import's apply (P15/I8, TASK-83.7 notes) stands and is carried into TASK-83.7's own PR, since these notes are only on this branch.
 
 2026-12-18 (human): the deferral above is reversed. The Backstage ruling means Backstage blocks nothing, not that this code stays unmerged: the PR merges now with backstage_link_mode off (dark). Turning the mode to dry_run or apply stays behind AC #7 and TASK-83.7's link notice. The Google apply does not wait this PR (the import re-keys a differing email_key on its next run); once this PR deploys, the imports need PEOPLE__EMAIL_KEY_SECRET set.
+
+2026-12-18 review of #2053 (security review and Copilot):
+- PersonLink.flagged added (human): a flagged link keeps its person for display and audit but active_person_id is None, so person-based grants fail closed while SRE has not resolved the flag (security.md).
+- EmailKeyer rejects a non-ASCII address before case folding (U+212A KELVIN SIGN lowercases to ASCII k).
+- A claim whose person record no longer exists resolves unresolved(error) and logs people_caller_link_failed step=person.
+- The per-request recheck reads the identities holding the token's key in the source tenant: the holder's (or its merge survivor's) identity must hold it, and the active match count feeds the ambiguity rule, so an identity email change or a second identity flags the link; a failed read is unresolved(error).
+- Pushed back: the GSI's eventual consistency at first link; the IdP keeps a primary email unique per tenant, and the recheck on each later request flags an ambiguity once the index shows it.
 <!-- SECTION:NOTES:END -->
