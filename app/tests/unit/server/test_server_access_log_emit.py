@@ -19,6 +19,7 @@ from starlette.types import Message, Receive, Scope, Send
 from structlog.testing import capture_logs
 
 from server.access_log import ACCESS_EVENT, AccessLogMiddleware
+from server.request_source import current_source_address
 
 pytestmark = pytest.mark.unit
 
@@ -44,6 +45,10 @@ def _app(*, user_agent_max_chars: int = 256) -> FastAPI:
     @app.post("/hook/{webhook_id}")
     def hook(webhook_id: str) -> dict[str, str]:
         return {}
+
+    @app.get("/source")
+    async def source() -> dict[str, str | None]:
+        return {"address": current_source_address()}
 
     @app.get("/boom")
     def boom() -> None:
@@ -308,3 +313,11 @@ async def test_an_exception_after_the_response_started_keeps_the_status_sent() -
     (event,) = _access_events(logs)
     assert event["http.response.status_code"] == 200
     assert event["error.type"] == "RuntimeError"
+
+
+def test_the_requesters_address_is_readable_inside_the_request_and_cleared_after(client: TestClient) -> None:
+    """The entry point audits a link it makes with the requester's address, so the request carries it, and only it."""
+    response = client.get("/source")
+
+    assert response.json() == {"address": "testclient"}
+    assert current_source_address() is None

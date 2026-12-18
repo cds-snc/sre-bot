@@ -12,6 +12,7 @@ from structlog.testing import capture_logs
 from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
 from capabilities.audit.api import AuditCaller, AuditSurface
 from capabilities.people.api import Identity, IdentityProvider, Profile
+from capabilities.people.domain import EmailKeyer
 from capabilities.people.store import RecordPeople, people_table
 from contracts.operations.codes import ErrorCode
 from contracts.records import SetAttribute
@@ -19,6 +20,8 @@ from contracts.security import ActorKind, ActorReference
 from infrastructure.records.in_memory import InMemoryRecordStore
 
 pytestmark = pytest.mark.unit
+
+KEYER = EmailKeyer.from_secret("a-test-email-key-secret-of-32-chars!")
 
 TABLE = people_table("sre_bot_people")
 CALLER = AuditCaller(
@@ -30,7 +33,7 @@ ALICE = Identity(IdentityProvider.GOOGLE, "C0123abc", "1048576")
 
 async def test_a_person_with_an_unknown_status_is_unreadable() -> None:
     records = InMemoryRecordStore()
-    people = RecordPeople(records, TABLE, InMemoryAuditTrail(), max_merge_hops=5)
+    people = RecordPeople(records, TABLE, InMemoryAuditTrail(), max_merge_hops=5, keyer=KEYER)
     alice = (await people.create_person(CALLER, ALICE, Profile())).data
     assert alice is not None
     records.update(TABLE, {"pk": f"person#{alice.id}", "sk": "person"}, [SetAttribute("status", "suspended")])
@@ -44,7 +47,7 @@ async def test_a_person_with_an_unknown_status_is_unreadable() -> None:
 
 async def test_a_link_to_an_unknown_provider_is_skipped_and_logged() -> None:
     records = InMemoryRecordStore()
-    people = RecordPeople(records, TABLE, InMemoryAuditTrail(), max_merge_hops=5)
+    people = RecordPeople(records, TABLE, InMemoryAuditTrail(), max_merge_hops=5, keyer=KEYER)
     alice = (await people.create_person(CALLER, ALICE, Profile())).data
     assert alice is not None
     records.put(

@@ -7,9 +7,10 @@ no kind, role or permission (decisions/people-and-accounts.md).
 """
 
 import hashlib
+import hmac
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from enum import StrEnum
 
@@ -164,27 +165,46 @@ class IdentityState:
     email_key: str | None = None
 
 
-EMAIL_KEY_VERSION = "v1"
+EMAIL_KEY_VERSION = "v2"
+EMAIL_KEY_SECRET_MIN_LENGTH = 32
 
 
 @dataclass(frozen=True, slots=True)
 class EmailKey:
-    """The lookup value of an email: a versioned SHA-256 of the trimmed, lowercased ASCII address.
-
-    A normalized fixed-length value for matching, not a privacy measure: it is personal data like the
-    address, never logged or audited, and scrubbed with it. Only an ASCII address has one, so a
-    Unicode case mapping can never make two addresses match (decisions/people-and-accounts.md).
-    """
+    """The lookup value of an email, as an ``EmailKeyer`` derives it; compared, stored and indexed, never logged."""
 
     value: str
 
+
+@dataclass(frozen=True, slots=True)
+class EmailKeyer:
+    """Derives an email's key: a versioned HMAC-SHA-256, under a secret kept apart from the records, of the address
+    trimmed and lowercased in ASCII.
+
+    Keyed so that a list of addresses cannot be hashed and matched against the stored keys without the
+    secret (NIST SP 800-63C-4 3.4.1.1; EDPB Guidelines 01/2025 on pseudonymisation). The key is still
+    personal data like the address: never logged or audited, and scrubbed with it. Only an ASCII
+    address has one, so a Unicode case mapping can never make two addresses match
+    (decisions/people-and-accounts.md).
+    """
+
+    secret: bytes = field(repr=False)
+
     @classmethod
-    def of(cls, email: str | None) -> EmailKey | None:
-        """The key of ``email``; ``None`` when it is empty, not an address, or not ASCII."""
-        normalized = (email or "").strip().lower()
-        if not normalized or "@" not in normalized or not normalized.isascii():
+    def from_secret(cls, secret: str) -> EmailKeyer:
+        """A keyer over ``secret``; ``ValueError`` when it is shorter than 32 characters."""
+        if len(secret) < EMAIL_KEY_SECRET_MIN_LENGTH:
+            raise ValueError(f"an email key secret needs at least {EMAIL_KEY_SECRET_MIN_LENGTH} characters")
+        return cls(secret.encode())
+
+    def of(self, email: str | None) -> EmailKey | None:
+        """The key of ``email``; ``None`` when it is empty, not an address, or not ASCII before case folding."""
+        stripped = (email or "").strip()
+        if not stripped or "@" not in stripped or not stripped.isascii():
             return None
-        return cls(f"{EMAIL_KEY_VERSION}:{hashlib.sha256(normalized.encode()).hexdigest()}")
+        normalized = stripped.lower()
+        digest = hmac.new(self.secret, normalized.encode(), hashlib.sha256).hexdigest()
+        return EmailKey(f"{EMAIL_KEY_VERSION}:{digest}")
 
 
 class SlackMembership(StrEnum):
@@ -307,6 +327,7 @@ def decide_sso_email(
     active_by_key: Mapping[str, Sequence[IdentityState]],
     today: date,
     reconfirm_days: int,
+    keyer: EmailKeyer,
 ) -> Decision:
     """Whether an account links by sso_email: eligible, in a confirmed source, ASCII, allowed, exactly one active match.
 
@@ -318,7 +339,7 @@ def decide_sso_email(
         return Decision(Verdict.NO_SOURCE)
     if not source.confirmed(today, reconfirm_days):
         return Decision(Verdict.SOURCE_UNCONFIRMED)
-    key = EmailKey.of(email)
+    key = keyer.of(email)
     if key is None:
         return Decision(Verdict.NON_ASCII)
     if not source.allows(email):

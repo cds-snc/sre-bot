@@ -22,10 +22,12 @@ from capabilities.people.domain import (
     Provenance,
 )
 from contracts.operations.result import OperationResult
+from contracts.security import ActorReference, PersonLink
 from contracts.services import ServiceResolver
 
 __all__ = [
     "Account",
+    "CallerResolver",
     "Identity",
     "IdentityProvider",
     "Link",
@@ -36,6 +38,7 @@ __all__ = [
     "Platform",
     "Profile",
     "Provenance",
+    "build_caller_resolver",
     "build_people",
 ]
 
@@ -90,3 +93,23 @@ def build_people(services: ServiceResolver) -> People:
     from capabilities.people.providers import build_record_people  # noqa: PLC0415 - providers import the store, which imports this module
 
     return build_record_people(services)
+
+
+@runtime_checkable
+class CallerResolver(Protocol):
+    """Resolves an authenticated caller's platform account to a person at the entry point.
+
+    Never refuses and never raises: an account linked to nobody is unlinked, and one whose records
+    could not be read is unresolved with the reason (decisions/platform-entrypoints.md).
+    """
+
+    async def resolve(self, actor: ActorReference, *, source_address: str | None = None) -> PersonLink:
+        """The person behind ``actor``; ``source_address`` is the requester's, for the audit of a link it makes."""
+        ...
+
+
+def build_caller_resolver(services: ServiceResolver) -> CallerResolver:
+    """The Backstage caller resolver over the people store and [people] backstage_link_mode; one per process."""
+    from capabilities.people.providers import build_backstage_caller_resolver  # noqa: PLC0415 - providers import the store, which imports this module
+
+    return build_backstage_caller_resolver(services)

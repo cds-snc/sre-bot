@@ -18,7 +18,7 @@ from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
 from capabilities.directory.adapters.in_memory import InMemoryDirectoryProvider
 from capabilities.directory.api import DirectoryUser
 from capabilities.people.api import Account, IdentityProvider, Platform, Provenance
-from capabilities.people.domain import AccountState, FlagReason, SlackMember, SlackMembership, SsoEmailSource
+from capabilities.people.domain import AccountState, EmailKeyer, FlagReason, SlackMember, SlackMembership, SsoEmailSource
 from capabilities.people.service import (
     SLACK_IMPORT_JOB,
     IdentityImport,
@@ -33,6 +33,8 @@ from contracts.operations.codes import ErrorCode
 from infrastructure.records.in_memory import InMemoryRecordStore
 
 pytestmark = pytest.mark.unit
+
+KEYER = EmailKeyer.from_secret("a-test-email-key-secret-of-32-chars!")
 
 GOOGLE = "C0123abc"
 TEAM = "T0001"
@@ -89,7 +91,7 @@ class World:
     def __init__(self, *, source: SsoEmailSource | None = SOURCE, **policy: Any) -> None:
         self.records = InMemoryRecordStore()
         self.audit = InMemoryAuditTrail()
-        self.people = RecordPeople(self.records, TABLE, self.audit, max_merge_hops=5)
+        self.people = RecordPeople(self.records, TABLE, self.audit, max_merge_hops=5, keyer=KEYER)
         self.policy = SlackImportPolicy(
             tenant=TEAM,
             team_id=TEAM,
@@ -329,6 +331,16 @@ async def test_a_failed_listing_writes_nothing_and_returns_its_error() -> None:
     result = await world.run_result(FakeMembers(failure=failure))
 
     assert result.status is OperationStatus.TRANSIENT_ERROR and not world.items()
+
+
+async def test_a_run_without_an_email_key_secret_fails_before_listing() -> None:
+    """No account could be matched, so the run writes nothing and names the missing secret."""
+    world = World()
+    unkeyed = RecordPeople(world.records, TABLE, world.audit, max_merge_hops=5, keyer=None)
+
+    result = await SlackAccountImport(unkeyed, FakeMembers([_member(1)]), world.policy).run(apply=True)
+
+    assert result.error_code == ErrorCode.PEOPLE_EMAIL_KEY_UNCONFIGURED and not world.items()
 
 
 async def test_members_carrying_enterprise_ids_without_a_configured_enterprise_stop_the_run_unwritten() -> None:

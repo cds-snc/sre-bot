@@ -93,7 +93,9 @@ class _Members:
 
 
 @pytest.fixture(autouse=True)
-def _clear_settings() -> Iterator[None]:
+def _clear_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A fresh [people] slice per test, with an email key secret so the runs key emails."""
+    monkeypatch.setenv("PEOPLE__EMAIL_KEY_SECRET", "a-test-email-key-secret-of-32-chars!")
     get_people_settings.cache_clear()
     yield
     get_people_settings.cache_clear()

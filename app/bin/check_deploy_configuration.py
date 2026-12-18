@@ -91,6 +91,7 @@ def placeholder(name: str) -> str:
         ),
         "AWS__TENANT__INSTANCE_ID": "d-" + "0" * 10,
         "AWS__TENANT__INSTANCE_ARN": "arn:aws:sso:::instance/ssoins-" + "0" * 16,
+        "PEOPLE__EMAIL_KEY_SECRET": "deploy-check-" + "0" * 32,
     }
     if name == "GOOGLE_WORKSPACE__TENANT__SERVICE_ACCOUNT_KEY":
         return _placeholder_service_account_key()

@@ -19,6 +19,7 @@ import structlog
 import svcs
 from structlog.stdlib import BoundLogger
 
+from capabilities.people.api import CallerResolver, build_caller_resolver
 from contracts.configuration import host_info
 from contracts.coordination import ConditionalWriteStore
 from contracts.languages import LanguagePolicy
@@ -43,6 +44,7 @@ from server.configured_systems import read_configured_systems
 from server.languages.policy import ConfiguredLanguagePolicy
 from server.languages.settings import get_language_settings
 from server.security.authenticator import JwtAuthenticator
+from server.security.linking_authenticator import LinkingAuthenticator
 from server.security.rate_limited_authenticator import RateLimitedAuthenticator
 from server.security.settings import get_rate_limit_settings
 from server.tenant_verification import HostTenantVerifier
@@ -63,6 +65,7 @@ class CoreService:
     build: Callable[..., object]
     close: Callable[[Any], Awaitable[None]] | None = None
     needs: tuple[type, ...] = ()
+    """The contracts passed to build, in order; ServiceResolver passes the building container itself."""
 
 
 def _build_record_store() -> RecordStore:
@@ -114,11 +117,17 @@ def _build_language_policy() -> LanguagePolicy:
     return ConfiguredLanguagePolicy.from_settings(get_language_settings())
 
 
-def _build_authenticator(limiter: RateLimiter) -> Authenticator:
+def _build_authenticator(limiter: RateLimiter, resolver: CallerResolver) -> Authenticator:
     # Builds no key-set client: the JWKS warmup stays in the security initialization,
-    # and a key set is fetched on the first token.
+    # and a key set is fetched on the first token. Callers are resolved to people after the
+    # token checks and the rate limit, so a refused token never reads the people records.
     authenticator = JwtAuthenticator(get_jwks_manager(), get_security_settings(), host_info().environment)
-    return RateLimitedAuthenticator(authenticator, limiter, get_rate_limit_settings())
+    return LinkingAuthenticator(RateLimitedAuthenticator(authenticator, limiter, get_rate_limit_settings()), resolver)
+
+
+def _build_caller_resolver(services: ServiceResolver) -> CallerResolver:
+    # One per process, so its retry window is shared by every request; it reads no record at build.
+    return build_caller_resolver(services)
 
 
 def build_replica_rate_limiter() -> RateLimiter:
@@ -152,7 +161,8 @@ CORE_SERVICES: tuple[CoreService, ...] = (
     CoreService(ConfiguredSystems, _build_configured_systems),
     CoreService(TenantVerifier, _build_tenant_verifier),
     CoreService(LanguagePolicy, _build_language_policy),
-    CoreService(Authenticator, _build_authenticator, needs=(RateLimiter,)),
+    CoreService(CallerResolver, _build_caller_resolver, needs=(ServiceResolver,)),
+    CoreService(Authenticator, _build_authenticator, needs=(RateLimiter, CallerResolver)),
     CoreService(RateLimiter, _build_rate_limiter, close=_close_rate_limiter),
     CoreService(QueueService, _build_queue_service),
     CoreService(DeadLetterRedrive, _build_dead_letter_redrive),
@@ -184,7 +194,12 @@ class _Once:
     def __call__(self, svcs_container: svcs.Container) -> object:
         with self._lock:
             if not self._instances:
-                needs: list[object] = [svcs_container.get(contract) for contract in self._service.needs]
+                # ServiceResolver is the container building the service, for builders that take the
+                # registry; it is used while building only, since the container closes after.
+                needs: list[object] = [
+                    svcs_container if contract is ServiceResolver else svcs_container.get(contract)
+                    for contract in self._service.needs
+                ]
                 self._instances.append(self._service.build(*needs))
             return self._instances[0]
 

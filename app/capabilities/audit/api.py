@@ -15,6 +15,7 @@ from capabilities.audit.domain import (
     AuditOutcome,
     AuditSurface,
     AuditTarget,
+    entrypoint_caller,
     job_caller,
     neutralise_reason,
 )
@@ -29,6 +30,7 @@ __all__ = [
     "AuditTarget",
     "AuditTrail",
     "build_audit_trail",
+    "entrypoint_caller",
     "job_caller",
     "neutralise_reason",
 ]

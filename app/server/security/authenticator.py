@@ -92,4 +92,6 @@ class JwtAuthenticator:
 
         email = payload.get("email")
         display_email = email if isinstance(email, str) and email else None
-        return OperationResult.success(ActorReference(ActorKind.USER, issuer, subject, display_email))
+        verified = payload.get("email_verified")
+        email_verified = verified if isinstance(verified, bool) else None
+        return OperationResult.success(ActorReference(ActorKind.USER, issuer, subject, display_email, email_verified))

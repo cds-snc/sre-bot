@@ -66,6 +66,20 @@ async def test_a_token_without_an_email_claim_resolves_with_no_display_email() -
     assert result.data is not None and result.data.display_email is None
 
 
+@pytest.mark.parametrize(("claim", "expected"), [(True, True), (False, False), ("false", None)])
+async def test_the_email_verified_claim_is_carried_only_as_a_boolean(claim: object, expected: bool | None) -> None:
+    """The claim is kept as the issuer said it, and anything but a JSON boolean counts as absent."""
+    result = await _authenticator().authenticate(mint(_KEY, claims={"email_verified": claim}))
+
+    assert result.data is not None and result.data.email_verified is expected
+
+
+async def test_a_token_without_an_email_verified_claim_carries_none() -> None:
+    result = await _authenticator().authenticate(mint(_KEY))
+
+    assert result.data is not None and result.data.email_verified is None
+
+
 async def test_an_rs256_issuer_is_verified_with_its_pinned_algorithm() -> None:
     key = generate_rsa_key()
     settings = issuer_settings(algorithms=("RS256",))

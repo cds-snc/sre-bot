@@ -578,7 +578,8 @@ class DynamoDBRecordStore(RecordStore):
 
         Follows DynamoDB's continuation keys until every match is read or
         ``spec.limit`` items are collected. An index query returns full items,
-        like a table query: the contract's indexes project every attribute. A
+        like a table query, except one declared ``keys_only``, which DynamoDB
+        projects as ``KEYS_ONLY`` and answers with key attributes only. A
         table query reads strongly consistent; an index query reads eventually
         consistent, the only read a global secondary index offers.
 

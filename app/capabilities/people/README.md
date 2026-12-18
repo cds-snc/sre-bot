@@ -58,7 +58,7 @@ configured Google tenant through the directory capability's `api.py` and brings 
   `google_import_lease_ttl_seconds` (900) lease. Each run logs `people_google_import_run` with
   counts only. A run is cut off a little before its lease ends and logs
   `people_google_import_timed_out` at ERROR. Identity claims also carry `email_key` (the trimmed,
-  ASCII-lowercased primary email, hashed and versioned; no key for a non-ASCII email), written on
+  ASCII-lowercased primary email, HMAC-keyed and versioned; no key for a non-ASCII email), written on
   create and refresh and backfilled once; it is never logged.
 
 ### The Slack account import
@@ -89,6 +89,32 @@ Slack workspace (`users.list`, through `adapters/slack.py`) and keeps account cl
   `slack_import_interval_minutes` (60) under a `slack_import_lease_ttl_seconds` (900) lease. Each
   run logs `people_slack_import_run` with counts only; `people_sso_email_source_unconfirmed` warns
   when the source's confirmation has lapsed.
+
+## Backstage callers (TASK-83.16)
+
+- The registered Authenticator resolves each accepted caller through `api.py` `CallerResolver`
+  (`build_caller_resolver`) and sets the actor reference's person link: linked (active person),
+  inactive, unlinked, or unresolved (off, no secret, or records unreadable). It never refuses. A
+  flagged link keeps its person but `active_person_id` is `None` until SRE resolves the flag.
+- The account is (backstage, the issuer, the entity ref in `sub`); its claim holds no email, name
+  or membership, only `seen_at` (moved once a day) and, once linked, the evidence keys.
+- A linked account resolves through its link only. One not yet linked links by `sso_email` when the
+  issuer has a confirmed `[[people.sso_email_sources]]` entry with platform `backstage` and tenant
+  the issuer, the token's email is allowed and keyed to exactly one active identity, found through
+  the keys-only `by_email_key` index and re-read by key; `email_verified` false never links.
+  Audited `people.link.create` as (machine, sre-bot, `entrypoint:backstage`) with the requester's
+  address.
+- Per request, a token email that no longer gives the link's evidence flags it (`people.link.flag`)
+  and logs `people_flagged_link_used`; it agrees again, the flag clears. The link is never moved.
+- An unmatched account is decided again after `[people] caller_link_retry_seconds` (60), at most
+  `caller_link_retry_max_entries` (10000) remembered per process.
+- `[people] backstage_link_mode` is `off` (default), `dry_run` (reads links, logs
+  `people_caller_link_decided` with the verdict, writes nothing) or `apply`. Production `apply`
+  waits the link notice (TASK-83.7) and the owners' dated confirmation (TASK-83.16 AC #7).
+
+Email keys are an HMAC under `PEOPLE__EMAIL_KEY_SECRET` (environment only, at least 32
+characters; the terraform placeholder counts as unset). Without it the imports fail their runs
+with `PEOPLE_EMAIL_KEY_UNCONFIGURED` and callers are unresolved.
 
 Homes (only as an explicit override), alias account claims, SRE review of flags, joins and the
 retention scrub come with the tasks that first write them (TASK-83.7, 83.19, 83.14, 83.17). No

@@ -153,9 +153,13 @@ else
   echo "✓ sre_bot_managed_content_expiring table created"
 fi
 
-# sre_bot_people table - Persons, identities, accounts, links and homes of the people capability (pk, sk)
+# sre_bot_people table - Persons, identities, accounts, links and homes of the people capability (pk, sk),
+# with the sparse keys-only by_email_key GSI the sso_email match reads
+PEOPLE_BY_EMAIL_KEY_GSI="{\"IndexName\":\"by_email_key\",\"KeySchema\":[{\"AttributeName\":\"email_key\",\"KeyType\":\"HASH\"}],\"Projection\":{\"ProjectionType\":\"KEYS_ONLY\"}}"
 if table_exists "sre_bot_people"; then
   echo "✓ sre_bot_people table already exists"
+  add_gsi_if_missing sre_bot_people by_email_key \
+    "AttributeName=email_key,AttributeType=S" "$PEOPLE_BY_EMAIL_KEY_GSI"
 else
   echo "Creating sre_bot_people table..."
   aws dynamodb create-table \
@@ -163,10 +167,12 @@ else
     --attribute-definitions \
       AttributeName=pk,AttributeType=S \
       AttributeName=sk,AttributeType=S \
+      AttributeName=email_key,AttributeType=S \
     --key-schema \
       AttributeName=pk,KeyType=HASH \
       AttributeName=sk,KeyType=RANGE \
     --billing-mode PAY_PER_REQUEST \
+    --global-secondary-indexes "[$PEOPLE_BY_EMAIL_KEY_GSI]" \
     --endpoint-url "$ENDPOINT" \
     --no-cli-pager >/dev/null
   echo "✓ sre_bot_people table created"

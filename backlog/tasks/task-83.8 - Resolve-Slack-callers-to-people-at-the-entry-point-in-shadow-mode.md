@@ -4,7 +4,7 @@ title: Resolve Slack callers to people at the entry point in shadow mode
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-17T20:21:00Z'
+updated_date: '2026-12-18T15:09:00Z'
 labels:
   - identity
 dependencies:
@@ -40,6 +40,8 @@ In shadow mode, handlers receive the resolved person as optional context, but no
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-17 (TASK-83.6 plan v2, human-approved): build the Slack account key with api.py slack_account(tenant, user_id) (configured tenant id, enterprise_user.id when present) and decide eligibility with the shared sso_email decide(); a first-seen account is upserted like the import does (unlinked claim with attributes). Log a flagged link's use from Link.flag_reason. A per-request lookup needs TASK-83.16's GSI.
+
+2026-12-18 (TASK-83.16 plan v2 P3-P4, human): the Slack entry point calls the people api.py CallerResolver that TASK-83.16 adds, and the unlinked marker is contracts/security PersonLink (linked, unlinked or unresolved) on ActorReference.person.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
