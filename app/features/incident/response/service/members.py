@@ -114,6 +114,20 @@ async def caller_person(people: People, slack_tenant: str | None, actor: ActorRe
     return await people.person_for(Account.slack(slack_tenant, actor.subject))
 
 
+async def slack_accounts(people: People, slack_tenant: str | None, person_id: str) -> set[str] | None:
+    """The person's linked Slack user ids in ``slack_tenant``; ``None`` when their links cannot be read."""
+    links = await people.links(person_id)
+    if links.data is None:
+        return None
+    return {
+        link.target.account_id
+        for link in links.data
+        if isinstance(link.target, Account)
+        and link.target.platform == Platform.SLACK.value
+        and link.target.tenant == slack_tenant
+    }
+
+
 class IncidentMembers:
     """Answers membership and rosters from People, the member store and the incident in hand; every call reads fresh."""
 
@@ -168,16 +182,7 @@ class IncidentMembers:
         return OperationResult.success(data=Roster(roles=roles, members=members if self._enabled else ()))
 
     async def _slack_ids(self, person_id: str) -> set[str]:
-        links = await self._people.links(person_id)
-        if links.data is None:
-            return set()
-        return {
-            link.target.account_id
-            for link in links.data
-            if isinstance(link.target, Account)
-            and link.target.platform == Platform.SLACK.value
-            and link.target.tenant == self._tenant
-        }
+        return await slack_accounts(self._people, self._tenant, person_id) or set()
 
     async def _holders(self, user_ids: Iterable[str]) -> dict[str, tuple[RoleHolder, Person | None]]:
         holders: dict[str, tuple[RoleHolder, Person | None]] = {}
@@ -295,7 +300,7 @@ async def change_members(
 
     change = _Change(incident, request, people, store, audit, caller, policy, changer.data.id, log)
     picks = [*await change.additions(), *await change.removals()]
-    follower = await _follow(conversations, incident, change.invited, change.removed, log)
+    follower = await _follow(conversations, incident, change.invited, change.removed, log, unread=change.unread)
     return OperationResult.success(MembersChange(incident=incident, picks=tuple(picks), conversation=follower))
 
 
@@ -326,9 +331,13 @@ class _Change:
         self._roles = set(role_accounts(incident).values())
         self.invited: list[str] = []
         self.removed: list[str] = []
+        self.unread: OperationResult[None] | None = None
 
     async def additions(self) -> list[PickResult]:
         results: list[PickResult] = []
+        # members_max_added bounds what one submission sees, not a reserved count: each change is one
+        # conditional write with no shared counter, so editors submitting at once may each add up to the
+        # bound. The overshoot is limited by the modal's max_selected_items per submission.
         stored = await self._store.list_for_incident(self._incident.id)
         count = len(stored.data) if stored.data is not None else 0
         for user_id in self._request.add:
@@ -364,6 +373,7 @@ class _Change:
         for user_id in self._request.remove:
             found = await self._people.person_for(Account.slack(self._policy.slack_tenant or "", user_id))
             if not found.is_success:
+                await self._audited(REMOVE_ACTION, self._account_target(user_id), ErrorCode.INCIDENT_MEMBER_WRITE_FAILED)
                 results.append(PickResult(user_id, PickOutcome.FAILED))
                 continue
             if found.data is None:
@@ -377,18 +387,34 @@ class _Change:
                 results.append(PickResult(user_id, PickOutcome.FAILED))
                 continue
             await self._audited(REMOVE_ACTION, target, None)
-            if user_id in self._roles:
+            accounts = await self._accounts_of(found.data.id, user_id)
+            if accounts & self._roles:
                 results.append(PickResult(user_id, PickOutcome.REMOVED_KEEPS_ROLE))
             else:
-                self.removed.append(user_id)
+                self.removed.extend(account for account in sorted(accounts) if account not in self.removed)
                 results.append(PickResult(user_id, PickOutcome.REMOVED))
         return results
 
+    async def _accounts_of(self, person_id: str, picked: str) -> set[str]:
+        """Every Slack account of the removed person, since the row is per person; the picked one when unreadable."""
+        accounts = await slack_accounts(self._people, self._policy.slack_tenant, person_id)
+        if accounts is None:
+            self._log.warning("incident_member_accounts_unreadable", person_id=person_id)
+            self.unread = OperationResult.transient_error(
+                "The removed member's other Slack accounts could not be read", ErrorCode.INCIDENT_MEMBER_WRITE_FAILED
+            )
+            return {picked}
+        return accounts | {picked}
+
+    def _account_target(self, user_id: str) -> AuditTarget:
+        return AuditTarget(_MEMBER_TARGET, f"{self._incident.id}/slack:{user_id}")
+
     async def _person(self, user_id: str, action: str) -> Person | PickOutcome:
         found = await self._people.person_for(Account.slack(self._policy.slack_tenant or "", user_id))
+        target = self._account_target(user_id)
         if not found.is_success:
+            await self._audited(action, target, ErrorCode.INCIDENT_MEMBER_WRITE_FAILED)
             return PickOutcome.FAILED
-        target = AuditTarget(_MEMBER_TARGET, f"{self._incident.id}/slack:{user_id}")
         if found.data is None:
             await self._audited(action, target, ErrorCode.PERSON_NOT_LINKED)
             return PickOutcome.UNLINKED
@@ -441,8 +467,14 @@ async def _follow(
     invited: Sequence[str],
     removed: Sequence[str],
     log: structlog.stdlib.BoundLogger,
+    *,
+    unread: OperationResult[None] | None = None,
 ) -> StageResult:
-    """Invite who was added and remove who was taken off, in a private conversation only."""
+    """Invite who was added and remove who was taken off, in a private conversation only.
+
+    ``unread`` is a removed person's accounts read that failed: only the picked account was kicked,
+    so the step is reported failed for the submitter to check the channel.
+    """
     if not invited and not removed:
         return StageResult(StageOutcome.SKIPPED, reason="nothing_changed")
     conversation = incident.conversation
@@ -454,7 +486,7 @@ async def _follow(
         return StageResult(StageOutcome.FAILED, status=private.status, error_code=private.error_code)
     if private.data is not True:
         return StageResult(StageOutcome.SKIPPED, reason="public")
-    failed: OperationResult[None] | None = None
+    failed: OperationResult[None] | None = unread
     if invited:
         result = await conversations.invite(conversation, list(invited))
         failed = failed or (None if result.is_success else result)

@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-14T20:23:00Z'
-updated_date: '2026-12-18T16:38:00Z'
+updated_date: '2026-12-18T17:03:00Z'
 labels:
   - incident
 milestone: m-7
@@ -75,6 +75,8 @@ Rollout: merge deploys a dark app change. Turning on is a one-line production.to
 - AC #4: test_incident_response_api_read_routes.py: GET /api/v1/incidents/{id} returns roles and members as {status, person_id} with no Slack id; the OpenAPI test covers the new schemas: pass.
 - Gates (2026-12-18, clone): ruff check and format clean; targeted suites (incident, legacy_surface, server, contracts, capabilities people and audit, bin) 6347 passed; lint-imports 21 kept; settings-key ownership, package shape, test seams, task references, fake coverage, exactly-once and production deploy configuration OK; full mypy 28 errors in 8 files, the main baseline, none in changed files.
 - Size: about 940 production lines across 15 files (D10 size exception, human 2026-12-18).
+
+- Copilot review of #2054 (2026-12-18): removing a person now kicks every Slack account linked to them in the tenant, not just the picked one (the row is per person); if their links cannot be read, the picked account is kicked and the channel step reports failed. A pick whose person read fails is audited as failed (INCIDENT_MEMBER_WRITE_FAILED, target <incident>/slack:<user id>), on add and remove. members_max_added stays a per-submission bound with no shared counter (I5: one conditional write per change); concurrent editors can overshoot by at most one submission's picks each.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

@@ -315,7 +315,7 @@ async def list_incidents(
     summary="Read an incident",
     description=(
         "The incident, open or closed, with its roles and members as person references. "
-        "One the caller may not see answers the same 404 as one that does not exist."
+        "An incident the caller may not see answers the same 404 as one that does not exist."
     ),
     responses=problem_responses(404),
 )

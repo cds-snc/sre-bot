@@ -122,6 +122,56 @@ async def test_removing_a_member_deletes_the_row_audits_it_and_removes_them_from
     assert world.conversations.removed_from(CHANNEL) == ("U0ERIN",)
 
 
+async def test_removing_a_person_removes_every_slack_account_linked_to_them_from_the_channel() -> None:
+    """The row is per person, so taking one of their accounts off ends the membership for all of them.
+
+    Erin holds two Slack accounts; a removal picked through one kicks both, so neither keeps access.
+    """
+    world = World()
+    world.erin = world.people.add("erin", "U0ERIN", "U0ERIN2")
+    await world.change(add=("U0ERIN",))
+
+    result = await world.change(remove=("U0ERIN",))
+
+    assert result.data is not None and result.data.conversation.outcome is StageOutcome.DONE
+    assert await world.stored() == []
+    assert world.conversations.removed_from(CHANNEL) == ("U0ERIN", "U0ERIN2")
+
+
+async def test_when_a_removed_persons_accounts_cannot_be_read_the_picked_one_is_kicked_and_the_channel_reported() -> None:
+    """The membership is gone; the picked account still leaves, and the channel step fails so the submitter checks it."""
+    world = World()
+    await world.change(add=("U0ERIN",))
+    world.people.failing_links.add(world.erin.id)
+
+    result = await world.change(remove=("U0ERIN",))
+
+    assert result.data is not None
+    assert result.data.picks == (PickResult("U0ERIN", PickOutcome.REMOVED),)
+    assert result.data.conversation.outcome is StageOutcome.FAILED
+    assert world.conversations.removed_from(CHANNEL) == ("U0ERIN",)
+
+
+@pytest.mark.parametrize(("side", "action"), [("add", "incident.member.add"), ("remove", "incident.member.remove")])
+async def test_a_pick_whose_person_cannot_be_read_fails_with_one_failed_audit_record(side: str, action: str) -> None:
+    """A failed person read is a failed pick: audited as failed on the Slack account, nothing written or followed."""
+    world = World()
+    world.people.failing_accounts.add("U0ERIN")
+
+    result = await (world.change(add=("U0ERIN",)) if side == "add" else world.change(remove=("U0ERIN",)))
+
+    assert result.data is not None and result.data.picks == (PickResult("U0ERIN", PickOutcome.FAILED),)
+    [event] = world.audit.events
+    assert (event.action, event.outcome, event.target.id, event.error_code) == (
+        action,
+        AuditOutcome.FAILED,
+        "inc-1/slack:U0ERIN",
+        ErrorCode.INCIDENT_MEMBER_WRITE_FAILED,
+    )
+    assert await world.stored() == []
+    assert result.data.conversation.outcome is StageOutcome.SKIPPED
+
+
 async def test_someone_without_a_member_change_role_is_refused_once_and_nothing_changes() -> None:
     """Erin holds no role and the commander's role is held: INCIDENT_ROLE_REQUIRED, one refused record."""
     world = World()

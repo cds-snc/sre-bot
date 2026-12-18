@@ -31,13 +31,17 @@ class StubPeople(People):
     """People whose Slack accounts (in ``SLACK_TENANT``) link to a person each.
 
     ``add(name, *slack_user_ids, active=...)`` creates a person; ``fail_reads`` makes every read a
-    transient error. Writes are not part of what features use, so they raise.
+    transient error, ``failing_accounts`` only ``person_for`` of those Slack user ids and
+    ``failing_links`` only ``links`` of those person ids. Writes are not part of what features use,
+    so they raise.
     """
 
     def __init__(self) -> None:
         self._people: dict[str, Person] = {}
         self._accounts: dict[Account, str] = {}
         self.fail_reads = False
+        self.failing_accounts: set[str] = set()
+        self.failing_links: set[str] = set()
         self.reads = 0
 
     def add(self, name: str, *slack_user_ids: str, active: bool = True) -> Person:
@@ -67,12 +71,16 @@ class StubPeople(People):
     async def person_for(self, target: LinkTarget) -> OperationResult[Person | None]:
         if (failed := self._failed()) is not None:
             return failed
+        if isinstance(target, Account) and target.account_id in self.failing_accounts:
+            return OperationResult.transient_error("people unavailable", ErrorCode.TIMEOUT)
         holder = self._accounts.get(target) if isinstance(target, Account) else None
         return OperationResult.success(data=self._people.get(holder) if holder else None)
 
     async def links(self, person_id: str) -> OperationResult[tuple[Link, ...]]:
         if (failed := self._failed()) is not None:
             return failed
+        if person_id in self.failing_links:
+            return OperationResult.transient_error("people unavailable", ErrorCode.TIMEOUT)
         held = sorted(account.account_id for account, holder in self._accounts.items() if holder == person_id)
         return OperationResult.success(
             data=tuple(Link(Account.slack(SLACK_TENANT, user_id), Provenance.SSO_EMAIL, CREATED) for user_id in held)
