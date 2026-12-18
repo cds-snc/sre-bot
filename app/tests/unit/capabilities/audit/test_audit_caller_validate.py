@@ -5,7 +5,7 @@ Built directly, no stubs; the assertions check which combinations construction a
 
 import pytest
 
-from capabilities.audit.api import AuditCaller, AuditSurface, job_caller
+from capabilities.audit.api import AuditCaller, AuditSurface, entrypoint_caller, job_caller
 from contracts.security import ActorKind, ActorReference
 
 pytestmark = pytest.mark.unit
@@ -37,3 +37,16 @@ def test_a_job_caller_is_the_bot_s_machine_actor_named_by_the_job_on_the_job_sur
 def test_a_job_caller_needs_a_job_name() -> None:
     with pytest.raises(ValueError, match="job name"):
         job_caller(" ")
+
+
+def test_an_entrypoint_caller_is_the_bot_s_machine_actor_on_the_api_with_the_requesters_address() -> None:
+    """An entry point acting on its own while serving a request audits as itself, keeping the requester's address."""
+    caller = entrypoint_caller("backstage", "192.0.2.1")
+
+    assert caller.actor == ActorReference(kind=ActorKind.MACHINE, issuer="sre-bot", subject="entrypoint:backstage")
+    assert (caller.surface, caller.source_address) == (AuditSurface.API, "192.0.2.1")
+
+
+def test_an_entrypoint_caller_needs_the_entry_points_name() -> None:
+    with pytest.raises(ValueError, match="entry point"):
+        entrypoint_caller(" ", None)

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-25 19:43
-updated_date: '2026-12-17T21:08:00Z'
+updated_date: '2026-12-18T15:09:00Z'
 labels:
   - architecture
   - security
@@ -66,6 +66,8 @@ The task-planner must decompose this under the single-PR size gate. A likely spl
 2026-12-08 (TASK-28.5, human-approved Q1): whether the access domain refusals (SELF_APPROVAL_DENIED, APPROVER_NOT_AUTHORIZED, CANCELLATION_NOT_AUTHORIZED, DELEGATED_ACTOR_NOT_AUTHORIZED, PERMANENT_ERROR today, 400 by the problem map) become UNAUTHORIZED PERMISSION_DENIED (403) is decided when those routes move to permissions, here or in TASK-88. Permission ids follow authorization.md (lowercase dotted, root access: access.request, access.approve, ...).
 
 2026-12-17 (TASK-83.6 implementation decisions I1-I9, human-approved) (I7): the Google tenant is named two ways: by customer id in configuration.md:21, ConfiguredSystems and people identity claims, and by primary domain in authorization.md:38 and server/security/settings.py GroupEntry.tenant; workplace-systems.md:42 calls domain names aliases. Reconcile here or record why authorization keeps the domain.
+
+2026-12-18 (TASK-83.16 plan v2 P13, human): the authenticated level cuts over on ActorReference.person (state linked and active) once TASK-83.16's backstage_link_mode is apply in production; authorization.md:109 tolerates any authenticated user until then.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

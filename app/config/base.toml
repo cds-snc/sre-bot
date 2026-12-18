@@ -641,3 +641,10 @@ slack_import_max_accounts = 20000
 # Days an sso_email source's confirmed_on date stays valid. Sources are [[people.sso_email_sources]] entries
 # (platform, tenant, idp, allowed_domains, confirmed_on) in the deployment file; none by default.
 sso_email_reconfirm_days = 365
+# Backstage callers resolved to people at the HTTP entry point: off, dry_run (reads links, logs the
+# verdicts, writes nothing) or apply (also links first-seen accounts by sso_email); how long an
+# unmatched account waits before it is decided again, and how many such accounts are kept in memory.
+# Email keys need the secret, an environment value only (PEOPLE__EMAIL_KEY_SECRET).
+backstage_link_mode = "off"
+caller_link_retry_seconds = 60
+caller_link_retry_max_entries = 10000

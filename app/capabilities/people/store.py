@@ -36,6 +36,7 @@ from capabilities.people.api import (
 from capabilities.people.domain import (
     AccountState,
     EmailKey,
+    EmailKeyer,
     FlagReason,
     IdentityState,
     LinkEvidence,
@@ -52,6 +53,7 @@ from contracts.records import (
     KeySchema,
     MustNotExist,
     PutRecord,
+    RecordIndex,
     RecordQuery,
     RecordStore,
     RecordTable,
@@ -160,7 +162,7 @@ MANAGER_ID = "manager_id"
 IDP_ACTIVE = "idp_active"
 IDP_INACTIVE_SINCE = "idp_inactive_since"
 PROFILE_FINGERPRINT = "profile_fingerprint"
-# On an identity claim: the key of the identity's email (EmailKey), which an sso_email match reads.
+# On an identity claim: the keyed hash of the identity's email (EmailKey), which an sso_email match reads.
 EMAIL_KEY = "email_key"
 # On an account claim: the platform's attributes as an import last read them, whether the platform
 # still has the account active (absent counts as active) and since when not, and, once linked by
@@ -186,9 +188,20 @@ LINK_RECORD_UNREADABLE = "people_link_record_unreadable"
 logger = structlog.get_logger(__name__)
 
 
+BY_EMAIL_KEY = "by_email_key"
+
+
 def people_table(name: str) -> RecordTable:
-    """The people table: ``pk`` and ``sk`` strings, no index and no expiry attribute (terraform/dynamodb.tf)."""
-    return RecordTable(name=name, key=KeySchema(partition=PARTITION, sort=SORT))
+    """The people table: ``pk`` and ``sk`` strings, the keys-only ``by_email_key`` index and no expiry (terraform/dynamodb.tf).
+
+    Only identity claims carry ``email_key``, so the index is sparse; it copies keys only, since the
+    key is personal data, and a match is read again by its table key.
+    """
+    return RecordTable(
+        name=name,
+        key=KeySchema(partition=PARTITION, sort=SORT),
+        indexes={BY_EMAIL_KEY: RecordIndex(physical_name=BY_EMAIL_KEY, key=KeySchema(partition=EMAIL_KEY), keys_only=True)},
+    )
 
 
 def _now() -> datetime:
@@ -279,11 +292,6 @@ def _account_state_from(platform: Platform, tenant: str, item: dict[str, Any]) -
     )
 
 
-def _key_value(email: str | None) -> str | None:
-    key = EmailKey.of(email)
-    return key.value if key else None
-
-
 def _optional(name: str, value: str | None) -> SetAttribute | RemoveAttribute:
     return SetAttribute(name, value) if value else RemoveAttribute(name)
 
@@ -298,6 +306,7 @@ class RecordPeople(People):
         audit: AuditTrail,
         *,
         max_merge_hops: int,
+        keyer: EmailKeyer | None,
         clock: Callable[[], datetime] = _now,
         new_id: Callable[[], str] = new_person_id,
     ) -> None:
@@ -305,8 +314,22 @@ class RecordPeople(People):
         self._table = table
         self._audit = audit
         self._max_merge_hops = max_merge_hops
+        self._keyer = keyer
         self._clock = clock
         self._new_id = new_id
+
+    @property
+    def keyer(self) -> EmailKeyer | None:
+        """The email keyer, ``None`` while [people] email_key_secret is unset: no email key is then written or matched."""
+        return self._keyer
+
+    def email_key(self, email: str | None) -> EmailKey | None:
+        """The key of ``email`` under the configured secret; ``None`` without a keyer or for an address with no key."""
+        return self._keyer.of(email) if self._keyer is not None else None
+
+    def _key_value(self, email: str | None) -> str | None:
+        key = self.email_key(email)
+        return key.value if key else None
 
     async def create_person(
         self, caller: AuditCaller, identity: Identity, profile: Profile, *, fingerprint: str | None = None
@@ -332,7 +355,7 @@ class RecordPeople(People):
         writes = [
             PutRecord(self._table, item, MustNotExist()),
             *self._link_writes(
-                person.id, identity, Provenance.IDP, now, fingerprint=fingerprint, email_key=EmailKey.of(profile.email)
+                person.id, identity, Provenance.IDP, now, fingerprint=fingerprint, email_key=self.email_key(profile.email)
             ),
         ]
         claim_target = AuditTarget(kind="identity", id=link_sort(identity))
@@ -597,7 +620,7 @@ class RecordPeople(People):
             UpdateRecord(
                 self._table,
                 claim_key(identity),
-                [SetAttribute(PROFILE_FINGERPRINT, fingerprint), _optional(EMAIL_KEY, _key_value(profile.email))],
+                [SetAttribute(PROFILE_FINGERPRINT, fingerprint), _optional(EMAIL_KEY, self._key_value(profile.email))],
                 expected={PERSON_ID: holder.data}
                 | ({PROFILE_FINGERPRINT: known.fingerprint, EMAIL_KEY: known.email_key} if known is not None else {}),
             )
@@ -696,6 +719,69 @@ class RecordPeople(People):
             return OperationResult.transient_error(
                 message="the account claim changed during the write", error_code=ErrorCode.WRITE_CONFLICT
             )
+        return OperationResult.success()
+
+    async def identities_with_email_key(
+        self, key: EmailKey, idp: IdentityProvider, tenant: str
+    ) -> OperationResult[tuple[IdentityState, ...]]:
+        """The identities of the IdP tenant whose claim holds ``key``, each re-read by its table key.
+
+        The ``by_email_key`` index holds keys only and may lag, so every match is read again,
+        strongly consistent, and kept only while its claim still holds the key; a miss proves nothing.
+        Identities of another IdP or tenant sharing the key are left out.
+        """
+        idp = IdentityProvider(idp)
+        partition = _join(IDENTITY_PREFIX, idp.value, _part(tenant))
+        read = await asyncio.to_thread(self._records.query, self._table, RecordQuery(partition=key.value, index=BY_EMAIL_KEY))
+        if not read.is_success:
+            return _relay(read)
+        states: list[IdentityState] = []
+        for hit in read.data or []:
+            if hit.get(PARTITION) != partition:
+                continue
+            item = await asyncio.to_thread(self._records.get, self._table, {PARTITION: partition, SORT: hit.get(SORT)})
+            if item.status is OperationStatus.NOT_FOUND:
+                continue
+            if not item.is_success:
+                return _relay(item)
+            try:
+                state = _state_from(idp, tenant, item.data or {})
+            except ValueError:
+                logger.warning(LINK_RECORD_UNREADABLE, partition=partition, sort=hit.get(SORT))
+                continue
+            if state.email_key == key.value:
+                states.append(state)
+        return OperationResult.success(data=tuple(states))
+
+    async def account_claim(self, account: Account) -> OperationResult[AccountState | None]:
+        """The account's claim, strongly consistent; ``None`` when no claim exists."""
+        read = await asyncio.to_thread(self._records.get, self._table, claim_key(account))
+        if read.status is OperationStatus.NOT_FOUND:
+            return OperationResult.success(data=None)
+        if not read.is_success:
+            return _relay(read)
+        if account.tenant is None:
+            raise ValueError("an account needs its tenant to be claimed or linked")
+        return OperationResult.success(data=_account_state_from(Platform(account.platform), account.tenant, read.data or {}))
+
+    async def create_account_claim(self, account: Account) -> OperationResult[bool]:
+        """Create an unlinked claim for an account the platform names on its own requests; ``False`` when one exists.
+
+        The claim holds the account's key, its last-seen time and nothing else: no email, name or
+        membership, which the platform's token carries and the link's evidence keys replace. Not
+        audited: a claim names no one until it is linked.
+        """
+        item = {**claim_key(account), PLATFORM_ACTIVE: True, SEEN_AT: self._clock().isoformat()}
+        written = await self._write([PutRecord(self._table, item, MustNotExist())])
+        if not written.is_success:
+            return _relay(written)
+        return OperationResult.success(data=written.data is None or written.data.committed)
+
+    async def mark_account_seen(self, account: Account, seen_at: str) -> OperationResult[None]:
+        """Set the claim's last-seen time, which retention reads; the claim must exist."""
+        written = await self._write([UpdateRecord(self._table, claim_key(account), [SetAttribute(SEEN_AT, seen_at)])])
+        if not written.is_success:
+            return _relay(written)
         return OperationResult.success()
 
     async def link_sso_email(

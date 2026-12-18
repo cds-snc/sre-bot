@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-17T21:08:00Z'
+updated_date: '2026-12-18T15:25:00Z'
 labels:
   - identity
 dependencies:
@@ -56,4 +56,8 @@ Who counts as SRE is an IdP-group access policy (TASK-129). The interface (a Sla
 2026-12-17 (TASK-83.6 plan v2, human-approved): flags are a flag_reason and flagged_at on the link plus an item pk flag#link, sk the account's claim key, so listing flags is one query and a join moves nothing for them. A flag clears itself when the evidence agrees again (people.link.unflag); keeping a flagged link records the current evidence pair (account email_key, identity email_key) on the link, so only a new divergence flags again; removing it unlinks. Homes: no stored default exists; a home item is only SRE's explicit override (like SCIM's optional primary), and the default is derived from links. Guests and invited users are stored as unlinked accounts (accounts_in) for SRE to link.
 
 2026-12-17 (TASK-83.6 implementation decisions I1-I9, human-approved): store.py reaches about 970 lines with TASK-83.6. Start this task with a move-only PR splitting store.py, which first needs store.py added to grows_into_package in decisions/feature-packages.md and bin/package_layout.toml (they change together). Alias-address matches, if ever added, are suggestions here (AC #2), never automatic links.
+
+2026-12-18 (TASK-83.16 plan v2 P15, human): scope gains the link notice: the person is notified when a platform account is linked to them or unlinked (NIST SP 800-63C-4 section 3.8), for sso_email links made by the Slack import and by Backstage requests alike; people-and-accounts.md records the gap until then.
+
+2026-12-18 (TASK-83.16 I8, human): the link notice gates production: TASK-83.16's backstage_link_mode apply and the Slack import's apply wait it. Slack link: DM to the linked Slack account; Backstage link: through the person's linked Slack account, fallback decided here.
 <!-- SECTION:NOTES:END -->

@@ -14,6 +14,7 @@ import pytest
 from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
 from capabilities.audit.api import AuditCaller, AuditOutcome, AuditSurface
 from capabilities.people.api import Account, Identity, IdentityProvider, Profile, Provenance
+from capabilities.people.domain import EmailKeyer
 from capabilities.people.store import RecordPeople, people_table
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
@@ -23,6 +24,8 @@ from contracts.security import ActorKind, ActorReference
 from infrastructure.records.in_memory import InMemoryRecordStore
 
 pytestmark = pytest.mark.unit
+
+KEYER = EmailKeyer.from_secret("a-test-email-key-secret-of-32-chars!")
 
 TABLE = people_table("sre_bot_people")
 CALLER = AuditCaller(
@@ -42,7 +45,7 @@ class ThrottledRecordStore(InMemoryRecordStore):
 async def test_a_transient_write_failure_passes_through_writes_nothing_and_is_audited() -> None:
     records = ThrottledRecordStore()
     audit = InMemoryAuditTrail()
-    people = RecordPeople(records, TABLE, audit, max_merge_hops=5)
+    people = RecordPeople(records, TABLE, audit, max_merge_hops=5, keyer=KEYER)
 
     result = await people.create_person(CALLER, ALICE, Profile())
 
@@ -53,7 +56,7 @@ async def test_a_transient_write_failure_passes_through_writes_nothing_and_is_au
 
 async def test_an_audit_trail_that_cannot_record_leaves_the_write_committed() -> None:
     records = InMemoryRecordStore()
-    people = RecordPeople(records, TABLE, InMemoryAuditTrail(fail=True), max_merge_hops=5)
+    people = RecordPeople(records, TABLE, InMemoryAuditTrail(fail=True), max_merge_hops=5, keyer=KEYER)
 
     created = await people.create_person(CALLER, ALICE, Profile())
 
@@ -64,7 +67,7 @@ async def test_an_audit_trail_that_cannot_record_leaves_the_write_committed() ->
 @pytest.mark.parametrize("account", [Account("slack", None, "U0001"), Account("irc", "net", "nick")])
 async def test_an_account_the_store_cannot_key_raises_before_any_write(account: Account) -> None:
     records = InMemoryRecordStore()
-    people = RecordPeople(records, TABLE, InMemoryAuditTrail(), max_merge_hops=5)
+    people = RecordPeople(records, TABLE, InMemoryAuditTrail(), max_merge_hops=5, keyer=KEYER)
     alice = (await people.create_person(CALLER, ALICE, Profile())).data
     assert alice is not None
     before = records.read_all(TABLE, max_items=10).data
@@ -75,7 +78,7 @@ async def test_an_account_the_store_cannot_key_raises_before_any_write(account: 
 
 
 async def test_a_link_without_a_known_provenance_raises() -> None:
-    people = RecordPeople(InMemoryRecordStore(), TABLE, InMemoryAuditTrail(), max_merge_hops=5)
+    people = RecordPeople(InMemoryRecordStore(), TABLE, InMemoryAuditTrail(), max_merge_hops=5, keyer=KEYER)
     alice = (await people.create_person(CALLER, ALICE, Profile())).data
     assert alice is not None
 

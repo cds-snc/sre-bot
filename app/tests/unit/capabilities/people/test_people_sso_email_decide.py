@@ -1,4 +1,4 @@
-"""Behaviour tests for the sso_email rules: the email key, the Slack account key, the link decision and its re-check.
+"""Behaviour tests for the sso_email rules: the keyed email key, the Slack account key, the link decision and its re-check.
 
 The rules are pure functions over domain values, so each test builds the identities an import would
 have read and asserts the verdict: a link only for an eligible account of a confirmed source whose
@@ -8,13 +8,14 @@ source is gone, cleared when the evidence agrees again.
 """
 
 import hashlib
+import hmac
 from datetime import date
 
 import pytest
 
 from capabilities.people.api import Account, Identity, IdentityProvider, Platform
 from capabilities.people.domain import (
-    EmailKey,
+    EmailKeyer,
     FlagReason,
     IdentityState,
     LinkEvidence,
@@ -27,6 +28,8 @@ from capabilities.people.domain import (
 
 pytestmark = pytest.mark.unit
 
+SECRET = "a-test-email-key-secret-of-32-chars!"
+KEYER = EmailKeyer.from_secret(SECRET)
 TODAY = date(2026, 12, 17)
 SOURCE = SsoEmailSource(
     platform=Platform.SLACK,
@@ -39,7 +42,7 @@ SOURCE = SsoEmailSource(
 
 
 def _identity(subject: str, email: str, *, active: bool = True) -> IdentityState:
-    key = EmailKey.of(email)
+    key = KEYER.of(email)
     return IdentityState(
         identity=Identity(IdentityProvider.GOOGLE, "C0123abc", subject),
         person_id="00000000-0000-4000-8000-000000000001",
@@ -57,17 +60,36 @@ def _index(*states: IdentityState) -> dict[str, list[IdentityState]]:
     return index
 
 
-def test_an_email_key_is_the_versioned_sha256_of_the_trimmed_lowercased_address() -> None:
-    key = EmailKey.of("  Ada.Lovelace@Example.TEST ")
+def test_an_email_key_is_the_versioned_hmac_of_the_trimmed_lowercased_address() -> None:
+    """A keyed hash, so the key cannot be recomputed from a list of addresses without the secret."""
+    key = KEYER.of("  Ada.Lovelace@Example.TEST ")
 
     assert key is not None
-    assert key.value == "v1:" + hashlib.sha256(b"ada.lovelace@example.test").hexdigest()
-    assert EmailKey.of("ada.lovelace@example.test") == key
+    expected = hmac.new(SECRET.encode(), b"ada.lovelace@example.test", hashlib.sha256).hexdigest()
+    assert key.value == "v2:" + expected
+    assert KEYER.of("ada.lovelace@example.test") == key
+    assert key.value != "v2:" + hashlib.sha256(b"ada.lovelace@example.test").hexdigest()
+
+
+def test_another_secret_gives_another_key() -> None:
+    other = EmailKeyer.from_secret("another-test-secret-of-32-chars!!")
+
+    assert other.of("ada@example.test") != KEYER.of("ada@example.test")
+
+
+@pytest.mark.parametrize("secret", ["", "short", "set-outside-terraform", "x" * 31])
+def test_a_secret_shorter_than_32_characters_is_refused(secret: str) -> None:
+    with pytest.raises(ValueError, match="32"):
+        EmailKeyer.from_secret(secret)
+
+
+def test_the_secret_never_appears_in_the_keyers_repr() -> None:
+    assert SECRET not in repr(KEYER)
 
 
 @pytest.mark.parametrize("email", [None, "", "   ", "no-at-sign", "jos\u00e9@example.test", "john@g\u0131thub.test"])
 def test_an_empty_or_non_ascii_email_has_no_key(email: str | None) -> None:
-    assert EmailKey.of(email) is None
+    assert KEYER.of(email) is None
 
 
 def test_a_slack_account_is_keyed_by_platform_tenant_and_user_id() -> None:
@@ -78,7 +100,7 @@ def test_a_full_member_whose_email_matches_one_active_identity_links_with_its_ev
     ada = _identity("1", "ada@example.test")
 
     decision = decide_sso_email(
-        "Ada@example.test", eligible=True, source=SOURCE, active_by_key=_index(ada), today=TODAY, reconfirm_days=365
+        "Ada@example.test", eligible=True, source=SOURCE, active_by_key=_index(ada), today=TODAY, reconfirm_days=365, keyer=KEYER
     )
 
     assert decision.verdict is Verdict.LINK
@@ -109,7 +131,7 @@ def test_no_link_is_made_unless_every_condition_holds(
     email: str | None, eligible: bool, source: SsoEmailSource | None, states: list[IdentityState], verdict: Verdict
 ) -> None:
     decision = decide_sso_email(
-        email, eligible=eligible, source=source, active_by_key=_index(*states), today=TODAY, reconfirm_days=365
+        email, eligible=eligible, source=source, active_by_key=_index(*states), today=TODAY, reconfirm_days=365, keyer=KEYER
     )
 
     assert decision.verdict is verdict
@@ -120,7 +142,13 @@ def test_a_source_past_its_reconfirmation_period_makes_no_link() -> None:
     ada = _identity("1", "ada@example.test")
 
     decision = decide_sso_email(
-        "ada@example.test", eligible=True, source=SOURCE, active_by_key=_index(ada), today=date(2027, 12, 2), reconfirm_days=365
+        "ada@example.test",
+        eligible=True,
+        source=SOURCE,
+        active_by_key=_index(ada),
+        today=date(2027, 12, 2),
+        reconfirm_days=365,
+        keyer=KEYER,
     )
 
     assert decision.verdict is Verdict.SOURCE_UNCONFIRMED

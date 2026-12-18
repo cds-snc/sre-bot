@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 import pytest
 import svcs
 
+from capabilities.people.api import CallerResolver
 from contracts.coordination import ConditionalWriteStore
 from contracts.languages import LanguagePolicy
 from contracts.queue import DeadLetterRedrive, Outbox, QueueService
@@ -26,7 +27,7 @@ from infrastructure.coordination import DynamoDBConditionalWriteStore
 from infrastructure.queue.sqs import SqsDeadLetterRedrive, SqsQueueService
 from infrastructure.records.service import DynamoDBRecordStore
 from infrastructure.security.jwks import get_jwks_manager
-from server.security.rate_limited_authenticator import RateLimitedAuthenticator
+from server.security.linking_authenticator import LinkingAuthenticator
 from server.services import CORE_SERVICES, register_core_services
 
 pytestmark = pytest.mark.unit
@@ -58,6 +59,7 @@ def _registry() -> svcs.Registry:
 def test_core_services_cover_every_registered_contract() -> None:
     assert {entry.contract for entry in CORE_SERVICES} == {
         Authenticator,
+        CallerResolver,
         RecordStore,
         ConditionalWriteStore,
         ConfiguredSystems,
@@ -78,10 +80,10 @@ def test_the_language_policy_resolves_from_the_validated_slice() -> None:
     assert policy.reply_languages(None) == ("en-US", "fr-FR")
 
 
-def test_the_authenticator_resolves_to_the_rate_limited_one_without_a_connection(
+def test_the_authenticator_resolves_to_the_linking_one_without_a_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Building the authenticator opens no connection: key sets are fetched on the first token only."""
+    """Building the authenticator and its caller resolver opens no connection: key sets and records are read per request."""
 
     def _no_connection(*args: object, **kwargs: object) -> None:
         raise AssertionError("building the authenticator must not open a connection")
@@ -91,7 +93,7 @@ def test_the_authenticator_resolves_to_the_rate_limited_one_without_a_connection
     get_jwks_manager.cache_clear()
     try:
         with svcs.Container(_registry()) as container:
-            assert isinstance(container.get(Authenticator), RateLimitedAuthenticator)
+            assert isinstance(container.get(Authenticator), LinkingAuthenticator)
     finally:
         get_jwks_manager.cache_clear()
 

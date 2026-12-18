@@ -16,7 +16,7 @@ from capabilities.audit.api import AuditSurface
 from capabilities.directory.adapters.in_memory import InMemoryDirectoryProvider
 from capabilities.directory.api import DirectoryGroup, DirectoryMember, DirectoryUser
 from capabilities.people.api import Identity, IdentityProvider, Person, PersonStatus, Provenance
-from capabilities.people.domain import EmailKey
+from capabilities.people.domain import EmailKeyer
 from capabilities.people.service import GOOGLE_IMPORT_JOB, IdentityImport, ImportPolicy, ImportReport
 from capabilities.people.store import RecordPeople, claim_key, people_table
 from contracts.operations import OperationResult, OperationStatus
@@ -25,6 +25,8 @@ from contracts.records import RemoveAttribute
 from infrastructure.records.in_memory import InMemoryRecordStore
 
 pytestmark = pytest.mark.unit
+
+KEYER = EmailKeyer.from_secret("a-test-email-key-secret-of-32-chars!")
 
 TENANT = "C0123abc"
 TABLE = people_table("sre_bot_people")
@@ -66,7 +68,7 @@ class World:
     def __init__(self, **policy: Any) -> None:
         self.records = InMemoryRecordStore()
         self.audit = InMemoryAuditTrail()
-        self.people = RecordPeople(self.records, TABLE, self.audit, max_merge_hops=5)
+        self.people = RecordPeople(self.records, TABLE, self.audit, max_merge_hops=5, keyer=KEYER)
         self.policy = ImportPolicy(
             idp=IdentityProvider.GOOGLE,
             tenant=TENANT,
@@ -322,7 +324,7 @@ class _RefusingPeople(RecordPeople):
     """The store, refusing to create the person of one identity with the given result."""
 
     def __init__(self, world: World, subject: str, refusal: OperationResult[Person]) -> None:
-        super().__init__(world.records, TABLE, world.audit, max_merge_hops=5)
+        super().__init__(world.records, TABLE, world.audit, max_merge_hops=5, keyer=KEYER)
         self._subject, self._refusal = subject, refusal
 
     async def create_person(self, caller, identity, profile, *, fingerprint=None):  # type: ignore[no-untyped-def,override]
@@ -356,7 +358,18 @@ async def test_each_identity_claim_carries_the_key_of_its_email() -> None:
     await world.run([_user(1)])
 
     (state,) = (await world.people.identities_in(IdentityProvider.GOOGLE, TENANT, max_items=10)).data or ()
-    assert state.email_key == EmailKey.of("user1@example.test").value  # type: ignore[union-attr]
+    assert state.email_key == KEYER.of("user1@example.test").value  # type: ignore[union-attr]
+
+
+async def test_a_run_without_an_email_key_secret_fails_before_listing() -> None:
+    """Identities written without their key could never be matched, so the run writes nothing and names the secret."""
+    world = World()
+    unkeyed = RecordPeople(world.records, TABLE, world.audit, max_merge_hops=5, keyer=None)
+
+    result = await world.run_result(_directory([_user(1)]), people=unkeyed)
+
+    assert result.error_code == ErrorCode.PEOPLE_EMAIL_KEY_UNCONFIGURED
+    assert await world.person(1) is None
 
 
 async def test_a_claim_without_an_email_key_gets_one_once_without_an_audit_event() -> None:
@@ -382,7 +395,7 @@ async def test_a_changed_email_moves_the_key_with_the_profile() -> None:
 
     assert report.refreshed == 1
     (state,) = (await world.people.identities_in(IdentityProvider.GOOGLE, TENANT, max_items=10)).data or ()
-    assert state.email_key == EmailKey.of("renamed@example.test").value  # type: ignore[union-attr]
+    assert state.email_key == KEYER.of("renamed@example.test").value  # type: ignore[union-attr]
 
 
 async def test_a_dry_run_counts_the_claims_it_would_key() -> None:

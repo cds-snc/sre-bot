@@ -185,6 +185,10 @@ class InMemoryRecordStore(RecordStore):
             records.sort(key=lambda item: item[sort_attribute], reverse=spec.order is SortOrder.DESC)
         if spec.limit is not None:
             records = records[: spec.limit]
+        index = table.indexes.get(spec.index) if spec.index is not None else None
+        if index is not None and index.keys_only:
+            projected = _key_attributes(table.key) + required
+            records = [{name: item[name] for name in projected if name in item} for item in records]
         return OperationResult.success(data=records)
 
     def delete(self, table: RecordTable, key: dict[str, Any]) -> OperationResult:

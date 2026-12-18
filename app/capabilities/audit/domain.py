@@ -60,6 +60,23 @@ class AuditCaller:
 JOB_ACTOR_ISSUER = "sre-bot"
 
 
+def entrypoint_caller(entry_point: str, source_address: str | None) -> AuditCaller:
+    """The caller an entry point audits as when it acts on its own while serving a request.
+
+    The bot's machine actor ``entrypoint:<name>`` on the API surface, with the requester's address:
+    the record's target names the account the request came from, and the request id joins it to
+    that request (decisions/observability.md).
+    """
+    name = entry_point.strip()
+    if not name:
+        raise ValueError("an entry point caller needs the entry point's name")
+    return AuditCaller(
+        actor=ActorReference(kind=ActorKind.MACHINE, issuer=JOB_ACTOR_ISSUER, subject=f"entrypoint:{name}"),
+        surface=AuditSurface.API,
+        source_address=source_address,
+    )
+
+
 def job_caller(job_name: str) -> AuditCaller:
     """The caller a scheduled job audits as: the bot's machine actor ``job:<job name>`` on the job surface."""
     name = job_name.strip()

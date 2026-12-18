@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: 2026-09-10 16:18
-updated_date: '2026-12-17T21:41:00Z'
+updated_date: '2026-12-18T15:09:00Z'
 labels:
   - identity
 dependencies:
@@ -226,6 +226,8 @@ No shared ADR, scope list, CLAUDE.md, skill, .github/ or bin/ file is edited. Ov
 2026-12-17 implementation verified: AC trace: #1 Account.slack keyed by the configured tenant and enterprise_user.id when present (test_people_slack_import_runs, test_people_slack_members_list); #2 decide_sso_email and link_sso_email, audited people.link.create (test_people_sso_email_decide, test_people_store_account_writes over in-memory and moto); #3 recheck flags diverged, ambiguous, ineligible and removed-source links, never moves, unflags on agreement; #4 rerun writes nothing new; #5 slack_import_mode off by default, no Slack write (users.list only); #6 adapters/slack.py on get_async_slack_web_client, register_slack_import_job Tier-2 with lease; #8 bots, Slack Connect, unmarked and lapsed sources never linked, is_app_user not read; #9 Enterprise ids without a configured enterprise stop the run unwritten. I8: both import jobs run under asyncio.timeout(lease - min(60, lease/10)). Gates: ruff check and format clean; people unit and integration tests 213 passed; pinning tests (contracts, server configuration and plugins, lifespan scheduler, bin, slack integration) 1339 passed; make check-import-contracts, check-settings-key-ownership, check-package-shape, check-test-seams, check-task-references OK; full mypy once: the 4 errors in people files fixed, 28 remaining are in untouched files (infrastructure/i18n, modules/webhooks, modules/role); mypy on the people package and its tests: no issues. CI runs the full pytest. ADRs: people-and-accounts.md (account key, storage scope, eligibility, sso_email_sources, email normalization and email_key, evidence and flags, migration line, checks) and reliability.md (Tier-2 run bounded by its lease).
 
 2026-12-17 (#2044 Copilot review): a listing that would make the tenant hold more than max_accounts (Slack) or max_identities (Google) fails before any write; save_account updates are guarded on the claim's seen_at and Google refreshes on the fingerprint and email key as read (WRITE_CONFLICT on a stale read); a timed-out run returns only after its in-flight worker call (pinned by a test). Kept: Enterprise-mode scope (TASK-83.19 note) and no flag on a deleted or absent account (offboarding), both now explicit in people-and-accounts.md.
+
+2026-12-18 (TASK-83.16 plan v2 P3, human): I2 superseded: EmailKey, decide_sso_email and recheck_sso_email stay private; the people api.py exports a CallerResolver that applies them, which TASK-83.16 (Backstage) and TASK-83.8 (Slack) call.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

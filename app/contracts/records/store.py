@@ -35,10 +35,16 @@ class KeySchema:
 
 @dataclass(frozen=True, slots=True)
 class RecordIndex:
-    """A secondary index: the backend's own index name and its key layout."""
+    """A secondary index: the backend's own index name, its key layout and what it projects.
+
+    ``keys_only`` declares an index that holds only the table's keys and its own (DynamoDB
+    ``KEYS_ONLY``), for a lookup whose items carry personal data: its query answers those keys,
+    and the caller reads the item by key.
+    """
 
     physical_name: str
     key: KeySchema
+    keys_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,7 +426,8 @@ class RecordStore(Protocol):
 
     Index semantics: an index query returns full items, like a table query
     (indexes are declared with every attribute projected), so a caller never
-    follows it with a ``get``. An item missing any of an index's key
+    follows it with a ``get``; an index declared ``keys_only`` returns the
+    table's and the index's key attributes only, and its caller reads by key. An item missing any of an index's key
     attributes is excluded from that index's queries (sparse indexes), so
     removing an attribute takes the item out of the index. Index reads may be
     eventually consistent and index keys are not unique.

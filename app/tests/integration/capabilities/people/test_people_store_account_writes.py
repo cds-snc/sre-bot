@@ -12,12 +12,14 @@ import pytest
 
 from capabilities.audit.api import AuditCaller, AuditOutcome, AuditSurface
 from capabilities.people.api import Account, Identity, IdentityProvider, Person, Profile, Provenance
-from capabilities.people.domain import AccountState, EmailKey, FlagReason, LinkEvidence, Platform, SlackMembership
+from capabilities.people.domain import AccountState, EmailKeyer, FlagReason, LinkEvidence, Platform, SlackMembership
 from contracts.operations.codes import ErrorCode
 from contracts.security import ActorKind, ActorReference
 from tests.integration.capabilities.people.conftest import PeopleHarness
 
 pytestmark = pytest.mark.integration
+
+KEYER = EmailKeyer.from_secret("a-test-email-key-secret-of-32-chars!")
 
 CALLER = AuditCaller(
     actor=ActorReference(kind=ActorKind.MACHINE, issuer="urn:sre-bot:test", subject="people-import"),
@@ -27,7 +29,7 @@ TEAM = "T0001"
 ALICE = Identity(IdentityProvider.GOOGLE, "C0123abc", "100000000000000000001")
 BOB = Identity(IdentityProvider.GOOGLE, "C0123abc", "100000000000000000002")
 SLACK_ALICE = Account.slack(TEAM, "U0001")
-KEY = EmailKey.of("alice@example.test")
+KEY = KEYER.of("alice@example.test")
 assert KEY is not None
 EVIDENCE = LinkEvidence(account_key=KEY.value, identity_key=KEY.value)
 

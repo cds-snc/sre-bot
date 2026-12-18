@@ -164,3 +164,64 @@ def test_an_sso_email_source_without_a_date_or_domains_or_twice_is_refused(tmp_p
 
     with pytest.raises(ConfigurationError):
         PeopleSettings()
+
+
+SECRET = "a-test-email-key-secret-of-32-chars!"
+
+
+def test_the_email_key_secret_is_unset_by_default(tmp_path: Path) -> None:
+    """No secret means no email key: the imports fail their runs and no caller links by email."""
+    _install(tmp_path)
+
+    assert PeopleSettings().email_key_secret is None
+
+
+def test_the_email_key_secret_comes_from_the_environment_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The secret is read from PEOPLE__EMAIL_KEY_SECRET and never shown in the settings' repr."""
+    _install(tmp_path)
+    monkeypatch.setenv("PEOPLE__EMAIL_KEY_SECRET", SECRET)
+
+    settings = PeopleSettings()
+
+    assert settings.email_key_secret is not None
+    assert settings.email_key_secret.get_secret_value() == SECRET
+    assert SECRET not in repr(settings)
+
+
+def test_the_terraform_placeholder_counts_as_no_secret(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The parameter terraform creates holds a placeholder until SRE sets the value, so boot goes on without a secret."""
+    _install(tmp_path)
+    monkeypatch.setenv("PEOPLE__EMAIL_KEY_SECRET", "set-outside-terraform")
+
+    assert PeopleSettings().email_key_secret is None
+
+
+def test_a_secret_shorter_than_32_characters_is_refused_at_load(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A real but short secret is a mistake worth stopping boot for."""
+    _install(tmp_path)
+    monkeypatch.setenv("PEOPLE__EMAIL_KEY_SECRET", "too-short")
+
+    with pytest.raises(ConfigurationError):
+        PeopleSettings()
+
+
+def test_the_backstage_caller_link_is_off_and_retries_an_unmatched_account_after_a_minute(tmp_path: Path) -> None:
+    """Off by default; an unmatched account is decided again after 60 seconds, at most 10000 kept in memory."""
+    _install(tmp_path)
+
+    settings = PeopleSettings()
+
+    assert settings.backstage_link_mode is ImportMode.OFF
+    assert settings.caller_link_retry_seconds == 60
+    assert settings.caller_link_retry_max_entries == 10000
+
+
+@pytest.mark.parametrize(
+    "line",
+    ['backstage_link_mode = "on"', "caller_link_retry_seconds = 0", "caller_link_retry_max_entries = 0"],
+)
+def test_an_unknown_link_mode_or_a_retry_bound_below_one_is_refused(tmp_path: Path, line: str) -> None:
+    _install(tmp_path, f"[people]\n{line}\n")
+
+    with pytest.raises(ConfigurationError):
+        PeopleSettings()

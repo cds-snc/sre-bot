@@ -209,7 +209,9 @@ resource "aws_dynamodb_table" "sre_bot_managed_content_expiring" {
 # capability (decisions/people-and-accounts.md, Records). One table keyed by pk and sk: a person's
 # record, links and homes share the person's partition, and each identity or account is claimed by an
 # item in its (idp or platform, tenant) partition, written with its link in one atomic write, so two
-# people never hold the same identity or account. Every lookup is a key read, so there is no index.
+# people never hold the same identity or account. Every lookup is a key read except the sso_email
+# match, which queries by_email_key: identity claims carry email_key, a keyed hash of the email
+# that is personal data, so the sparse index projects keys only and a match is read again by key.
 # The items are personal data kept for as long as the person's id is referred to: retention is the
 # people capability's scrub job, not an expiry, so nothing expires here; 35 days of point-in-time
 # recovery, backed up.
@@ -233,6 +235,26 @@ resource "aws_dynamodb_table" "sre_bot_people" {
   attribute {
     name = "sk"
     type = "S"
+  }
+
+  attribute {
+    name = "email_key"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "by_email_key"
+    projection_type = "KEYS_ONLY"
+
+    on_demand_throughput {
+      max_read_request_units  = var.dynamodb_max_read_request_units
+      max_write_request_units = var.dynamodb_max_write_request_units
+    }
+
+    key_schema {
+      attribute_name = "email_key"
+      key_type       = "HASH"
+    }
   }
 
   point_in_time_recovery {

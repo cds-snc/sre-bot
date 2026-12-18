@@ -90,7 +90,8 @@ data "aws_iam_policy_document" "sre_bot_dynamodb" {
       "${aws_dynamodb_table.sre_bot_audit_trail.arn}/index/*",
       "${aws_dynamodb_table.webhooks_table.arn}/index/*",
       "${aws_dynamodb_table.sre_bot_webhook_inbox.arn}/index/*",
-      "${aws_dynamodb_table.sre_bot_outbox.arn}/index/*"
+      "${aws_dynamodb_table.sre_bot_outbox.arn}/index/*",
+      "${aws_dynamodb_table.sre_bot_people.arn}/index/*"
     ]
   }
 }

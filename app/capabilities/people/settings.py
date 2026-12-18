@@ -4,15 +4,18 @@ from datetime import date
 from enum import StrEnum
 from functools import lru_cache
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import SettingsConfigDict
 
-from capabilities.people.domain import IdentityProvider, Platform
+from capabilities.people.domain import EMAIL_KEY_SECRET_MIN_LENGTH, IdentityProvider, Platform
 from contracts.configuration import ConfigurationSlice, env_only
+
+TERRAFORM_PLACEHOLDER = "set-outside-terraform"
+"""The value terraform/ssm.tf gives a parameter until SRE sets the real one: no value."""
 
 
 class ImportMode(StrEnum):
-    """What an IdP import job does: nothing (not registered), compute and report only, or write."""
+    """What an import job or the caller link does: nothing, compute and report only, or write."""
 
     OFF = "off"
     DRY_RUN = "dry_run"
@@ -114,6 +117,34 @@ class PeopleSettings(ConfigurationSlice):
         ge=1,
         description="Days a source's confirmation stays valid; once lapsed the rule makes no new link from it.",
     )
+    email_key_secret: SecretStr | None = env_only(
+        "Secret of the email key, a keyed hash of each identity's email; unset, no email is keyed or matched.",
+        "local",
+        default=None,
+    )
+    backstage_link_mode: ImportMode = Field(
+        default=ImportMode.OFF,
+        description="Backstage callers: off resolves none, dry_run reads links and logs the verdicts, apply also links first-seen accounts.",
+    )
+    caller_link_retry_seconds: int = Field(
+        default=60,
+        ge=1,
+        description="Seconds before an account that matched no person is decided again on its next request.",
+    )
+    caller_link_retry_max_entries: int = Field(
+        default=10000,
+        ge=1,
+        description="Most unmatched accounts the retry window keeps in memory; past it the oldest is dropped.",
+    )
+
+    @field_validator("email_key_secret")
+    @classmethod
+    def _real_secret(cls, secret: SecretStr | None) -> SecretStr | None:
+        if secret is None or secret.get_secret_value() in {"", TERRAFORM_PLACEHOLDER}:
+            return None
+        if len(secret.get_secret_value()) < EMAIL_KEY_SECRET_MIN_LENGTH:
+            raise ValueError(f"the email key secret needs at least {EMAIL_KEY_SECRET_MIN_LENGTH} characters")
+        return secret
 
     @field_validator("sso_email_sources")
     @classmethod

@@ -1,7 +1,8 @@
 """Fixtures for the people store's contract tests: the store over each records store implementation.
 
 The in-memory records store is the fake consumers use; the DynamoDB records store runs against
-moto with the people table created as terraform declares it (``pk`` and ``sk`` strings), so one
+moto with the people table created as terraform declares it (``pk`` and ``sk`` strings, the keys-only
+``by_email_key`` index), so one
 suite proves both behave alike, conditional and atomic writes included.
 """
 
@@ -11,12 +12,15 @@ from dataclasses import dataclass
 import pytest
 
 from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
+from capabilities.people.domain import EmailKeyer
 from capabilities.people.settings import PeopleSettings
 from capabilities.people.store import RecordPeople, people_table
 from contracts.records import RecordStore, RecordTable
 from infrastructure.records.in_memory import InMemoryRecordStore
 from infrastructure.records.service import DynamoDBRecordStore
 from integrations.aws import client as aws_client
+
+KEYER = EmailKeyer.from_secret("a-test-email-key-secret-of-32-chars!")
 
 _REGION = "ca-central-1"
 TABLE = people_table(PeopleSettings.model_fields["table_name"].default)
@@ -40,7 +44,7 @@ class PeopleHarness:
 
 def _harness(records: RecordStore, *, max_merge_hops: int = 5) -> PeopleHarness:
     audit = InMemoryAuditTrail()
-    return PeopleHarness(RecordPeople(records, TABLE, audit, max_merge_hops=max_merge_hops), records, TABLE, audit)
+    return PeopleHarness(RecordPeople(records, TABLE, audit, max_merge_hops=max_merge_hops, keyer=KEYER), records, TABLE, audit)
 
 
 @pytest.fixture
@@ -57,7 +61,18 @@ def dynamodb_records(monkeypatch: pytest.MonkeyPatch) -> Iterator[DynamoDBRecord
         client.create_table(
             TableName=TABLE.name,
             KeySchema=[{"AttributeName": "pk", "KeyType": "HASH"}, {"AttributeName": "sk", "KeyType": "RANGE"}],
-            AttributeDefinitions=[{"AttributeName": "pk", "AttributeType": "S"}, {"AttributeName": "sk", "AttributeType": "S"}],
+            AttributeDefinitions=[
+                {"AttributeName": "pk", "AttributeType": "S"},
+                {"AttributeName": "sk", "AttributeType": "S"},
+                {"AttributeName": "email_key", "AttributeType": "S"},
+            ],
+            GlobalSecondaryIndexes=[
+                {
+                    "IndexName": "by_email_key",
+                    "KeySchema": [{"AttributeName": "email_key", "KeyType": "HASH"}],
+                    "Projection": {"ProjectionType": "KEYS_ONLY"},
+                }
+            ],
             BillingMode="PAY_PER_REQUEST",
         )
         yield DynamoDBRecordStore(dynamodb=client)

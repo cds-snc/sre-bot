@@ -25,6 +25,7 @@ import structlog
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from infrastructure.logging.paths import redact_path
+from server.request_source import reset_source_address, set_source_address
 
 ACCESS_EVENT: Final = "http_request_completed"
 LIVENESS_PATHS: Final = frozenset({"/version", "/health"})
@@ -66,6 +67,8 @@ class AccessLogMiddleware:
             if message["type"] == "http.response.body" and not message.get("more_body", False):
                 finished = time.perf_counter()
 
+        client = scope.get("client")
+        token = set_source_address(client[0] if client else None)
         try:
             await self.app(scope, receive, send_and_observe)
         except Exception as error:
@@ -74,6 +77,7 @@ class AccessLogMiddleware:
                 status = 500
             raise
         finally:
+            reset_source_address(token)
             duration = (finished if finished is not None else time.perf_counter()) - started
             self._log(scope, status, round(duration, _DURATION_DIGITS), error_type)
 

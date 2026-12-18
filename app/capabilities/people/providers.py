@@ -7,9 +7,16 @@ import structlog
 from capabilities.audit.api import build_audit_trail
 from capabilities.directory.api import DirectoryProvider, get_directory_provider
 from capabilities.people.adapters.slack import SlackWorkspace, SlackWorkspaceMembers, configured_workspace
-from capabilities.people.domain import IdentityProvider, Platform, SsoEmailSource
+from capabilities.people.domain import EmailKeyer, IdentityProvider, Platform, SsoEmailSource
 from capabilities.people.interfaces import SlackMembers
-from capabilities.people.service import IdentityImport, ImportPolicy, SlackAccountImport, SlackImportPolicy
+from capabilities.people.service import (
+    BackstageCallerResolver,
+    CallerLinkPolicy,
+    IdentityImport,
+    ImportPolicy,
+    SlackAccountImport,
+    SlackImportPolicy,
+)
 from capabilities.people.settings import PeopleSettings, get_people_settings
 from capabilities.people.store import RecordPeople, people_table
 from contracts.records import RecordStore
@@ -30,7 +37,14 @@ def build_record_people(services: ServiceResolver) -> RecordPeople:
         people_table(settings.table_name),
         build_audit_trail(services),
         max_merge_hops=settings.max_merge_hops,
+        keyer=email_keyer(settings),
     )
+
+
+def email_keyer(settings: PeopleSettings) -> EmailKeyer | None:
+    """The keyer over [people] email_key_secret; ``None`` while the secret is unset."""
+    secret = settings.email_key_secret
+    return EmailKeyer.from_secret(secret.get_secret_value()) if secret is not None else None
 
 
 def build_google_import(services: ServiceResolver, *, directory: DirectoryProvider | None = None) -> IdentityImport:
@@ -96,3 +110,23 @@ def build_slack_import(
         reconfirm_days=settings.sso_email_reconfirm_days,
     )
     return SlackAccountImport(build_record_people(services), members or SlackWorkspaceMembers(), policy)
+
+
+def build_backstage_caller_resolver(services: ServiceResolver) -> BackstageCallerResolver:
+    """The resolver of Backstage callers: the issuers' [[people.sso_email_sources]] entries and the retry window."""
+    settings = get_people_settings()
+    tenants = services.get(ConfiguredSystems).tenants()
+    sources = {
+        entry.tenant: source
+        for entry in settings.sso_email_sources
+        if entry.platform is Platform.BACKSTAGE
+        and (source := sso_email_source(settings, Platform.BACKSTAGE, entry.tenant, tenants)) is not None
+    }
+    policy = CallerLinkPolicy(
+        mode=settings.backstage_link_mode,
+        sources=sources,
+        reconfirm_days=settings.sso_email_reconfirm_days,
+        retry_seconds=settings.caller_link_retry_seconds,
+        retry_max_entries=settings.caller_link_retry_max_entries,
+    )
+    return BackstageCallerResolver(build_record_people(services), policy)

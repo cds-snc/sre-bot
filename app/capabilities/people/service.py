@@ -13,29 +13,41 @@ than ``max_deactivations``, or a listing that keeps no active member, deactivate
 A permanent refusal for one user is counted and the run goes on; a transient store error stops it,
 and the next run, which is idempotent, picks up the rest. A dry run computes the same counts and
 writes nothing. The run reports counts only, never personal data (decisions/observability.md).
+
+The Slack account import (``SlackAccountImport``) and the Backstage caller resolver
+(``BackstageCallerResolver``) apply one sso_email rule. The resolver runs at the HTTP entry point:
+a linked account resolves through its stored link only, never by email; one not yet linked links
+by sso_email when the rule allows it. It never refuses: an unlinked caller is ``unlinked``, one
+whose records could not be read ``unresolved``, for the consumer to deny (decisions/security.md).
+Nothing naming a person is cached, so an unlink stops resolving at once; an account that matched
+nobody is decided again only after a bounded, per-process retry window.
 """
 
 import asyncio
 import hashlib
 import uuid
-from collections.abc import Callable, Sequence
+from collections import OrderedDict
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from capabilities.audit.api import AuditCaller, job_caller
+import structlog
+
+from capabilities.audit.api import AuditCaller, entrypoint_caller, job_caller
 from capabilities.directory.api import DirectoryProvider, DirectoryUser
 from capabilities.people.api import Platform
 from capabilities.people.domain import (
     Account,
     AccountState,
-    EmailKey,
+    EmailKeyer,
     FlagReason,
     Identity,
     IdentityProvider,
     IdentityState,
     LinkEvidence,
+    PersonStatus,
     Profile,
     Provenance,
     Recheck,
@@ -47,10 +59,12 @@ from capabilities.people.domain import (
     recheck_sso_email,
 )
 from capabilities.people.interfaces import SlackMembers
+from capabilities.people.settings import ImportMode
 from capabilities.people.store import RecordPeople
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
+from contracts.security import ActorKind, ActorReference, PersonLink, UnresolvedReason
 
 GOOGLE_IMPORT_JOB = "people.google_import"
 SLACK_IMPORT_JOB = "people.slack_import"
@@ -128,9 +142,11 @@ def fingerprint(profile: Profile) -> str:
     return f"{FINGERPRINT_VERSION}:{hashlib.sha256(joined.encode()).hexdigest()}"
 
 
-def _key_value(email: str | None) -> str | None:
-    key = EmailKey.of(email)
-    return key.value if key else None
+def _no_email_key_secret[T]() -> OperationResult[T]:
+    return OperationResult.permanent_error(
+        message="[people] email_key_secret is unset, so no email key can be derived",
+        error_code=ErrorCode.PEOPLE_EMAIL_KEY_UNCONFIGURED,
+    )
 
 
 def _planned_person_id(user: DirectoryUser) -> str:
@@ -161,8 +177,18 @@ class IdentityImport:
         self._policy = policy
         self._caller = caller or job_caller(GOOGLE_IMPORT_JOB)
 
+    def _key_value(self, email: str | None) -> str | None:
+        key = self._people.email_key(email)
+        return key.value if key else None
+
     async def run(self, *, apply: bool) -> OperationResult[ImportReport]:
-        """List the tenant, plan the changes and, when ``apply``, write them; an error result writes nothing."""
+        """List the tenant, plan the changes and, when ``apply``, write them; an error result writes nothing.
+
+        Without an email key secret the run fails before listing: identities written without their
+        key could never be matched.
+        """
+        if self._people.keyer is None:
+            return _no_email_key_secret()
         listing = await asyncio.to_thread(self._directory.list_users)
         if not listing.is_success:
             return OperationResult.error(listing.status, listing.message or "the directory listing failed", listing.error_code)
@@ -286,7 +312,7 @@ class IdentityImport:
                 continue
             if stored != fingerprint(profile):
                 changed.append((user, profile, False))
-            elif subject not in created and states[subject].email_key != _key_value(user.email):
+            elif subject not in created and states[subject].email_key != self._key_value(user.email):
                 changed.append((user, profile, True))
             elif subject not in created:
                 report.unchanged += 1
@@ -463,8 +489,18 @@ class SlackAccountImport:
         self._caller = caller or job_caller(SLACK_IMPORT_JOB)
         self._today = today
 
+    def _key_value(self, email: str | None) -> str | None:
+        key = self._people.email_key(email)
+        return key.value if key else None
+
     async def run(self, *, apply: bool) -> OperationResult[SlackImportReport]:
-        """List the workspace, plan the changes and, when ``apply``, write them; an error result writes nothing."""
+        """List the workspace, plan the changes and, when ``apply``, write them; an error result writes nothing.
+
+        Without an email key secret the run fails before listing: no account could be matched.
+        """
+        keyer = self._people.keyer
+        if keyer is None:
+            return _no_email_key_secret()
         listing = await self._members.list_members()
         if not listing.is_success:
             return OperationResult.error(listing.status, listing.message or "the Slack listing failed", listing.error_code)
@@ -482,7 +518,7 @@ class SlackAccountImport:
                 identities.status, identities.message or "the identity read failed", identities.error_code
             )
         known = {state.account.account_id: state for state in accounts.data or ()}
-        plan = self._plan(members, known, identities.data, report)
+        plan = self._plan(members, known, identities.data, report, keyer)
         if len(known) + len(plan.creates) > self._policy.max_accounts:
             return OperationResult.permanent_error(
                 message=f"the tenant would hold more than {self._policy.max_accounts} accounts",
@@ -524,7 +560,12 @@ class SlackAccountImport:
         return member.team_id == self._policy.team_id
 
     def _plan(
-        self, members: Sequence[SlackMember], known: dict[str, AccountState], identities: _Identities, report: SlackImportReport
+        self,
+        members: Sequence[SlackMember],
+        known: dict[str, AccountState],
+        identities: _Identities,
+        report: SlackImportReport,
+        keyer: EmailKeyer,
     ) -> _SlackPlan:
         plan = _SlackPlan()
         seen: set[str] = set()
@@ -559,6 +600,7 @@ class SlackAccountImport:
                     active_by_key=identities.active_by_key,
                     today=today,
                     reconfirm_days=self._policy.reconfirm_days,
+                    keyer=keyer,
                 )
                 if decision.verdict is Verdict.LINK and decision.identity and decision.identity.person_id and decision.evidence:
                     plan.links.append((account, decision.identity.person_id, decision.evidence))
@@ -603,7 +645,7 @@ class SlackAccountImport:
     ) -> None:
         if state.person_id is None:
             return
-        account_key = _key_value(member.email)
+        account_key = self._key_value(member.email)
         person_keys = identities.keys_by_person.get(state.person_id, [])
         if state.evidence is not None and state.evidence.identity_key in person_keys:
             identity_key: str | None = state.evidence.identity_key
@@ -686,3 +728,199 @@ class SlackAccountImport:
         if result.status is OperationStatus.TRANSIENT_ERROR:
             report.stopped = True
         return report.stopped
+
+
+logger = structlog.get_logger(__name__)
+ENTRY_POINT = "backstage"
+LINK_FAILED = "people_caller_link_failed"
+
+
+@dataclass(frozen=True, slots=True)
+class CallerLinkPolicy:
+    """What the resolver does, which issuers may link by sso_email, and the retry window's bounds."""
+
+    mode: ImportMode
+    sources: Mapping[str, SsoEmailSource]
+    reconfirm_days: int
+    retry_seconds: int
+    retry_max_entries: int
+
+
+class _RetryWindow:
+    """The accounts that matched nobody, by when they were decided; the oldest is dropped when full."""
+
+    def __init__(self, seconds: int, max_entries: int) -> None:
+        self._span = timedelta(seconds=seconds)
+        self._max_entries = max_entries
+        self._decided: OrderedDict[Account, datetime] = OrderedDict()
+        self._warned = False
+
+    def holds(self, account: Account, now: datetime) -> bool:
+        decided = self._decided.get(account)
+        return decided is not None and now - decided < self._span
+
+    def remember(self, account: Account, now: datetime) -> None:
+        self._decided.pop(account, None)
+        while self._decided and now - next(iter(self._decided.values())) >= self._span:
+            self._decided.popitem(last=False)
+        if len(self._decided) >= self._max_entries:
+            self._decided.popitem(last=False)
+            if not self._warned:
+                logger.warning("people_caller_link_retry_full", max_entries=self._max_entries)
+                self._warned = True
+        self._decided[account] = now
+
+    def forget(self, account: Account) -> None:
+        self._decided.pop(account, None)
+
+
+def _failed[T](result: OperationResult[T]) -> PersonLink:
+    logger.warning(LINK_FAILED, error_code=result.error_code or ErrorCode.UNEXPECTED_ERROR)
+    return PersonLink.unresolved(UnresolvedReason.ERROR)
+
+
+class BackstageCallerResolver:
+    """Resolves Backstage callers to people per ``[people] backstage_link_mode``; one per process."""
+
+    def __init__(
+        self, people: RecordPeople, policy: CallerLinkPolicy, *, clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+    ) -> None:
+        self._people = people
+        self._policy = policy
+        self._clock = clock
+        self._retry = _RetryWindow(policy.retry_seconds, policy.retry_max_entries)
+        self._warned_unconfigured = False
+
+    async def resolve(self, actor: ActorReference, *, source_address: str | None = None) -> PersonLink:
+        """The person behind the caller; never raises and never refuses.
+
+        Off: unresolved (disabled). A machine: unlinked, with no lookup. dry_run reads and decides but
+        writes nothing; apply also creates the account's claim, links it, flags or clears its link and
+        moves its last-seen time once a day.
+        """
+        if self._policy.mode is ImportMode.OFF:
+            return PersonLink.unresolved(UnresolvedReason.DISABLED)
+        if actor.kind is not ActorKind.USER:
+            return PersonLink.unlinked()
+        if self._people.keyer is None:
+            if not self._warned_unconfigured:
+                logger.warning("people_caller_link_unconfigured", reason="email_key_secret")
+                self._warned_unconfigured = True
+            return PersonLink.unresolved(UnresolvedReason.DISABLED)
+        account = Account(Platform.BACKSTAGE.value, actor.issuer, actor.subject)
+        caller = entrypoint_caller(ENTRY_POINT, source_address)
+        claim = await self._people.account_claim(account)
+        if not claim.is_success:
+            return _failed(claim)
+        if claim.data is not None and claim.data.person_id is not None:
+            return await self._linked(actor, claim.data, caller)
+        now = self._clock()
+        if self._retry.holds(account, now):
+            return PersonLink.unlinked()
+        return await self._first_seen(actor, account, claim.data, caller, now)
+
+    async def _linked(self, actor: ActorReference, claim: AccountState, caller: AuditCaller) -> PersonLink:
+        holder = claim.person_id
+        if holder is None:
+            return PersonLink.unlinked()
+        person = await self._people.get_person(holder)
+        if not person.is_success:
+            return _failed(person)
+        if person.data is None:
+            return PersonLink.unlinked()
+        apply = self._policy.mode is ImportMode.APPLY
+        if claim.provenance is Provenance.SSO_EMAIL and claim.evidence is not None:
+            await self._recheck(actor, claim, holder, caller, apply=apply)
+        if apply:
+            await self._mark_seen(claim)
+        if person.data.status is PersonStatus.ACTIVE:
+            return PersonLink.linked(person.data.id)
+        return PersonLink.inactive(person.data.id)
+
+    async def _recheck(
+        self, actor: ActorReference, claim: AccountState, holder: str, caller: AuditCaller, *, apply: bool
+    ) -> None:
+        """Flag the link when the token's email no longer gives its evidence, clear it when it does again; never move it."""
+        evidence = claim.evidence
+        if evidence is None:
+            return
+        key = self._people.email_key(actor.display_email)
+        current = LinkEvidence(key.value, evidence.identity_key) if key is not None else None
+        action, reason = recheck_sso_email(
+            evidence,
+            claim.flag_reason,
+            current=current,
+            active_matches=1,
+            eligible=actor.email_verified is not False,
+            source_present=claim.account.tenant in self._policy.sources,
+        )
+        if action in (Recheck.FLAG, Recheck.OPEN):
+            logger.warning("people_flagged_link_used", reason=str(reason or claim.flag_reason))
+        if not apply:
+            return
+        if action is Recheck.FLAG and reason is not None:
+            written = await self._people.flag_link(caller, holder, claim.account, reason)
+        elif action is Recheck.UNFLAG:
+            written = await self._people.unflag_link(caller, holder, claim.account)
+        else:
+            return
+        if not written.is_success:
+            logger.warning(LINK_FAILED, error_code=written.error_code or ErrorCode.UNEXPECTED_ERROR, step="flag")
+
+    async def _mark_seen(self, claim: AccountState) -> None:
+        today = self._clock().date()
+        if claim.seen_at is not None and datetime.fromisoformat(claim.seen_at).date() >= today:
+            return
+        marked = await self._people.mark_account_seen(claim.account, self._clock().isoformat())
+        if not marked.is_success:
+            logger.warning(LINK_FAILED, error_code=marked.error_code or ErrorCode.UNEXPECTED_ERROR, step="seen")
+
+    async def _first_seen(
+        self, actor: ActorReference, account: Account, claim: AccountState | None, caller: AuditCaller, now: datetime
+    ) -> PersonLink:
+        source = self._policy.sources.get(actor.issuer)
+        key = self._people.email_key(actor.display_email)
+        active_by_key: dict[str, list[IdentityState]] = {}
+        if key is not None and source is not None:
+            found = await self._people.identities_with_email_key(key, source.idp, source.idp_tenant)
+            if not found.is_success:
+                return _failed(found)
+            active_by_key[key.value] = [state for state in found.data or () if state.active and state.person_id]
+        keyer = self._people.keyer
+        if keyer is None:
+            return PersonLink.unresolved(UnresolvedReason.DISABLED)
+        decision = decide_sso_email(
+            actor.display_email,
+            eligible=actor.email_verified is not False,
+            source=source,
+            active_by_key=active_by_key,
+            today=now.date(),
+            reconfirm_days=self._policy.reconfirm_days,
+            keyer=keyer,
+        )
+        logger.info(
+            "people_caller_link_decided", verdict=decision.verdict.value, mode=self._policy.mode.value, issuer=actor.issuer
+        )
+        if self._policy.mode is not ImportMode.APPLY:
+            self._retry.remember(account, now)
+            return PersonLink.unlinked()
+        if claim is None:
+            created = await self._people.create_account_claim(account)
+            if not created.is_success:
+                return _failed(created)
+        elif claim.seen_at is None or datetime.fromisoformat(claim.seen_at).date() < now.date():
+            await self._mark_seen(claim)
+        identity = decision.identity
+        if decision.verdict is not Verdict.LINK or identity is None or identity.person_id is None or decision.evidence is None:
+            self._retry.remember(account, now)
+            return PersonLink.unlinked()
+        linked = await self._people.link_sso_email(caller, identity.person_id, account, decision.evidence)
+        if not linked.is_success and linked.error_code != ErrorCode.ALREADY_CLAIMED:
+            return _failed(linked)
+        self._retry.forget(account)
+        reread = await self._people.account_claim(account)
+        if not reread.is_success:
+            return _failed(reread)
+        if reread.data is None or reread.data.person_id is None:
+            return PersonLink.unlinked()
+        return await self._linked(actor, reread.data, caller)
