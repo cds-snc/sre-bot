@@ -321,6 +321,25 @@ else
   echo "✓ sre_bot_incident_bindings table created"
 fi
 
+# sre_bot_incident_members table - One item per member of an incident (PK incident id, SK person id)
+if table_exists "sre_bot_incident_members"; then
+  echo "✓ sre_bot_incident_members table already exists"
+else
+  echo "Creating sre_bot_incident_members table..."
+  aws dynamodb create-table \
+    --table-name sre_bot_incident_members \
+    --attribute-definitions \
+      AttributeName=PK,AttributeType=S \
+      AttributeName=SK,AttributeType=S \
+    --key-schema \
+      AttributeName=PK,KeyType=HASH \
+      AttributeName=SK,KeyType=RANGE \
+    --billing-mode PAY_PER_REQUEST \
+    --endpoint-url "$ENDPOINT" \
+    --no-cli-pager >/dev/null
+  echo "✓ sre_bot_incident_members table created"
+fi
+
 # sre_bot_idempotency table - Idempotency cache with TTL
 if table_exists "sre_bot_idempotency"; then
   echo "✓ sre_bot_idempotency table already exists"

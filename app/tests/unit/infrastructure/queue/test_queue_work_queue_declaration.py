@@ -204,7 +204,7 @@ def test_the_task_role_may_move_messages_back_from_the_dlq() -> None:
 
 
 def test_the_queue_grants_live_in_their_own_policy_attached_to_the_task_role() -> None:
-    """The SQS statements form their own policy document, attached to the task role, so the shared table and secret policy stays under IAM's managed-policy size limit."""
+    """The SQS statements form their own policy document, attached to the task role, so the shared policy stays under IAM's managed-policy size limit."""
     text = IAM.read_text(encoding="utf-8")
     shared = re.search(r'^data "aws_iam_policy_document" "sre-bot_secrets_manager" \{\n(.*?)^\}', text, re.DOTALL | re.MULTILINE)
     queue = re.search(r'^data "aws_iam_policy_document" "sre_bot_work_queue" \{\n(.*?)^\}', text, re.DOTALL | re.MULTILINE)

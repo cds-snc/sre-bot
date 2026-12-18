@@ -31,6 +31,36 @@ data "aws_iam_policy_document" "sre-bot_secrets_manager" {
     resources = [for name in sort(local.sre_bot_secret_names) : aws_ssm_parameter.sre_bot_secret[name].arn]
   }
 
+  # IAM authentication to the rate-limit store (elasticache.tf): the cache and its one user only.
+  statement {
+    effect = "Allow"
+
+    actions = [
+      "elasticache:Connect"
+    ]
+
+    resources = [
+      aws_elasticache_serverless_cache.rate_limit.arn,
+      aws_elasticache_user.rate_limit.arn
+    ]
+  }
+}
+
+resource "aws_iam_policy" "sre-bot_secrets_manager" {
+  name     = "sre-botSecretsManagerKeyRetrieval"
+  provider = aws.core_services
+  path     = "/"
+  policy   = data.aws_iam_policy_document.sre-bot_secrets_manager.json
+
+  # Updated only after sre-botDynamoDB is attached, so moving statements from this policy to that
+  # one never leaves the task without table access mid-apply.
+  depends_on = [aws_iam_role_policy_attachment.sre_bot_dynamodb]
+}
+
+# The task role's DynamoDB grants, in their own policy, so the shared policy above stays under IAM's
+# 6,144-character limit for a managed policy: every table in local.dynamodb_table_arns
+# (dynamodb.tf), and the indexes of the tables that have them.
+data "aws_iam_policy_document" "sre_bot_dynamodb" {
   statement {
     effect = "Allow"
 
@@ -63,31 +93,23 @@ data "aws_iam_policy_document" "sre-bot_secrets_manager" {
       "${aws_dynamodb_table.sre_bot_outbox.arn}/index/*"
     ]
   }
-
-  # IAM authentication to the rate-limit store (elasticache.tf): the cache and its one user only.
-  statement {
-    effect = "Allow"
-
-    actions = [
-      "elasticache:Connect"
-    ]
-
-    resources = [
-      aws_elasticache_serverless_cache.rate_limit.arn,
-      aws_elasticache_user.rate_limit.arn
-    ]
-  }
 }
 
-resource "aws_iam_policy" "sre-bot_secrets_manager" {
-  name     = "sre-botSecretsManagerKeyRetrieval"
+resource "aws_iam_policy" "sre_bot_dynamodb" {
+  name     = "sre-botDynamoDB"
   provider = aws.core_services
   path     = "/"
-  policy   = data.aws_iam_policy_document.sre-bot_secrets_manager.json
+  policy   = data.aws_iam_policy_document.sre_bot_dynamodb.json
 }
 
-# The work queue's grants, in their own policy: the shared table and secret policy above is close to
-# IAM's 6,144-character limit for a managed policy.
+resource "aws_iam_role_policy_attachment" "sre_bot_dynamodb" {
+  role       = aws_iam_role.sre-bot.name
+  provider   = aws.core_services
+  policy_arn = aws_iam_policy.sre_bot_dynamodb.arn
+}
+
+# The work queue's grants, in their own policy, like the DynamoDB grants above, so the shared policy
+# stays under IAM's 6,144-character limit for a managed policy.
 data "aws_iam_policy_document" "sre_bot_work_queue" {
   # The work queue (sqs.tf): the outbox relay sends, the in-process consumers receive, delete and
   # extend visibility; the URL is resolved on first use.
