@@ -64,7 +64,8 @@ FLAGGED_AT = "flagged_at"
 # One item per flagged link, so SRE lists flags with one query: pk FLAG_PARTITION, sk the link's sort key.
 FLAG_PARTITION = "flag#link"
 # One item per due link notice, so the notice job lists them with one query: pk NOTICE_PARTITION, sk
-# the event's time then the account's link sort key, so the oldest is read first. The item is the due
+# the event's time, the account's link sort key and a random part, so the oldest is read first and two
+# changes at the same instant are two notices. The item is the due
 # state: closing the notice deletes it. It holds ids only (decisions/people-and-accounts.md, Link notice).
 NOTICE_PARTITION = "notice#link"
 NOTICE_KIND = "kind"
@@ -75,9 +76,11 @@ NOTICE_REASON = "reason"
 NOTICE_PLATFORM = "platform"
 NOTICE_TENANT = "tenant"
 NOTICE_ACCOUNT = "account_id"
-# On a notice item: how telling each reader ended, by Slack user id, and the version that guards it.
+# On a notice item: how telling each reader ended, by Slack user id, the version that guards it, and
+# when it was closed (set just before its delete, so a closed notice is never listed again).
 NOTICE_TOLD = "told"
 NOTICE_VERSION = "version"
+NOTICE_CLOSED_AT = "closed_at"
 SEEN_AT = "seen_at"
 PROFILE_ATTRIBUTES = ("display_name", "email", MANAGER_ID)
 LINK_TARGET = "person_link"

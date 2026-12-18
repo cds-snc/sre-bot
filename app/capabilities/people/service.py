@@ -807,6 +807,11 @@ class BackstageCallerResolver:
         self._retry = _RetryWindow(policy.retry_seconds, policy.retry_max_entries)
         self._warned_unconfigured = False
 
+    @property
+    def mode(self) -> ImportMode:
+        """What the resolver does with a first-seen account: off, dry_run or apply."""
+        return self._policy.mode
+
     async def resolve(self, actor: ActorReference, *, source_address: str | None = None) -> PersonLink:
         """The person behind the caller; never raises and never refuses.
 
@@ -997,6 +1002,11 @@ NOTICE_KEYS = tuple(
 )
 
 
+def slack_text(value: str) -> str:
+    """``value`` as plain text in Slack markup: ``&``, ``<`` and ``>`` escaped, so it can make no mention, link or command."""
+    return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def date_token(value: datetime) -> str:
     """A Slack date token with the day and time, shown in the reader's own zone; the fallback is UTC."""
     fallback = value.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
@@ -1005,6 +1015,9 @@ def date_token(value: datetime) -> str:
 
 class NoticeWording:
     """A link notice's text from the people catalogue, in the reader's language (decisions/languages.md).
+
+    Every stored value (a name, a reason, an id) is escaped before it enters Slack markup; only the
+    mentions and the date token the text means to make are made.
 
     ``languages`` is the language policy's choice for a reader's Slack locale: its match, else the
     instance's languages, the first of which is used.
@@ -1022,16 +1035,17 @@ class NoticeWording:
         def t(key: str, **variables: str) -> str:
             return self._translator.translate(f"{NOTICE_DOMAIN}.{key}", language, **variables)
 
-        by = t(f"by.{notice.by.value}", admin=f"<@{notice.admin_id}>" if notice.admin_id else "")
-        variables = {"person": person_name or t("unnamed"), "when": date_token(notice.at), "by": by}
+        by = t(f"by.{notice.by.value}", admin=f"<@{slack_text(notice.admin_id)}>" if notice.admin_id else "")
+        person = slack_text(person_name) if person_name else t("unnamed")
+        variables = {"person": person, "when": date_token(notice.at), "by": by}
         if own:
             lines = [t(f"{notice.kind.value}.self", **variables)]
         else:
-            account = t(f"account.{notice.account.platform}", id=notice.account.account_id)
+            account = t(f"account.{notice.account.platform}", id=slack_text(notice.account.account_id))
             lines = [t(f"{notice.kind.value}.other", account=account, **variables)]
         if notice.reason:
-            lines.append(t("reason", reason=notice.reason))
-        lines.append(t("not_you", channel=self._contact_channel))
+            lines.append(t("reason", reason=slack_text(notice.reason)))
+        lines.append(t("not_you", channel=slack_text(self._contact_channel)))
         return "\n".join(lines)
 
 

@@ -8,7 +8,8 @@ the workspace. Slack recommends at most 200 users a page and a cursor until it c
 
 ``SlackDirectMessages`` reads a link notice's reader with ``users.info`` (``include_locale``) on the
 read client and sends with ``chat.postMessage`` to the user id on the rate-limit-only write handle,
-built with no rate-limit retry, since the notice job owns its retry (decisions/outbound-clients.md).
+both built with no retry of their own, since the notice job owns its retry and a rate limit stops its
+run (decisions/outbound-clients.md).
 Every refusal is classified for the job, never raised: a reader Slack says is gone, a fault of the
 bot's own token, a rate limit, or worth another try (any code Slack's error table does not name).
 """
@@ -137,7 +138,7 @@ class SlackDirectMessages:
         reads: Callable[[], AsyncWebClient] | None = None,
         writes: Callable[[], AsyncWebClient] | None = None,
     ) -> None:
-        self._reads = (reads or get_async_slack_web_client)()
+        self._reads = (reads or (lambda: get_async_slack_web_client(retries=0)))()
         self._writes = (writes or (lambda: get_async_slack_write_client(rate_limit_retries=0)))()
 
     async def reader(self, user_id: str) -> SlackReader | DeliveryFailure:

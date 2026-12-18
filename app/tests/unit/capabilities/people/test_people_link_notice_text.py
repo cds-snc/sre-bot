@@ -97,3 +97,18 @@ async def test_a_person_without_a_display_name_is_named_generically() -> None:
     text = await _told(world, "en-US")
 
     assert "*a person with no name on record*" in text
+
+
+async def test_slack_markup_in_a_name_or_reason_is_shown_as_text_not_acted_on() -> None:
+    world = World()
+    person_id = await world.person(name="Eve <!channel> & <@U0BOSS>")
+    account = await world.link(person_id, "U0ALICE", draft=None)
+    draft = LinkNoticeDraft(NoticeBy.SRE, admin_id="U0ADMIN", reason="see <https://evil.example|here>")
+    await world.people.unlink(CALLER, person_id, account, Provenance.ADMIN, notice=draft)
+
+    text = await _told(world, "en-US")
+
+    assert "<!channel>" not in text and "<@U0BOSS>" not in text and "<https://evil.example" not in text
+    assert "Eve &lt;!channel&gt; &amp; &lt;@U0BOSS&gt;" in text
+    assert "&lt;https://evil.example|here&gt;" in text
+    assert "<@U0ADMIN>" in text

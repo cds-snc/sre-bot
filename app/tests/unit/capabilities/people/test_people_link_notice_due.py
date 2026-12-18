@@ -14,7 +14,7 @@ import pytest
 from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
 from capabilities.audit.api import AuditCaller, AuditSurface
 from capabilities.people.api import Account, Identity, IdentityProvider, Link, Profile, Provenance
-from capabilities.people.domain import EmailKeyer, LinkEvidence, LinkNoticeDraft, NoticeBy, NoticeKind
+from capabilities.people.domain import Delivery, EmailKeyer, LinkEvidence, LinkNoticeDraft, NoticeBy, NoticeKind
 from capabilities.people.store.items import NOTICE_PARTITION, people_table
 from capabilities.people.store.keys import PARTITION
 from capabilities.people.store.people import RecordPeople
@@ -191,3 +191,34 @@ async def test_an_unreadable_notice_item_is_skipped_and_logged() -> None:
     due = await world.people.due_link_notices(10)
 
     assert due.is_success and due.data == ()
+
+
+async def test_two_changes_to_one_account_at_the_same_instant_are_two_notices() -> None:
+    world = World()
+    person_id = await world.person()
+    await world.people.link(CALLER, person_id, SLACK, Provenance.ADMIN, notice=LinkNoticeDraft(NoticeBy.SRE, admin_id="U0A"))
+
+    await world.people.unlink(CALLER, person_id, SLACK, Provenance.ADMIN, notice=LinkNoticeDraft(NoticeBy.SRE, admin_id="U0A"))
+
+    due = await world.people.due_link_notices(10)
+    assert due.data is not None
+    assert sorted(notice.kind for notice in due.data) == [NoticeKind.LINKED, NoticeKind.UNLINKED]
+
+
+async def test_a_stale_close_leaves_a_notice_another_run_changed_and_a_closed_one_is_not_listed() -> None:
+    world = World()
+    person_id = await world.person()
+    await world.link(person_id, notice=IMPORT)
+    due = await world.people.due_link_notices(10)
+    assert due.data is not None
+    (read,) = due.data
+    newer = await world.people.record_notice_reader(read, "U0ALICE", Delivery.SENT)
+    assert newer.data is not None
+
+    stale = await world.people.close_link_notice(read)
+
+    assert stale.error_code == ErrorCode.WRITE_CONFLICT
+    assert len((await world.people.due_link_notices(10)).data or ()) == 1
+    assert (await world.people.close_link_notice(newer.data)).is_success
+    assert (await world.people.due_link_notices(10)).data == ()
+    assert world.notice_items() == []

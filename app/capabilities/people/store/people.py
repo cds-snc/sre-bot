@@ -14,6 +14,7 @@ Every write's audit event follows its commit or its refusal.
 """
 
 import asyncio
+import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -70,6 +71,7 @@ from capabilities.people.store.items import (
     NOTICE_ADMIN,
     NOTICE_AT,
     NOTICE_BY,
+    NOTICE_CLOSED_AT,
     NOTICE_KIND,
     NOTICE_PARTITION,
     NOTICE_PLATFORM,
@@ -114,6 +116,7 @@ from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
 from contracts.records import (
     AtomicWriteResult,
+    ConflictReason,
     Expected,
     MustNotExist,
     PutRecord,
@@ -774,6 +777,8 @@ class RecordPeople(People):
             return _relay(read)
         notices: list[LinkNotice] = []
         for item in read.data or []:
+            if NOTICE_CLOSED_AT in item:
+                continue
             try:
                 notices.append(_notice_from(item))
             except KeyError, TypeError, ValueError:
@@ -781,11 +786,32 @@ class RecordPeople(People):
         return OperationResult.success(data=tuple(notices))
 
     async def close_link_notice(self, notice: LinkNotice) -> OperationResult[None]:
-        """Delete the notice's item, so it is no longer due; an item already gone counts as closed.
+        """Close the notice as read: mark it closed under its version guard, then delete its item.
 
-        Each notice has its own key (its time and account), so this never closes a later notice.
+        ``WRITE_CONFLICT`` (transient) when another run changed the notice since it was read, and
+        nothing changes; a notice already gone counts as closed. Once marked, no other run can record
+        a reader on it, and the listing skips it should the delete fail.
         """
-        deleted = await asyncio.to_thread(self._records.delete, self._table, {PARTITION: NOTICE_PARTITION, SORT: notice.key})
+        key = {PARTITION: NOTICE_PARTITION, SORT: notice.key}
+        marked = await self._write(
+            [
+                UpdateRecord(
+                    self._table,
+                    key,
+                    [SetAttribute(NOTICE_CLOSED_AT, self._clock().isoformat()), SetAttribute(NOTICE_VERSION, notice.version + 1)],
+                    expected={NOTICE_VERSION: notice.version or None},
+                )
+            ]
+        )
+        if not marked.is_success:
+            return _relay(marked)
+        if marked.data is not None and not marked.data.committed:
+            if marked.data.conflict is not None and marked.data.conflict.reason is ConflictReason.MISSING:
+                return OperationResult.success()
+            return OperationResult.transient_error(
+                message="the notice changed since it was read", error_code=ErrorCode.WRITE_CONFLICT
+            )
+        deleted = await asyncio.to_thread(self._records.delete, self._table, key)
         if not deleted.is_success and deleted.status is not OperationStatus.NOT_FOUND:
             return _relay(deleted)
         return OperationResult.success()
@@ -826,7 +852,7 @@ class RecordPeople(People):
             raise ValueError("a link notice names an account with its tenant")
         item: dict[str, Any] = {
             PARTITION: NOTICE_PARTITION,
-            SORT: _join(now.isoformat(), link_sort(target)),
+            SORT: _join(now.isoformat(), link_sort(target), uuid.uuid4().hex),
             PERSON_ID: person_id,
             NOTICE_KIND: kind.value,
             NOTICE_AT: now.isoformat(),

@@ -128,7 +128,9 @@ NIST SP 800-63C-4 3.8: a person is told when an account is linked to them or unl
   id), in the reader's Slack locale (`users.info` `include_locale`), else the instance's first
   language: what changed, when (a Slack date token), by whom, the reason, and
   `link_notice_contact_channel` for a mistake. How each reader ended is recorded on the notice under a
-  version guard, so nobody is told twice; the notice closes once every reader is told or gone.
+  version guard, so nobody is told twice; the notice closes once every reader is told or gone,
+  by a closing mark under the same guard and then a delete. Names, reasons and ids are escaped
+  before they enter Slack markup.
 - A reader Slack says is gone (`users.info` deleted or a bot, `channel_not_found`, `is_archived`,
   `user_not_found` and the like) closes the notice for them and logs
   `people_link_notice_undeliverable` at WARNING. A transient refusal keeps it due. A rate limit or a
@@ -137,7 +139,8 @@ NIST SP 800-63C-4 3.8: a person is told when an account is linked to them or unl
 - `[people] link_notice_mode` is `off` (default: nothing due, no job) or `apply`, every
   `link_notice_interval_seconds` (300) under a `link_notice_lease_ttl_seconds` (240) lease; apply
   needs `link_notice_contact_channel` (a Slack channel id). The settings refuse `slack_import_mode`
-  or `backstage_link_mode` = `apply` while it is off. Each run logs `people_link_notice_run` with
+  or `backstage_link_mode` = `apply` while it is off, and Backstage `apply` is held to `dry_run`
+  (`people_backstage_link_held`, WARNING) while no Slack tenant is configured. Each run logs `people_link_notice_run` with
   counts only: INFO, WARNING when a notice closed undeliverable, ERROR on a token fault.
 
 Email keys are an HMAC under `PEOPLE__EMAIL_KEY_SECRET` (environment only, at least 32

@@ -25,7 +25,7 @@ from capabilities.people.service import (
     SlackAccountImport,
     SlackImportPolicy,
 )
-from capabilities.people.settings import LinkNoticeMode, PeopleSettings, get_people_settings
+from capabilities.people.settings import ImportMode, LinkNoticeMode, PeopleSettings, get_people_settings
 from capabilities.people.store.items import people_table
 from capabilities.people.store.people import RecordPeople
 from contracts.i18n.translator import Translator
@@ -125,7 +125,11 @@ def build_slack_import(
 
 
 def build_backstage_caller_resolver(services: ServiceResolver) -> BackstageCallerResolver:
-    """The resolver of Backstage callers: the issuers' [[people.sso_email_sources]] entries and the retry window."""
+    """The resolver of Backstage callers: the issuers' [[people.sso_email_sources]] entries and the retry window.
+
+    ``apply`` is held to ``dry_run``, with a warning, while no Slack tenant is configured: a link made
+    then would have no way to be told.
+    """
     settings = get_people_settings()
     tenants = services.get(ConfiguredSystems).tenants()
     sources = {
@@ -134,8 +138,13 @@ def build_backstage_caller_resolver(services: ServiceResolver) -> BackstageCalle
         if entry.platform is Platform.BACKSTAGE
         and (source := sso_email_source(settings, Platform.BACKSTAGE, entry.tenant, tenants)) is not None
     }
+    mode = settings.backstage_link_mode
+    if mode is ImportMode.APPLY and not tenants.get(WorkplaceSystem.SLACK):
+        # No Slack tenant means no link notice can be sent, so no link is made (decisions/people-and-accounts.md).
+        logger.warning("people_backstage_link_held", reason="no_slack_tenant_for_link_notice", mode=ImportMode.DRY_RUN.value)
+        mode = ImportMode.DRY_RUN
     policy = CallerLinkPolicy(
-        mode=settings.backstage_link_mode,
+        mode=mode,
         sources=sources,
         reconfirm_days=settings.sso_email_reconfirm_days,
         retry_seconds=settings.caller_link_retry_seconds,

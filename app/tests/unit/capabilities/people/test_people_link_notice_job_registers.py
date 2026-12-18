@@ -21,8 +21,8 @@ from capabilities.people import plugin
 from capabilities.people.api import Account, Identity, IdentityProvider, Profile
 from capabilities.people.domain import Delivery, DeliveryFailure
 from capabilities.people.entrypoints.link_notice_job import run_link_notices
-from capabilities.people.providers import build_record_people
-from capabilities.people.settings import get_people_settings
+from capabilities.people.providers import build_backstage_caller_resolver, build_record_people
+from capabilities.people.settings import ImportMode, get_people_settings
 from contracts.i18n.translator import Translator
 from contracts.languages import LanguagePolicy
 from contracts.records import RecordStore
@@ -85,7 +85,7 @@ class _Registry:
 @pytest.fixture(autouse=True)
 def _settings_and_catalogues(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """A fresh [people] slice per test and the people catalogues loaded."""
-    for name in ("PEOPLE__LINK_NOTICE_MODE", "PEOPLE__LINK_NOTICE_CONTACT_CHANNEL"):
+    for name in ("PEOPLE__LINK_NOTICE_MODE", "PEOPLE__LINK_NOTICE_CONTACT_CHANNEL", "PEOPLE__BACKSTAGE_LINK_MODE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("PEOPLE__EMAIL_KEY_SECRET", "a-test-email-key-secret-of-32-chars!")
     get_people_settings.cache_clear()
@@ -173,3 +173,28 @@ def test_a_fault_of_the_bots_token_logs_the_run_at_error_with_the_code(monkeypat
 
     (report,) = [log for log in logs if log["event"] == "people_link_notice_run"]
     assert (report["stopped"], report["slack_error"], report["log_level"]) == ("operator_fault", "invalid_auth", "error")
+
+
+def test_backstage_apply_without_a_slack_tenant_is_held_to_dry_run_and_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
+    _notice_on(monkeypatch)
+    monkeypatch.setenv("PEOPLE__BACKSTAGE_LINK_MODE", "apply")
+    get_people_settings.cache_clear()
+    scopes = _scopes(tenants={WorkplaceSystem.GOOGLE: "C1"})
+
+    with capture_logs() as logs, scopes.create_scope() as services:
+        resolver = build_backstage_caller_resolver(services)
+
+    assert resolver.mode is ImportMode.DRY_RUN
+    (held,) = [log for log in logs if log["event"] == "people_backstage_link_held"]
+    assert (held["reason"], held["log_level"]) == ("no_slack_tenant_for_link_notice", "warning")
+
+
+def test_backstage_apply_with_a_slack_tenant_stays_apply(monkeypatch: pytest.MonkeyPatch) -> None:
+    _notice_on(monkeypatch)
+    monkeypatch.setenv("PEOPLE__BACKSTAGE_LINK_MODE", "apply")
+    get_people_settings.cache_clear()
+
+    with _scopes().create_scope() as services:
+        resolver = build_backstage_caller_resolver(services)
+
+    assert resolver.mode is ImportMode.APPLY
