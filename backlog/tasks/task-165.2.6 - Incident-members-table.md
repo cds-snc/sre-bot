@@ -4,7 +4,7 @@ title: Incident members table
 status: In Progress
 assignee: []
 created_date: '2026-12-14T20:23:00Z'
-updated_date: '2026-12-18T15:30:00Z'
+updated_date: '2026-12-18T15:36:00Z'
 labels:
   - incident
 milestone: m-7
@@ -43,7 +43,7 @@ Decisions:
 
 Changes: terraform/dynamodb.tf (table, table list), terraform/iam.tf (policy split), .devcontainer/dynamodb-create.sh (local table), tests: the members table's keys, the task role's DynamoDB policy, the capacity declaration test's fifth table.
 
-Rollout: the merge runs tf_apply and an unchanged-code deploy (a test under app/ changed). Rollback: git revert while the table is empty.
+Rollout: the merge runs tf_apply and an unchanged-code deploy (a test under app/ changed). Rollback: deletion protection makes a plain revert's apply fail when it tries to delete the table, so the table is not reverted with the rest. The policy split is undone by reverting terraform/iam.tf alone; the empty table stays (on-demand, no stored items, no cost). Removing the table takes two PRs, both through tf_apply: one sets deletion_protection_enabled = false, the next deletes the resource and its table-list entry (and the local script and tests).
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -55,6 +55,8 @@ Rollout: the merge runs tf_apply and an unchanged-code deploy (a test under app/
 - Gates: ruff clean; targeted tests 43 passed; lint-imports 21 kept; settings key ownership, package shape, test seams, task references ok; terraform fmt and validate (init -backend=false) clean; tflint 7 findings before and after, none in the changed files; full mypy 28 errors in 8 files (main's baseline), none in the changed files.
 - M3: deployment.md "Tables" (:28-33) already holds the table rule, so no ADR line is added.
 Open: AC #1 after the merge's apply (tf_apply run and its post check; the agent reads them, no human check).
+
+2026-12-18 (Copilot on #2052): the plan's rollback said git revert while the table is empty; deletion protection makes that apply fail on the table delete. Rollback corrected in the plan and the PR body: revert terraform/iam.tf alone for the policy split; the empty table stays; removing it is two PRs (protection off, then delete).
 <!-- SECTION:NOTES:END -->
 
 ## Comments
