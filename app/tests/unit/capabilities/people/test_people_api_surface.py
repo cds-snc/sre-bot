@@ -16,7 +16,7 @@ from capabilities.audit.api import AuditCaller, AuditSurface
 from capabilities.people import api
 from capabilities.people.api import Identity, IdentityProvider, People, Profile, build_people
 from capabilities.people.settings import PeopleSettings
-from capabilities.people.store import people_table
+from capabilities.people.store.items import people_table
 from contracts.records import RecordStore
 from contracts.security import ActorKind, ActorReference
 from tests.fixtures.service_registry import build_fake_service_registry

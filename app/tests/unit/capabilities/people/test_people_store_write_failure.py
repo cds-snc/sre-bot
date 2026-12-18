@@ -15,7 +15,8 @@ from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
 from capabilities.audit.api import AuditCaller, AuditOutcome, AuditSurface
 from capabilities.people.api import Account, Identity, IdentityProvider, Profile, Provenance
 from capabilities.people.domain import EmailKeyer
-from capabilities.people.store import RecordPeople, people_table
+from capabilities.people.store.items import people_table
+from capabilities.people.store.people import RecordPeople
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus

@@ -18,7 +18,8 @@ from capabilities.people.service import (
     SlackImportPolicy,
 )
 from capabilities.people.settings import PeopleSettings, get_people_settings
-from capabilities.people.store import RecordPeople, people_table
+from capabilities.people.store.items import people_table
+from capabilities.people.store.people import RecordPeople
 from contracts.records import RecordStore
 from contracts.services import ServiceResolver
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem

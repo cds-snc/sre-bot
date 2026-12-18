@@ -15,7 +15,6 @@ import asyncio
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import unquote
 
 import structlog
 
@@ -44,16 +43,60 @@ from capabilities.people.domain import (
     is_person_id,
     new_person_id,
 )
+from capabilities.people.store.items import (
+    BY_EMAIL_KEY,
+    EMAIL_KEY,
+    EVIDENCE_ACCOUNT_KEY,
+    EVIDENCE_IDENTITY_KEY,
+    FLAG_PARTITION,
+    FLAG_REASON,
+    FLAGGED_AT,
+    IDP_ACTIVE,
+    IDP_INACTIVE_SINCE,
+    INACTIVE_SINCE,
+    LINK_PROVENANCE,
+    LINK_RECORD_UNREADABLE,
+    LINK_TARGET,
+    MEMBERSHIP,
+    MERGED_INTO,
+    PERSON_ID,
+    PERSON_RECORD_UNREADABLE,
+    PERSON_TARGET,
+    PLATFORM_ACTIVE,
+    PLATFORM_INACTIVE_SINCE,
+    PROFILE_ATTRIBUTES,
+    PROFILE_FINGERPRINT,
+    REMOVED_AT,
+    SEEN_AT,
+    STATUS,
+    _account_state_from,
+    _optional,
+    _person_from,
+    _profile_values,
+    _state_from,
+)
+from capabilities.people.store.keys import (
+    ACCOUNT_PREFIX,
+    IDENTITY_PREFIX,
+    PARTITION,
+    SORT,
+    _join,
+    _part,
+    claim_key,
+    link_key,
+    link_sort,
+    parse_link_sort,
+    person_key,
+    person_partition,
+)
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus
 from contracts.records import (
     AtomicWriteResult,
     Expected,
-    KeySchema,
     MustNotExist,
     PutRecord,
-    RecordIndex,
     RecordQuery,
     RecordStore,
     RecordTable,
@@ -63,145 +106,7 @@ from contracts.records import (
     UpdateRecord,
 )
 
-# Keys of the people table: every item's ``pk`` and ``sk``, built from opaque ids only.
-#
-# A person's item, links and (later) homes share the partition ``person#<id>``; each identity is
-# claimed under ``identity#<idp>#<tenant>`` and each account under ``account#<platform>#<tenant>``, with
-# the subject or account id as the sort key. A part is percent-encoded for ``%`` and ``#``, so a
-# delimiter inside a tenant or subject cannot make two targets share a key, and an encoded key past
-# the table's byte limits is refused before any write.
-PARTITION = "pk"
-SORT = "sk"
-PERSON_SORT = "person"
-IDENTITY_PREFIX = "identity"
-ACCOUNT_PREFIX = "account"
-SEPARATOR = "#"
-
-# DynamoDB's key size limits in UTF-8 bytes, the lowest the records contract's stores share.
-MAX_PARTITION_BYTES = 2048
-MAX_SORT_BYTES = 1024
-
-
-def _part(value: str) -> str:
-    if not value:
-        raise ValueError("a key part is never empty")
-    return value.replace("%", "%25").replace(SEPARATOR, "%23")
-
-
-def _join(*parts: str) -> str:
-    return SEPARATOR.join(parts)
-
-
-def _checked(partition: str, sort: str) -> dict[str, str]:
-    if len(partition.encode()) > MAX_PARTITION_BYTES:
-        raise ValueError(f"a people partition key holds at most {MAX_PARTITION_BYTES} bytes")
-    if len(sort.encode()) > MAX_SORT_BYTES:
-        raise ValueError(f"a people sort key holds at most {MAX_SORT_BYTES} bytes")
-    return {PARTITION: partition, SORT: sort}
-
-
-def person_partition(person_id: str) -> str:
-    """The partition holding a person's item and links."""
-    return _join("person", _part(person_id))
-
-
-def person_key(person_id: str) -> dict[str, str]:
-    """The key of a person's own item."""
-    return _checked(person_partition(person_id), PERSON_SORT)
-
-
-def _parts(target: LinkTarget) -> tuple[str, str, str, str]:
-    """The target's prefix, provider or platform, tenant and id, unencoded."""
-    if isinstance(target, Identity):
-        return IDENTITY_PREFIX, target.idp.value, target.tenant, target.subject
-    if target.tenant is None:
-        raise ValueError("an account needs its tenant to be claimed or linked")
-    return ACCOUNT_PREFIX, Platform(target.platform).value, target.tenant, target.account_id
-
-
-def link_sort(target: LinkTarget) -> str:
-    """The sort key of a person's link to ``target``, under the person's partition."""
-    prefix, source, tenant, value = _parts(target)
-    sort = _join(prefix, source, _part(tenant), _part(value))
-    _checked("", sort)
-    return sort
-
-
-def link_key(person_id: str, target: LinkTarget) -> dict[str, str]:
-    """The key of a person's link to ``target``."""
-    return _checked(person_partition(person_id), link_sort(target))
-
-
-def claim_key(target: LinkTarget) -> dict[str, str]:
-    """The key of the item that says which person, if any, holds ``target``."""
-    prefix, source, tenant, value = _parts(target)
-    return _checked(_join(prefix, source, _part(tenant)), _part(value))
-
-
-def parse_link_sort(sort: str) -> LinkTarget | None:
-    """The target a link sort key names; ``None`` for any other item or an unknown provider or platform."""
-    parts = sort.split(SEPARATOR)
-    if len(parts) != 4 or not all(parts):
-        return None
-    prefix, source, tenant, value = parts
-    if prefix == IDENTITY_PREFIX and source in IdentityProvider:
-        return Identity(IdentityProvider(source), unquote(tenant), unquote(value))
-    if prefix == ACCOUNT_PREFIX and source in Platform:
-        return Account(source, unquote(tenant), unquote(value))
-    return None
-
-
-PERSON_ID = "person_id"
-MERGED_INTO = "merged_into"
-REMOVED_AT = "removed_at"
-STATUS = "status"
-INACTIVE_SINCE = "inactive_since"
-MANAGER_ID = "manager_id"
-# On an identity claim: whether its IdP still has it active (absent counts as active), since when it is
-# not, and the fingerprint of the profile an import last read from it.
-IDP_ACTIVE = "idp_active"
-IDP_INACTIVE_SINCE = "idp_inactive_since"
-PROFILE_FINGERPRINT = "profile_fingerprint"
-# On an identity claim: the keyed hash of the identity's email (EmailKey), which an sso_email match reads.
-EMAIL_KEY = "email_key"
-# On an account claim: the platform's attributes as an import last read them, whether the platform
-# still has the account active (absent counts as active) and since when not, and, once linked by
-# sso_email, the link's provenance, its evidence and any open flag (mirrored on the link).
-PLATFORM_ACTIVE = "platform_active"
-PLATFORM_INACTIVE_SINCE = "platform_inactive_since"
-MEMBERSHIP = "membership"
-LINK_PROVENANCE = "provenance"
-EVIDENCE_ACCOUNT_KEY = "evidence_account_key"
-EVIDENCE_IDENTITY_KEY = "evidence_identity_key"
-FLAG_REASON = "flag_reason"
-FLAGGED_AT = "flagged_at"
-# One item per flagged link, so SRE lists flags with one query: pk FLAG_PARTITION, sk the link's sort key.
-FLAG_PARTITION = "flag#link"
-SEEN_AT = "seen_at"
-PROFILE_ATTRIBUTES = ("display_name", "email", MANAGER_ID)
-LINK_TARGET = "person_link"
-PERSON_TARGET = "person"
-
-PERSON_RECORD_UNREADABLE = "people_person_record_unreadable"
-LINK_RECORD_UNREADABLE = "people_link_record_unreadable"
-
 logger = structlog.get_logger(__name__)
-
-
-BY_EMAIL_KEY = "by_email_key"
-
-
-def people_table(name: str) -> RecordTable:
-    """The people table: ``pk`` and ``sk`` strings, the keys-only ``by_email_key`` index and no expiry (terraform/dynamodb.tf).
-
-    Only identity claims carry ``email_key``, so the index is sparse; it copies keys only, since the
-    key is personal data, and a match is read again by its table key.
-    """
-    return RecordTable(
-        name=name,
-        key=KeySchema(partition=PARTITION, sort=SORT),
-        indexes={BY_EMAIL_KEY: RecordIndex(physical_name=BY_EMAIL_KEY, key=KeySchema(partition=EMAIL_KEY), keys_only=True)},
-    )
 
 
 def _now() -> datetime:
@@ -228,72 +133,6 @@ def _claimed[T]() -> OperationResult[T]:
 
 def _relay[T](result: OperationResult[Any]) -> OperationResult[T]:
     return OperationResult.error(result.status, result.message or "the people store failed", result.error_code)
-
-
-def _person_from(item: dict[str, Any]) -> Person:
-    """The person an item holds; raises ``ValueError`` or ``KeyError`` when it cannot be read."""
-    return Person(
-        id=item[PERSON_ID],
-        status=PersonStatus(item["status"]),
-        primary_identity=Identity(IdentityProvider(item["primary_idp"]), item["primary_tenant"], item["primary_subject"]),
-        profile=Profile(display_name=item.get("display_name"), email=item.get("email"), manager_id=item.get(MANAGER_ID)),
-        created_at=datetime.fromisoformat(item["created_at"]),
-        merged_into=item.get(MERGED_INTO),
-        inactive_since=datetime.fromisoformat(item[INACTIVE_SINCE]) if item.get(INACTIVE_SINCE) else None,
-    )
-
-
-def _profile_values(profile: Profile) -> dict[str, str]:
-    """The profile's stored attributes; an empty one is left out."""
-    return {
-        name: value
-        for name, value in zip(PROFILE_ATTRIBUTES, (profile.display_name, profile.email, profile.manager_id), strict=True)
-        if value
-    }
-
-
-def _state_from(idp: IdentityProvider, tenant: str, item: dict[str, Any]) -> IdentityState:
-    """The identity state a claim item holds; raises ``ValueError`` on an empty subject."""
-    holder = item.get(PERSON_ID)
-    fingerprint = item.get(PROFILE_FINGERPRINT)
-    email_key = item.get(EMAIL_KEY)
-    return IdentityState(
-        identity=Identity(idp, tenant, unquote(str(item.get(SORT, "")))),
-        person_id=holder if isinstance(holder, str) else None,
-        active=item.get(IDP_ACTIVE) is not False,
-        fingerprint=fingerprint if isinstance(fingerprint, str) else None,
-        email_key=email_key if isinstance(email_key, str) else None,
-    )
-
-
-def _text(item: dict[str, Any], name: str) -> str | None:
-    value = item.get(name)
-    return value if isinstance(value, str) and value else None
-
-
-def _account_state_from(platform: Platform, tenant: str, item: dict[str, Any]) -> AccountState:
-    """The account state a claim item holds; raises ``ValueError`` on an empty account id."""
-    account_id = unquote(str(item.get(SORT, "")))
-    if not account_id:
-        raise ValueError("an account claim names its account")
-    membership, provenance, flag = _text(item, MEMBERSHIP), _text(item, LINK_PROVENANCE), _text(item, FLAG_REASON)
-    account_key, identity_key = _text(item, EVIDENCE_ACCOUNT_KEY), _text(item, EVIDENCE_IDENTITY_KEY)
-    return AccountState(
-        account=Account(platform.value, tenant, account_id),
-        person_id=_text(item, PERSON_ID),
-        active=item.get(PLATFORM_ACTIVE) is not False,
-        display_name=_text(item, "display_name"),
-        email=_text(item, "email"),
-        membership=SlackMembership(membership) if membership is not None and membership in SlackMembership else None,
-        provenance=Provenance(provenance) if provenance is not None and provenance in Provenance else None,
-        evidence=LinkEvidence(account_key, identity_key) if account_key and identity_key else None,
-        flag_reason=FlagReason(flag) if flag is not None and flag in FlagReason else None,
-        seen_at=_text(item, SEEN_AT),
-    )
-
-
-def _optional(name: str, value: str | None) -> SetAttribute | RemoveAttribute:
-    return SetAttribute(name, value) if value else RemoveAttribute(name)
 
 
 class RecordPeople(People):

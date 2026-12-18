@@ -23,7 +23,9 @@ from capabilities.people.api import Account, Identity, IdentityProvider, Platfor
 from capabilities.people.domain import EmailKeyer, FlagReason, PersonStatus, SsoEmailSource
 from capabilities.people.service import BackstageCallerResolver, CallerLinkPolicy
 from capabilities.people.settings import ImportMode, PeopleSettings
-from capabilities.people.store import RecordPeople, claim_key, people_table, person_key
+from capabilities.people.store.items import people_table
+from capabilities.people.store.keys import claim_key, person_key
+from capabilities.people.store.people import RecordPeople
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.records import SetAttribute

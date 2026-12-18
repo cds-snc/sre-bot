@@ -14,7 +14,8 @@ import pytest
 from capabilities.audit.adapters.in_memory import InMemoryAuditTrail
 from capabilities.people.domain import EmailKeyer
 from capabilities.people.settings import PeopleSettings
-from capabilities.people.store import RecordPeople, people_table
+from capabilities.people.store.items import people_table
+from capabilities.people.store.people import RecordPeople
 from contracts.records import RecordStore, RecordTable
 from infrastructure.records.in_memory import InMemoryRecordStore
 from infrastructure.records.service import DynamoDBRecordStore
