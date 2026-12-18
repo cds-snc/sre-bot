@@ -33,6 +33,13 @@ resource "aws_ecs_task_definition" "sre-bot" {
       { name = name, valueFrom = aws_ssm_parameter.sre_bot_secret[name].arn }
     ])
   })
+
+  # Registered only once the execution role can read every secret above: a revision that names a
+  # parameter the role cannot read yet fails every task launch (decisions/deployment.md).
+  depends_on = [
+    aws_iam_policy.sre-bot_secrets_manager,
+    aws_iam_role_policy_attachment.secrets_manager,
+  ]
 }
 
 resource "aws_ecs_service" "main" {
