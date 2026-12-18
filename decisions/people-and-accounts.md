@@ -28,7 +28,7 @@ Deferred: whether the Backstage resolver adds the IdP subject as a claim or the 
 
 ## Decision
 
-**The app owns the person record.** A `Person` has a stable, opaque, app-generated id. New records that refer to a human (incident roles, meeting attendees, approvers, audit actors) store that id, never an email, a name, an IdP subject or a platform user id. Features never see which IdP or how many IdPs are behind a person.
+**The app owns the person record.** A `Person` has a stable, opaque, app-generated id. New records that refer to a human (incident roles, meeting attendees, approvers, audit actors) store that id, never an email, a name, an IdP subject or a platform user id. Features never see which IdP or how many IdPs are behind a person. An API response names a person the same way: the person id with a link status (`linked`, `unlinked`, or `unavailable` when it could not be read), never an email, a name or a platform user id ([AIP-122](https://google.aip.dev/122), [OWASP API3:2023](https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/)).
 
 **IdPs are the authority for who exists.**
 
@@ -164,3 +164,4 @@ Tolerated until then:
 - 2026-12-17: the IdP import (TASK-83.5, plan v1 P1-P15, human): an identity's state is held on its claim and a person is inactive when none of its identities is active; a returning identity reactivates the person; archived and out-of-scope count as disabled; Google guests are skipped; non-human units are an environment value; the manager is a person id; a deactivation guard; modes off, dry_run, apply.
 - 2026-12-17: the Slack account import (TASK-83.6, plan v2 D1-D13 and implementation I1-I9, human): accounts keyed by the configured tenant and `enterprise_user.id` when present, aliases deferred to TASK-83.19; only the workspace's own users stored, guests and invited users unlinked; bots named; `[[people.sso_email_sources]]` dated, re-confirmed yearly; `email_key` on identity claims (ASCII trim-and-lower, primary email); links record their evidence, flags held on the link, self-clearing; no stored chat home (a home item is only an explicit override, TASK-83.7).
 - 2026-12-18: non-human accounts are recognised by membership, direct or nested, of configured Directory groups matched on the member id, not by organisational unit (TASK-83.20, decision N1 and J5, human); the unit setting is removed before it was ever set.
+- 2026-12-18: an API response names a person by person id with a link status, never by email, name or platform user id; first used by the incident read API's roles and members (TASK-165.2.7 D8, human).

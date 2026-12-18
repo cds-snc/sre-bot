@@ -703,6 +703,7 @@ class _StoredConversation:
     posts: list[str] = field(default_factory=list)
     bookmarks: list[tuple[str, str]] = field(default_factory=list)
     invited: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
     topic: str | None = None
     canvas: str | None = None
     private: bool = False
@@ -823,6 +824,10 @@ class InMemoryIncidentConversation:
     def invited_to(self, conversation: ConversationReference) -> Sequence[str]:
         """Return the account ids invited to ``conversation``, in order."""
         return tuple(self._conversations[conversation.vendor_id].invited)
+
+    def removed_from(self, conversation: ConversationReference) -> Sequence[str]:
+        """Return the account ids removed from ``conversation``, in order."""
+        return tuple(self._conversations[conversation.vendor_id].removed)
 
     async def post(
         self,
@@ -1029,6 +1034,18 @@ class InMemoryIncidentConversation:
         if isinstance(stored, OperationResult):
             return stored
         stored.invited.extend(account for account in account_ids if account not in stored.invited)
+        return OperationResult.success()
+
+    async def remove(self, conversation: ConversationReference, account_id: str) -> OperationResult[None]:
+        """Record the removal; an account never invited counts as removed."""
+        if conversation.system is not WorkplaceSystem.SLACK:
+            return _conversation_unsupported(conversation)
+        stored = self._writable(conversation)
+        if isinstance(stored, OperationResult):
+            return stored
+        if account_id in stored.invited:
+            stored.invited.remove(account_id)
+        stored.removed.append(account_id)
         return OperationResult.success()
 
     async def archive(self, conversation: ConversationReference) -> OperationResult[None]:

@@ -330,6 +330,7 @@ incidents_table = "incidents"
 timeline_table = "sre_bot_incident_timeline"
 status_updates_table = "sre_bot_incident_status_updates"
 bindings_table = "sre_bot_incident_bindings"
+members_table = "sre_bot_incident_members"
 # Most incident items a whole-table read (the legacy upgrade job) returns; past it the read fails.
 full_read_max_items = 10000
 # Most revision-guarded writes one report timeline update (the 💾 capture) makes, each from
@@ -368,6 +369,13 @@ initial_status = "Open"
 # The incident roles whose holders may turn an incident's security flag off, which lets more people
 # see it (decisions/incident-coordination.md). The declarer may when nobody holds any of them.
 security_flag_change_roles = ["incident_commander"]
+# Incident membership (decisions/incident-coordination.md, Members): whether a member sees their
+# security incident and members can be added with /sre incident members (a release toggle, off
+# until people are populated in production); which role holders may add and remove members (the
+# declarer when nobody holds one); and how many members an incident may have added by hand.
+members_enabled = false
+member_change_roles = ["incident_commander"]
+members_max_added = 50
 # The conversation an incident declared as a security incident gets: "public", or "private", which
 # only invited people can find and read and whose announcement names no title, product or channel.
 # Private needs the bot's groups:write, groups:read and groups:history Slack scopes.

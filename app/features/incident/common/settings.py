@@ -40,7 +40,7 @@ class IncidentCoreSettings(ConfigurationSlice):
     """Table names of the incident record, the system that hosts new incidents, and the shared document ids.
 
     Keys of [incident_core]:
-        incidents_table, timeline_table, status_updates_table, bindings_table, full_read_max_items,
+        incidents_table, timeline_table, status_updates_table, bindings_table, members_table, full_read_max_items,
         timeline_update_attempts, conversation_name_attempts, dev_conversation_names,
         offered_severities, time_zone, security_incident_ai, new_incident_system (absent: unset).
 
@@ -63,6 +63,10 @@ class IncidentCoreSettings(ConfigurationSlice):
     bindings_table: str = Field(
         default="sre_bot_incident_bindings",
         description="Records table holding the places each incident is bound to, one item per binding.",
+    )
+    members_table: str = Field(
+        default="sre_bot_incident_members",
+        description="Records table holding the members added by hand to each incident, one item per member.",
     )
     full_read_max_items: int = Field(
         default=10000,

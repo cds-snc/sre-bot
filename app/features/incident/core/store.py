@@ -16,12 +16,15 @@ go out in the one update that carries the field change.
 timeline table, in the layout of ``adapters/timeline_items.py``.
 ``RecordStatusUpdateStore`` keeps each public status update as its own item in
 the status-updates table, in the layout of ``adapters/status_updates.py``.
+``RecordMemberStore`` keeps each member added by hand as its own item in the
+members table, in the layout of ``adapters/member_items.py``; members by role
+are never stored (decisions/incident-coordination.md, Members).
 
 The stores are async: each Record adapter runs a call's blocking ``RecordStore`` work in one
 ``asyncio.to_thread``. The incident store appends its severity entries inside its own call's thread.
 
 Entry points build the stores per service scope with ``build_incident_store``,
-``build_status_update_store`` and ``build_timeline_store`` in ``core/api.py``, from
+``build_status_update_store``, ``build_timeline_store`` and ``build_member_store`` in ``core/api.py``, from
 the resolved ``RecordStore`` and the incident core settings.
 """
 
@@ -87,6 +90,9 @@ from features.incident.core.adapters.item_upgrade import (
     plan_item_upgrade,
 )
 from features.incident.core.adapters.legacy_items import UnreadableLegacyItem, upgrade_legacy_item
+from features.incident.core.adapters.member_items import PARTITION_ATTRIBUTE as MEMBER_PARTITION
+from features.incident.core.adapters.member_items import SORT_ATTRIBUTE as MEMBER_SORT
+from features.incident.core.adapters.member_items import UnreadableMemberItemError, member_item, parse_member_item
 from features.incident.core.adapters.status_updates import (
     OPTIONAL_ATTRIBUTES,
     PARTITION_ATTRIBUTE,
@@ -112,6 +118,7 @@ from features.incident.core.domain import (
     Incident,
     IncidentBinding,
     IncidentChanges,
+    IncidentMember,
     MessageReference,
     PostmortemMeetingReference,
     ReferenceKind,
@@ -136,6 +143,7 @@ _TIMELINE_STORE_FAILED_MESSAGE = "The incident timeline store is unavailable."
 _STATUS_UPDATE_STORE_FAILED_MESSAGE = "The status update store is unavailable."
 _STATUS_UPDATE_CONFLICT_MESSAGE = "The status update was changed or taken by another writer."
 _STATUS_UPDATE_UNREADABLE_MESSAGE = "A stored status update could not be read."
+_MEMBER_STORE_FAILED_MESSAGE = "The incident members could not be read or written."
 
 
 def incidents_table(name: str) -> RecordTable:
@@ -1632,3 +1640,134 @@ class RecordStatusUpdateStore(StatusUpdateStore):
     async def transition(self, update: StatusUpdate, *, expected_state: StatusUpdateState) -> OperationResult[StatusUpdate]:
         """Replace the stored update with ``update`` while its stored state is ``expected_state``."""
         return await asyncio.to_thread(self._calls.transition, update, expected_state=expected_state)
+
+
+def members_table(name: str) -> RecordTable:
+    """Return the members table declaration; the keys match terraform/dynamodb.tf."""
+    return RecordTable(name=name, key=KeySchema(partition=MEMBER_PARTITION, sort=MEMBER_SORT))
+
+
+class MemberStore(Protocol):
+    """Interface keeping the members added by hand to incidents, one record per member.
+
+    Every write is a single conditional or idempotent write. The methods are awaited; an adapter
+    over a blocking store offloads inside.
+    """
+
+    async def add(self, member: IncidentMember) -> OperationResult[bool]:
+        """Store ``member`` unless the person already is one; True when stored, False when already a member."""
+        ...
+
+    async def get(self, incident_id: str, person_id: str) -> OperationResult[IncidentMember | None]:
+        """The person's membership of the incident in one read; success with ``None`` when they are none."""
+        ...
+
+    async def list_for_incident(self, incident_id: str) -> OperationResult[Sequence[IncidentMember]]:
+        """Every member of the incident added by hand, by person id."""
+        ...
+
+    async def remove(self, incident_id: str, person_id: str) -> OperationResult[None]:
+        """Remove the person's membership; removing one that is not stored is a success."""
+        ...
+
+
+class _RecordMemberStoreCalls:
+    """The member store's blocking work over the records contract; ``RecordMemberStore`` runs each call in a thread."""
+
+    def __init__(self, records: RecordStore, table: RecordTable) -> None:
+        self._records = records
+        self._table = table
+
+    def add(self, member: IncidentMember) -> OperationResult[bool]:
+        result = self._records.put_if_not_exists(self._table, member_item(member))
+        if not result.is_success:
+            return self._failed(result, operation="add", incident_id=member.incident_id)
+        return OperationResult.success(data=result.data is True)
+
+    def get(self, incident_id: str, person_id: str) -> OperationResult[IncidentMember | None]:
+        result = self._records.get(self._table, {MEMBER_PARTITION: incident_id, MEMBER_SORT: person_id})
+        if result.status is OperationStatus.NOT_FOUND:
+            return OperationResult.success(data=None)
+        if not result.is_success:
+            return self._failed(result, operation="get", incident_id=incident_id)
+        if result.data is None:
+            return OperationResult.success(data=None)
+        parsed = self._parsed([result.data], operation="get", incident_id=incident_id)
+        if not parsed.is_success:
+            return _member_unreadable()
+        return OperationResult.success(data=parsed.data[0] if parsed.data else None)
+
+    def list_for_incident(self, incident_id: str) -> OperationResult[Sequence[IncidentMember]]:
+        result = self._records.query(self._table, RecordQuery(partition=incident_id))
+        if not result.is_success:
+            return self._failed(result, operation="list_for_incident", incident_id=incident_id)
+        parsed = self._parsed(result.data or [], operation="list_for_incident", incident_id=incident_id)
+        if not parsed.is_success:
+            return _member_unreadable()
+        return OperationResult.success(data=parsed.data or ())
+
+    def remove(self, incident_id: str, person_id: str) -> OperationResult[None]:
+        result = self._records.delete(self._table, {MEMBER_PARTITION: incident_id, MEMBER_SORT: person_id})
+        if not result.is_success:
+            return self._failed(result, operation="remove", incident_id=incident_id)
+        return OperationResult.success()
+
+    def _parsed(
+        self, items: Sequence[Mapping[str, Any]], *, operation: str, incident_id: str
+    ) -> OperationResult[tuple[IncidentMember, ...]]:
+        try:
+            members = sorted((parse_member_item(item) for item in items), key=lambda member: member.person_id)
+        except UnreadableMemberItemError as exc:
+            logger.error(
+                "incident_member_unreadable",
+                operation=operation,
+                table=self._table.name,
+                incident_id=incident_id,
+                reason=str(exc),
+            )
+            return _member_unreadable()
+        return OperationResult.success(data=tuple(members))
+
+    def _failed(self, result: OperationResult[Any], *, operation: str, incident_id: str) -> OperationResult[Any]:
+        status = result.status
+        if status is OperationStatus.NOT_FOUND:
+            # A missing table is a broken store; NOT_FOUND is never "no such member".
+            status = OperationStatus.PERMANENT_ERROR
+        logger.warning(
+            "incident_member_store_failed",
+            operation=operation,
+            table=self._table.name,
+            status=status.value,
+            error_code=result.error_code,
+            incident_id=incident_id,
+        )
+        return OperationResult.error(
+            status, message=_MEMBER_STORE_FAILED_MESSAGE, error_code=result.error_code, retry_after=result.retry_after
+        )
+
+
+def _member_unreadable[T]() -> OperationResult[T]:
+    return OperationResult.permanent_error(_MEMBER_STORE_FAILED_MESSAGE, ErrorCode.INCIDENT_MEMBER_UNREADABLE)
+
+
+class RecordMemberStore(MemberStore):
+    """Keep members added by hand in the members table through the records contract, each call off the event loop."""
+
+    def __init__(self, records: RecordStore, table: RecordTable) -> None:
+        self._calls = _RecordMemberStoreCalls(records, table)
+
+    async def add(self, member: IncidentMember) -> OperationResult[bool]:
+        """Store ``member`` unless the person already is one."""
+        return await asyncio.to_thread(self._calls.add, member)
+
+    async def get(self, incident_id: str, person_id: str) -> OperationResult[IncidentMember | None]:
+        """The person's membership of the incident, or ``None``."""
+        return await asyncio.to_thread(self._calls.get, incident_id, person_id)
+
+    async def list_for_incident(self, incident_id: str) -> OperationResult[Sequence[IncidentMember]]:
+        """Every member of the incident added by hand, by person id."""
+        return await asyncio.to_thread(self._calls.list_for_incident, incident_id)
+
+    async def remove(self, incident_id: str, person_id: str) -> OperationResult[None]:
+        """Remove the person's membership; an absent one is a success."""
+        return await asyncio.to_thread(self._calls.remove, incident_id, person_id)

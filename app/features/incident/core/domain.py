@@ -370,10 +370,13 @@ class IncidentViewer:
     Attributes:
         may_read: May read incidents that are not restricted.
         may_read_restricted: May also read restricted ones; grants nothing without ``may_read``.
+        is_member: Is a member of the incident asked about, which opens it when restricted; grants nothing
+            without ``may_read``.
     """
 
     may_read: bool = False
     may_read_restricted: bool = False
+    is_member: bool = False
 
 
 def is_restricted(incident: Incident) -> bool:
@@ -386,7 +389,7 @@ def can_view(incident: Incident, viewer: IncidentViewer) -> bool:
 
     The one policy every read path calls (decisions/incident-coordination.md).
     """
-    return viewer.may_read and (viewer.may_read_restricted or not is_restricted(incident))
+    return viewer.may_read and (viewer.may_read_restricted or viewer.is_member or not is_restricted(incident))
 
 
 class ReferenceKind(StrEnum):
@@ -1012,3 +1015,37 @@ class AttendeeBusy:
     def known(self) -> bool:
         """Whether the calendar answered for this person."""
         return self.busy is not None
+
+
+class MemberSource(StrEnum):
+    """Why a stored member is one; only hand additions are stored today."""
+
+    ADDED = "added"
+
+
+@dataclass(frozen=True)
+class IncidentMember:
+    """A person made a member of an incident by hand.
+
+    Attributes:
+        incident_id: The incident (its root's, once incidents are coordinated).
+        person_id: The member's person id.
+        source: Why they are a member.
+        added_by: The person id of who added them.
+        added_at: When they were added; timezone-aware.
+    """
+
+    incident_id: str
+    person_id: str
+    source: MemberSource
+    added_by: str
+    added_at: datetime
+
+    def __post_init__(self) -> None:
+        for name in ("incident_id", "person_id", "added_by"):
+            if not getattr(self, name):
+                raise ValueError(f"an incident member needs a non-empty {name}")
+        if not isinstance(self.source, MemberSource):
+            raise ValueError(f"source must be a MemberSource member, got {self.source!r}")
+        if self.added_at.utcoffset() is None:
+            raise ValueError("added_at must be timezone-aware")

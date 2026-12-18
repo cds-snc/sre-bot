@@ -97,3 +97,26 @@ async def test_another_systems_reference_makes_no_call(stub: Any, adapter: Slack
 
     stub.writes.chat_postMessage.assert_not_called()
     stub.reads.conversations_info.assert_not_called()
+
+
+async def test_remove_kicks_one_account_on_the_write_handle(stub: Any, adapter: SlackIncidentConversation) -> None:
+    """One conversations.kick naming the channel and the user."""
+    assert (await adapter.remove(OPEN, "U1")).is_success
+
+    stub.writes.conversations_kick.assert_awaited_once_with(channel="C0OPEN", user="U1")
+
+
+@pytest.mark.parametrize("code", ["not_in_channel", "cant_kick_self"])
+async def test_a_removal_slack_reports_as_already_done_succeeds(stub: Any, adapter: SlackIncidentConversation, code: str) -> None:
+    """The account is not in the conversation, or is the bot itself: nothing to remove."""
+    stub.writes.conversations_kick.side_effect = stub.error(code)
+
+    assert (await adapter.remove(OPEN, "U1")).is_success
+
+
+@pytest.mark.parametrize("code", ["restricted_action", "enterprise_is_restricted", "leave_failed"])
+async def test_a_removal_the_workspace_refuses_is_a_failure(stub: Any, adapter: SlackIncidentConversation, code: str) -> None:
+    """A workspace preference or an organisation rule keeps the account in; the caller tells whoever asked."""
+    stub.writes.conversations_kick.side_effect = stub.error(code)
+
+    assert not (await adapter.remove(OPEN, "U1")).is_success

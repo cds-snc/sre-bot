@@ -43,6 +43,7 @@ _UPGRADE_KEYS = {"upgrade_mode": "off", "upgrade_interval_minutes": 30, "upgrade
 _REBUILD_KEYS = {"list_rebuild_mode": "off", "list_rebuild_schedule": "07:00", "list_rebuild_lease_ttl_seconds": 600}
 _DECLARE_KEYS = {"initial_status": "Open"}
 _SECURITY_KEYS = {"security_flag_change_roles": ["incident_commander"], "security_incident_conversation": "public"}
+_MEMBER_KEYS = {"members_enabled": False, "member_change_roles": ["incident_commander"], "members_max_added": 50}
 _API_KEYS = {"api_page_size_default": 50, "api_page_size_max": 200}
 _CARD_KEYS = {"card_lookup_messages": 50, "card_refresh_attempts": 3}
 _NUDGE_KEYS = {"stale_nudge_schedule": "16:00", "stale_after_days": 14, "stale_nudge_lease_ttl_seconds": 1800}
@@ -75,6 +76,7 @@ def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             *_SUMMARY_KEYS,
             *_API_KEYS,
             *_CARD_KEYS,
+            *_MEMBER_KEYS,
             *_FIELDS,
         )
     ):
@@ -97,6 +99,7 @@ def test_base_declares_every_id_empty_and_the_upgrade_keys_at_their_defaults() -
         **_REBUILD_KEYS,
         **_API_KEYS,
         **_CARD_KEYS,
+        **_MEMBER_KEYS,
     }
     assert "incident" not in base
 

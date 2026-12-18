@@ -57,6 +57,7 @@ _POLICY = "decided by can_view, or by the conversation the command was run in"
 _FOUND_FIRST = "the incident was found from the conversation first"
 _OWN_VIEW = "the id comes from a view the bot opened in the incident's conversation, and Slack signs the request"
 _NOT_SHOWN = "shows the incident to nobody outside its own conversation"
+_MEMBERS = "reads the member records of an incident its caller already holds, never an incident"
 
 _ALLOWED = {
     "features/incident/core/api.py::find_incident_for_conversation::find_by_conversation": _POLICY,
@@ -80,6 +81,10 @@ _ALLOWED = {
     "features/incident/comms/service/approval.py::approve_status_update::list_for_incident": _OWN_VIEW,
     "features/incident/comms/service/approval.py::approve_status_update::latest": _OWN_VIEW,
     "features/incident/comms/service/publication.py::_read_approved::list_for_incident": _OWN_VIEW,
+    "features/incident/response/service/members.py::is_member::get": _MEMBERS,
+    "features/incident/response/service/members.py::roster::list_for_incident": _MEMBERS,
+    "features/incident/response/service/members.py::additions::list_for_incident": _MEMBERS,
+    "features/incident/response/entrypoints/slack_members.py::_shown::list_for_incident": _MEMBERS,
 }
 
 

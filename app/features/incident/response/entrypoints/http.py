@@ -3,30 +3,36 @@
 Every route authenticates its caller through the Authenticator and requires ``incident.read`` through
 the Authorizer; a refusal is raised as OperationFailed and the host renders the problem
 (decisions/dependency-injection.md, decisions/authorization.md). A security incident also needs
-``incident.read_restricted``, checked by the read service on the incident itself: without it the
-incident answers the same 404 as one that does not exist (decisions/errors-and-http.md).
+``incident.read_restricted``, or membership of the incident, both checked by the read service on the
+incident itself: without either the incident answers the same 404 as one that does not exist
+(decisions/errors-and-http.md, decisions/incident-coordination.md). A caller is a member only once
+they resolve to a person, which an HTTP caller does not yet, so membership opens nothing here until
+the entry point resolves its callers.
 
-The answer names no person: the record holds Slack user ids without their workspace, which a caller
-outside Slack cannot resolve. TODO(TASK-165.2.7) adds the roles and the members as person references.
+A single incident's answer names its roles and members as person references: a person id with a
+link status, never a platform user id, an email or a name (decisions/people-and-accounts.md).
 """
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Annotated, Any, NoReturn
+from typing import Annotated, Any, Literal, NoReturn
 
 import svcs
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
+from capabilities.people.api import Person
 from contracts.http import OperationFailed, problem_responses
 from contracts.operations import ErrorCode, OperationResult, OperationStatus
 from contracts.records import RecordStore
 from contracts.security import ActorReference, Authenticator, Authorizer
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
-from features.incident.core.api import Incident, IncidentStore, ResourceReference, build_incident_store
-from features.incident.response.service.read import PageSizes, RestrictedCheck, get_visible, list_visible
+from features.incident.core.api import Incident, IncidentStore, ResourceReference, build_incident_store, build_member_store
+from features.incident.response import providers
+from features.incident.response.service.members import DECLARER, IncidentMembers, RoleHolder, Roster
+from features.incident.response.service.read import MemberCheck, PageSizes, RestrictedCheck, get_visible, list_visible
 from features.incident.response.settings import get_incident_response_settings
 
 READ_PERMISSION = "incident.read"
@@ -82,6 +88,36 @@ async def get_incident_store(services: svcs.fastapi.DepContainer) -> IncidentSto
     )
 
 
+async def get_incident_members(services: svcs.fastapi.DepContainer) -> IncidentMembers:
+    """The incident members on the request's service container: people, the member store and the configured switch."""
+    records = await services.aget(RecordStore)
+    systems = await services.aget(ConfiguredSystems)
+    return IncidentMembers(
+        providers.people(services),
+        build_member_store(records, get_incident_core_settings()),
+        slack_tenant=systems.tenants().get(WorkplaceSystem.SLACK),
+        enabled=get_incident_response_settings().members_enabled,
+    )
+
+
+Members = Annotated[IncidentMembers, Depends(get_incident_members)]
+
+
+def member_check(actor: Annotated[ActorReference, Depends(reading_actor)], members: Members) -> MemberCheck:
+    """Ask, per security incident, whether the caller is a member; the caller is resolved to a person once, when first needed."""
+    resolved: list[Person | None] = []
+
+    async def is_member(incident: Incident) -> bool:
+        if not members.enabled:
+            return False
+        if not resolved:
+            found = await members.caller(actor)
+            resolved.append(found.data if found.is_success else None)
+        return await members.is_member(incident, resolved[0])
+
+    return is_member
+
+
 def page_sizes() -> PageSizes:
     """The listing's default and largest page, read now."""
     settings = get_incident_response_settings()
@@ -90,6 +126,7 @@ def page_sizes() -> PageSizes:
 
 Incidents = Annotated[IncidentStore, Depends(get_incident_store)]
 MayReadRestricted = Annotated[RestrictedCheck, Depends(restricted_check)]
+IsMember = Annotated[MemberCheck, Depends(member_check)]
 
 
 class ResourceResponse(BaseModel):
@@ -125,6 +162,47 @@ class IncidentResponse(BaseModel):
     video_call: ResourceResponse | None = Field(description="The incident's video call, or null when it has none.")
     postmortem_meeting: ResourceResponse | None = Field(description="The postmortem meeting, or null when none is booked.")
     external_case: ResourceResponse | None = Field(description="The case in an external system, or null when there is none.")
+
+
+class PersonReferenceResponse(BaseModel):
+    """A person named by the incident, as a reference only: their person id, or why there is none."""
+
+    status: Literal["linked", "unlinked", "unavailable"] = Field(
+        description="linked: person_id names the person; unlinked: the account holding it is linked to no person; "
+        "unavailable: who holds it could not be read just now."
+    )
+    person_id: str | None = Field(description="The person's id when linked, otherwise null.")
+
+
+class IncidentRolesResponse(BaseModel):
+    """Who holds each incident role and who declared the incident; null when a role is not held."""
+
+    incident_commander: PersonReferenceResponse | None = Field(description="The incident commander, or null.")
+    operations_lead: PersonReferenceResponse | None = Field(description="The operations lead, or null.")
+    communications_lead: PersonReferenceResponse | None = Field(description="The communications lead, or null.")
+    policy_lead: PersonReferenceResponse | None = Field(description="The policy lead, or null.")
+    postmortem_owner: PersonReferenceResponse | None = Field(description="The postmortem owner, or null.")
+    declared_by: PersonReferenceResponse | None = Field(description="Who declared the incident.")
+
+
+class MemberResponse(BaseModel):
+    """One member of the incident: a person who holds a role on it or was added to it."""
+
+    person_id: str = Field(description="The member's person id.")
+    roles: Sequence[str] = Field(
+        description="The roles they hold: incident_commander, operations_lead, communications_lead, policy_lead, "
+        "postmortem_owner, and declared_by for who declared it; empty for a member added by hand only."
+    )
+    added: bool = Field(description="Whether they were added to the incident by hand.")
+
+
+class IncidentDetailResponse(IncidentResponse):
+    """One incident with its roles and members."""
+
+    roles: IncidentRolesResponse = Field(description="The incident's roles as person references.")
+    members: Sequence[MemberResponse] = Field(
+        description="The incident's members by person id; empty while incident membership is not switched on."
+    )
 
 
 class IncidentListResponse(BaseModel):
@@ -179,6 +257,25 @@ def _incident(incident: Incident) -> IncidentResponse:
     )
 
 
+def _holder(holder: RoleHolder | None) -> PersonReferenceResponse | None:
+    if holder is None:
+        return None
+    return PersonReferenceResponse(status=holder.status.value, person_id=holder.person_id)
+
+
+def _detail(incident: Incident, roster: Roster) -> IncidentDetailResponse:
+    roles = IncidentRolesResponse(
+        incident_commander=_holder(roster.roles.get("incident_commander")),
+        operations_lead=_holder(roster.roles.get("operations_lead")),
+        communications_lead=_holder(roster.roles.get("communications_lead")),
+        policy_lead=_holder(roster.roles.get("policy_lead")),
+        postmortem_owner=_holder(roster.roles.get("postmortem_owner")),
+        declared_by=_holder(roster.roles.get(DECLARER)),
+    )
+    members = [MemberResponse(person_id=m.person_id, roles=list(m.roles), added=m.added) for m in roster.members]
+    return IncidentDetailResponse(**_incident(incident).model_dump(), roles=roles, members=members)
+
+
 router = APIRouter(
     prefix="/api/v1/incidents",
     tags=[TAG],
@@ -199,12 +296,15 @@ router = APIRouter(
 async def list_incidents(
     incidents: Incidents,
     may_read_restricted: MayReadRestricted,
+    is_member: IsMember,
     sizes: Annotated[PageSizes, Depends(page_sizes)],
     page_size: Annotated[int | None, Query(description="Incidents on the page; the configured default when absent.")] = None,
     page_token: Annotated[str | None, Query(description="The next_page_token of the previous page.")] = None,
 ) -> IncidentListResponse:
     """One page of open incidents."""
-    page = _data(await list_visible(incidents, may_read_restricted, sizes, page_size=page_size, page_token=page_token))
+    page = _data(
+        await list_visible(incidents, may_read_restricted, sizes, page_size=page_size, page_token=page_token, is_member=is_member)
+    )
     return IncidentListResponse(
         incidents=[_incident(incident) for incident in page.incidents], next_page_token=page.next_page_token
     )
@@ -213,13 +313,19 @@ async def list_incidents(
 @router.get(
     "/{incident_id}",
     summary="Read an incident",
-    description="The incident, open or closed. One the caller may not see answers the same 404 as one that does not exist.",
+    description=(
+        "The incident, open or closed, with its roles and members as person references. "
+        "One the caller may not see answers the same 404 as one that does not exist."
+    ),
     responses=problem_responses(404),
 )
 async def get_incident(
     incident_id: Annotated[str, Path(description="The incident's id.", max_length=_INCIDENT_ID_MAX_LENGTH)],
     incidents: Incidents,
     may_read_restricted: MayReadRestricted,
-) -> IncidentResponse:
-    """One incident."""
-    return _incident(_data(await get_visible(incidents, incident_id, may_read_restricted)))
+    is_member: IsMember,
+    members: Members,
+) -> IncidentDetailResponse:
+    """One incident, its roles and its members."""
+    incident = _data(await get_visible(incidents, incident_id, may_read_restricted, is_member=is_member))
+    return _detail(incident, _data(await members.roster(incident)))

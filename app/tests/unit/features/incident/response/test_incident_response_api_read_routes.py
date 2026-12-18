@@ -4,10 +4,13 @@ The app mounts the incident.response plugin's routes through its register_routes
 the host problem handler. Its lifespan registers a static authenticator and an authorizer: the host's
 over the permissions the plugin declares and no role (what a deployment runs until one is configured),
 or a static one granting the named permissions. The store dependency is replaced by an in-memory
-store. Assertions cover the success bodies, every documented refusal, and that a hidden incident's
-answer cannot be told from a missing one's.
+store, and the members dependency by IncidentMembers over StubPeople and an in-memory member store
+(switched off unless a case turns it on). Assertions cover the success bodies, every documented
+refusal, that a hidden incident's answer cannot be told from a missing one's, and that roles and
+members are named by person id only.
 """
 
+import asyncio
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -20,16 +23,25 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from contracts.operations import ErrorCode, OperationResult
-from contracts.security import Authenticator, Authorizer
+from contracts.security import Authenticator, Authorizer, slack_actor_reference
 from contracts.workplace import WorkplaceSystem
 from features.incident.common.vocabulary import IncidentStatus, Severity
 from features.incident.core.adapters.in_memory import InMemoryIncidentStore
-from features.incident.core.api import Incident, ReportReference
+from features.incident.core.api import Incident, IncidentMember, MemberSource, ReportReference
+from features.incident.core.store import RecordMemberStore, members_table
 from features.incident.response import plugin
-from features.incident.response.entrypoints.http import READ_PERMISSION, READ_RESTRICTED_PERMISSION, get_incident_store
+from features.incident.response.entrypoints.http import (
+    READ_PERMISSION,
+    READ_RESTRICTED_PERMISSION,
+    get_incident_members,
+    get_incident_store,
+)
+from features.incident.response.service.members import IncidentMembers
+from infrastructure.records.in_memory import InMemoryRecordStore
 from server.problems import install_problem_handler
 from server.security.authorizer import HostAuthorizer
 from tests.factories.incident import declared_incident, incident_on, incident_store_with
+from tests.factories.people import SLACK_TENANT, StubPeople
 from tests.fixtures.static_authenticator import FAKE_USER_ACTOR, FAKE_USER_TOKEN, StaticAuthenticator
 from tests.fixtures.static_authorizer import StaticAuthorizer
 
@@ -48,10 +60,20 @@ def _granting(*permissions: str) -> StaticAuthorizer:
     return StaticAuthorizer([(FAKE_USER_ACTOR, permission) for permission in permissions])
 
 
-def _app(store: InMemoryIncidentStore, authorizer: Authorizer) -> FastAPI:
+def _members(people: StubPeople | None = None, *, enabled: bool = False) -> tuple[IncidentMembers, RecordMemberStore]:
+    stored = RecordMemberStore(InMemoryRecordStore(), members_table("members"))
+    return IncidentMembers(people or StubPeople(), stored, slack_tenant=SLACK_TENANT, enabled=enabled), stored
+
+
+def _app(
+    store: InMemoryIncidentStore,
+    authorizer: Authorizer,
+    members: IncidentMembers | None = None,
+    authenticator: Authenticator | None = None,
+) -> FastAPI:
     @svcs.fastapi.lifespan
     async def lifespan(app: FastAPI, registry: svcs.Registry) -> AsyncGenerator[None]:
-        registry.register_value(Authenticator, StaticAuthenticator())
+        registry.register_value(Authenticator, authenticator or StaticAuthenticator())
         registry.register_value(Authorizer, authorizer)
         yield
 
@@ -59,6 +81,8 @@ def _app(store: InMemoryIncidentStore, authorizer: Authorizer) -> FastAPI:
     install_problem_handler(app)
     plugin.register_routes(app)
     app.dependency_overrides[get_incident_store] = lambda: store
+    resolved_members = members or _members()[0]
+    app.dependency_overrides[get_incident_members] = lambda: resolved_members
     return app
 
 
@@ -136,6 +160,15 @@ def test_an_incident_is_read_with_stable_codes_and_typed_references() -> None:
         "video_call": None,
         "postmortem_meeting": None,
         "external_case": None,
+        "roles": {
+            "incident_commander": None,
+            "operations_lead": None,
+            "communications_lead": None,
+            "policy_lead": None,
+            "postmortem_owner": None,
+            "declared_by": {"status": "unlinked", "person_id": None},
+        },
+        "members": [],
     }
 
 
@@ -233,6 +266,84 @@ def test_the_openapi_document_describes_both_operations_and_every_field() -> Non
         assert operation["tags"] == ["incidents"]
         assert operation["summary"].strip() and operation["description"].strip()
         assert operation["security"] == [{"HTTPBearer": []}]
-    for name in ("IncidentResponse", "IncidentListResponse", "ResourceResponse"):
+    for name in (
+        "IncidentResponse",
+        "IncidentDetailResponse",
+        "IncidentListResponse",
+        "ResourceResponse",
+        "IncidentRolesResponse",
+        "PersonReferenceResponse",
+        "MemberResponse",
+    ):
         for field, schema in document["components"]["schemas"][name]["properties"].items():
             assert schema.get("description", "").strip(), f"{name}.{field}"
+
+
+SLACK_TOKEN = "slack-member-token"
+SLACK_ACTOR = slack_actor_reference(team_id="T0TEAM", user_id="U0CMD")
+
+
+def _security_incident() -> Incident:
+    return replace(declared_incident("i-1", security_incident=True), declared_by="U0DECLARER", incident_commander="U0CMD")
+
+
+async def _added(stored: RecordMemberStore, person: str) -> None:
+    await stored.add(IncidentMember("i-1", person, MemberSource.ADDED, person, datetime(2026, 12, 18, tzinfo=UTC)))
+
+
+def test_roles_and_members_are_named_by_person_id_never_by_slack_id() -> None:
+    """The commander's account is linked to alice; erin was added; the declarer's account is linked to no one."""
+    people = StubPeople()
+    alice = people.add("alice", "U0CMD")
+    erin = people.add("erin", "U0ERIN")
+    members, stored = _members(people, enabled=True)
+    asyncio.run(_added(stored, erin.id))
+    store = incident_store_with(replace(_security_incident(), security_incident=False))
+
+    with TestClient(_app(store, _granting(READ_PERMISSION), members)) as client:
+        response = client.get(f"{PREFIX}/i-1", headers=AUTH)
+
+    body = response.json()
+    assert body["roles"]["incident_commander"] == {"status": "linked", "person_id": alice.id}
+    assert body["roles"]["declared_by"] == {"status": "unlinked", "person_id": None}
+    assert body["roles"]["policy_lead"] is None
+    assert sorted(body["members"], key=lambda member: member["person_id"]) == sorted(
+        [
+            {"person_id": alice.id, "roles": ["incident_commander"], "added": False},
+            {"person_id": erin.id, "roles": [], "added": True},
+        ],
+        key=lambda member: member["person_id"],
+    )
+    assert "U0CMD" not in response.text and "U0DECLARER" not in response.text and "U0ERIN" not in response.text
+
+
+def test_an_http_caller_is_no_member_until_the_entry_point_resolves_people() -> None:
+    """A caller whose issuer is not Slack resolves to no person, so a role held elsewhere opens nothing: 404."""
+    people = StubPeople()
+    people.add("alice", "U0CMD")
+    members, _ = _members(people, enabled=True)
+
+    with TestClient(_app(incident_store_with(_security_incident()), _granting(READ_PERMISSION), members)) as client:
+        response = client.get(f"{PREFIX}/i-1", headers=AUTH)
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize(("enabled", "status", "listed"), [(True, 200, ["i-1"]), (False, 404, [])])
+def test_a_caller_resolved_to_a_member_reads_and_lists_the_security_incident_only_when_switched_on(
+    enabled: bool, status: int, listed: list[str]
+) -> None:
+    """A caller who is the commander's person sees the security incident with incident.read alone, while members are on."""
+    people = StubPeople()
+    people.add("alice", "U0CMD")
+    members, _ = _members(people, enabled=enabled)
+    authorizer = StaticAuthorizer([(SLACK_ACTOR, READ_PERMISSION)])
+    authenticator = StaticAuthenticator({SLACK_TOKEN: SLACK_ACTOR})
+    headers = {"Authorization": f"Bearer {SLACK_TOKEN}"}
+
+    with TestClient(_app(incident_store_with(_security_incident()), authorizer, members, authenticator)) as client:
+        read = client.get(f"{PREFIX}/i-1", headers=headers)
+        page = client.get(PREFIX, headers=headers).json()
+
+    assert read.status_code == status
+    assert [incident["id"] for incident in page["incidents"]] == listed
