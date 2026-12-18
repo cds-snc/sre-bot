@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from slack_bolt import BoltResponse
+from slack_sdk.errors import SlackApiError
 
 from .conftest import (
     CHANNEL_ID,
@@ -139,6 +140,77 @@ def test_webhook_admin_create_submission_stores_the_webhook_and_tells_the_channe
     assert (private["channel"], private["user"]) == (OTHER_CHANNEL, USER_ID)
     assert private["text"].endswith(f"/hook/{webhook_id}")
     assert listed(webhook_admin_surface.open("webhooks list"), ["notify prod alerts"]) == ["notify prod alerts"]
+
+
+def _channel(**flags: bool) -> dict[str, Any]:
+    """A ``conversations.info`` answer for the chosen channel with the given flags."""
+    return {"ok": True, "channel": {"id": OTHER_CHANNEL, **flags}}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _channel(is_private=True, is_member=False),
+        _channel(is_im=True),
+        _channel(is_mpim=True, is_private=True),
+        _channel(is_archived=True, is_member=True),
+        SlackApiError("refused", {"ok": False, "error": "channel_not_found"}),
+    ],
+    ids=["private-not-member", "dm", "group-dm", "archived", "unreadable"],
+)
+def test_webhook_admin_create_refuses_a_channel_the_bot_cannot_post_in_before_storing_anything(
+    webhook_admin_surface: WebhookAdminSurface, answer: dict[str, Any] | SlackApiError
+) -> None:
+    """A channel the bot cannot post in stores no webhook, joins nothing and tells the creator by direct message.
+
+    The direct message is asserted by the channel it names and by its pointer to add the bot.
+    """
+    client = webhook_admin_surface.slack.client
+    client.replies["conversations_info"] = answer
+
+    response = submit_create_form(webhook_admin_surface, name="notify prod alerts", channel=OTHER_CHANNEL)
+
+    assert (response.status, response.body) == (200, "")
+    assert webhook_admin_surface.records.ids() == []
+    assert client.calls_to("conversations_join") == []
+    assert client.calls_to("chat_postEphemeral") == []
+    (told,) = webhook_admin_surface.posts()
+    assert told["channel"] == USER_ID
+    assert f"<#{OTHER_CHANNEL}>" in told["text"] and "add the SRE bot" in told["text"]
+
+
+def test_webhook_admin_create_refuses_a_public_channel_whose_join_slack_refuses(
+    webhook_admin_surface: WebhookAdminSurface,
+) -> None:
+    """A join Slack refuses (here for the channel's type) stores no webhook and tells the creator."""
+    client = webhook_admin_surface.slack.client
+    client.replies["conversations_info"] = _channel(is_private=False, is_member=False)
+    client.replies["conversations_join"] = SlackApiError(
+        "refused", {"ok": False, "error": "method_not_supported_for_channel_type"}
+    )
+
+    submit_create_form(webhook_admin_surface, name="notify prod alerts", channel=OTHER_CHANNEL)
+
+    assert webhook_admin_surface.records.ids() == []
+    (told,) = webhook_admin_surface.posts()
+    assert told["channel"] == USER_ID
+
+
+def test_webhook_admin_create_in_a_private_channel_the_bot_is_in_does_not_join_and_answers_as_usual(
+    webhook_admin_surface: WebhookAdminSurface,
+) -> None:
+    """A private channel that already has the bot gets the webhook, the announcement and the creator's URL, with no join."""
+    client = webhook_admin_surface.slack.client
+    client.replies["conversations_info"] = _channel(is_private=True, is_member=True)
+
+    submit_create_form(webhook_admin_surface, name="notify prod alerts", channel=OTHER_CHANNEL)
+
+    (webhook_id,) = webhook_admin_surface.records.ids()
+    assert client.calls_to("conversations_join") == []
+    (announced,) = webhook_admin_surface.posts()
+    assert announced["channel"] == OTHER_CHANNEL
+    (private,) = client.calls_to("chat_postEphemeral")
+    assert private["text"].endswith(f"/hook/{webhook_id}")
 
 
 def test_webhook_admin_create_keeps_the_preselected_channel(webhook_admin_surface: WebhookAdminSurface) -> None:

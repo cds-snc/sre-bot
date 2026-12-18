@@ -66,6 +66,7 @@ def test_create_webhook_with_existing_webhook(create_webhook_mock, logger_mock):
     view = helper_generate_view("foo")
     body = {"user": {"id": "user", "team_id": "T0TENANT"}}
     client = MagicMock()
+    client.conversations_info.return_value = {"ok": True, "channel": {"id": "channel", "is_member": True}}
     say = MagicMock()
     bound_logger = MagicMock()
     logger_mock.bind.return_value = bound_logger
@@ -107,6 +108,7 @@ def test_create_webhook_with_creation_error(create_webhook_mock, logger_mock):
     view = helper_generate_view("foo")
     body = {"user": {"id": "user", "team_id": "T0TENANT"}}
     client = MagicMock()
+    client.conversations_info.return_value = {"ok": True, "channel": {"id": "channel", "is_member": True}}
     say = MagicMock()
     bound_logger = MagicMock()
     logger_mock.bind.return_value = bound_logger

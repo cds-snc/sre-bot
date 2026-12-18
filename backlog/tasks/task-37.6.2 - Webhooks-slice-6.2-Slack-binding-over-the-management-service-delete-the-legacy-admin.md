@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:49:00Z'
-updated_date: '2026-12-11T01:19:00Z'
+updated_date: '2026-12-18T20:58:00Z'
 labels:
   - migration
   - webhooks
@@ -76,4 +76,6 @@ Change notice: developer notice: management is in the API and Slack is one inter
 2026-12-10 (human-approved, per-team scope): waits TASK-37.6.3 (row 22.6h). Product teams self-serve today only through the legacy Slack create this task deletes, and /api/v1/webhooks is held by one global admin role, so the deletion waits until an owner team can manage its own webhooks. The Slack binding's create and changes then use the owner-scoped permission, not webhooks.admin.
 
 2026-12-11 (TASK-37.6.4): the legacy create writes the instance shape and the legacy create and toggle are audited (capabilities/webhooks/domain/legacy_admin.py, record_legacy_admin_change in service.py, the legacy surface harness's scope opener); delete them with the legacy admin, and the 2026-12-09 rerun for records the legacy create writes is no longer needed. The Slack binding builds its AuditCaller with contracts.security.slack_actor_reference.
+
+From the legacy webhook create fix (2026-12-18): the rebuilt Slack binding must check the chosen channel before it creates anything. Read conversations.info first. Refuse an archived channel, and a private channel, DM or group DM the bot is not in. Join a public channel only when the bot is not already in it, and refuse if the join fails. Tell the creator, and only then create. The legacy handler crashed on conversations.join after the webhook was saved.
 <!-- SECTION:NOTES:END -->

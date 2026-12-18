@@ -2,6 +2,7 @@
 
 import re
 
+from slack_sdk.errors import SlackApiError
 from structlog import get_logger
 
 from capabilities.webhooks.api import CREATE_ACTION, record_legacy_admin_change
@@ -11,6 +12,36 @@ from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from modules.slack import webhooks
 
 logger = get_logger()
+
+CHANNEL_REFUSED_TEXT = (
+    "I can't post in <#{channel}>, so no webhook was created. Pick a public channel, or add the SRE bot to"
+    " the private channel first, then create the webhook again."
+)
+
+
+def _channel_refusal(client, channel: str) -> str | None:
+    """Why the bot cannot post in ``channel``, or ``None`` once it can (joining a public channel it is not in).
+
+    Slack's ``conversations.join`` joins public channels only and answers
+    ``method_not_supported_for_channel_type`` for a private channel, a DM or a group DM, so the channel
+    is read first: an archived channel, or a private one the bot is not in, is refused before any
+    webhook is created.
+    """
+    try:
+        info = client.conversations_info(channel=channel).get("channel") or {}
+    except SlackApiError as exc:
+        return str(exc.response.get("error") or "conversations_info_failed")
+    if info.get("is_archived"):
+        return "is_archived"
+    if info.get("is_member"):
+        return None
+    if info.get("is_private") or info.get("is_im") or info.get("is_mpim"):
+        return "not_in_channel"
+    try:
+        client.conversations_join(channel=channel)
+    except SlackApiError as exc:
+        return str(exc.response.get("error") or "conversations_join_failed")
+    return None
 
 
 def handle_create_webhook_action(ack, view, body, client, say, scopes: ServiceScopeOpener):
@@ -35,6 +66,12 @@ def handle_create_webhook_action(ack, view, body, client, say, scopes: ServiceSc
         ack(response_action="errors", errors=errors)
         return
 
+    refusal = _channel_refusal(client, channel)
+    if refusal is not None:
+        log.warning("webhook_creation_channel_refused", channel=channel, slack_error=refusal)
+        client.chat_postMessage(channel=user, text=CHANNEL_REFUSED_TEXT.format(channel=channel))
+        return
+
     with scopes.create_scope() as services:
         tenant = services.get(ConfiguredSystems).tenants()[WorkplaceSystem.SLACK]
     creation = webhooks.create_webhook(channel, user, name, hook_type, tenant=tenant)
@@ -47,7 +84,6 @@ def handle_create_webhook_action(ack, view, body, client, say, scopes: ServiceSc
         1 if id else None,
         error_code=None if id else ErrorCode.CREATE_FAILED,
     )
-    client.conversations_join(channel=channel)
     if id:
         message = f"Webhook created with url: https://sre-bot.cdssandbox.xyz/hook/{id}"
         log.info(
