@@ -137,11 +137,14 @@ def _leased_or_plain(
 
 
 def _when_due(job_name: str, job: Callable[[], None], *, every: timedelta) -> Callable[[], None]:
-    """Return the leased job gated by its due record, so it runs one interval after the fleet's last start.
+    """Return the leased job gated by its due record, so it runs about one interval after the fleet's last start.
 
     The due record `scheduler-due:<job_name>` is a lease of interval - [scheduler]
     lease_hold_margin_seconds that is acquired on a due check and never released: while
-    it lives the job is not due, on any replica, across deploys. A check that acquires it
+    it lives the job is not due, on any replica, across deploys. A run therefore starts
+    at most the margin early and at most one due check late; the margin keeps the
+    whole-second expiry and the replicas' unaligned checks from pushing every run a
+    check later, which would drift the cadence by up to a check per interval. A check that acquires it
     runs the leased job, whose run lease still keeps two runs apart; a run that fails, or
     finds the run lease held, still consumes the interval. An overdue job runs once. A
     store that cannot be read fails closed, so the job is not due (decisions/reliability.md).

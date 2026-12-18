@@ -6,8 +6,9 @@ switch is a configuration-file key, never the environment name.
 """
 
 from functools import lru_cache
+from typing import Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import SettingsConfigDict
 
 from contracts.configuration import ConfigurationSlice
@@ -36,10 +37,20 @@ class SchedulerSettings(ConfigurationSlice):
         ge=1,
         description=(
             "Seconds between due checks of a Tier-2 interval job whose interval is longer: such a job"
-            " runs when its interval has passed since the fleet's last start, recorded in the"
-            " coordination store, so a deploy neither restarts its count nor runs it again."
+            " runs when its interval less lease_hold_margin_seconds has passed since the fleet's last"
+            " start, recorded in the coordination store, so a deploy neither restarts its count nor runs"
+            " it again."
         ),
     )
+
+    @model_validator(mode="after")
+    def _margin_under_due_check(self) -> Self:
+        if self.lease_hold_margin_seconds >= self.due_check_seconds:
+            raise ValueError(
+                f"lease_hold_margin_seconds {self.lease_hold_margin_seconds} must be under due_check_seconds "
+                f"{self.due_check_seconds}: the margin is how early a due job may start"
+            )
+        return self
 
 
 @lru_cache(maxsize=1)

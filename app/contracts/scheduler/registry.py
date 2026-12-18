@@ -50,7 +50,7 @@ class BackgroundJobRegistry(Protocol):
         Tier-1: the first run is one interval after registration, so every deploy
         restarts the count; the next run is counted from the end of the previous one.
         Tier-2 with an interval longer than the scheduler's due check: the job is due
-        one interval after the fleet's last start, recorded in the coordination store,
+        one interval less the lease hold margin after the fleet's last start, recorded in the coordination store,
         and every replica checks it each due check, so a deploy neither restarts the
         count nor runs it again; an overdue job runs once (decisions/reliability.md).
         ``run_at_start`` True asks for one run when the scheduler starts instead, the

@@ -70,7 +70,8 @@ class _Fleet:
         """Register the job on a new replica and return the callable its scheduler would fire."""
         registry = _ScheduleBackgroundJobRegistry(service_scopes=MagicMock())
         registry.register_interval(job_name="people_google_import", every=every, job=job, lease_ttl=lease_ttl)
-        return self.schedule_lib.every.return_value.seconds.do.call_args.args[0]
+        fired: Callable[[], None] = self.schedule_lib.every.return_value.seconds.do.call_args.args[0]
+        return fired
 
     def check_every_minute(self, replicas: list[Callable[[], None]], *, until: timedelta, gap_seconds: float = 1) -> None:
         """Fire each replica's due check once a minute, the second a moment after the first, until START + until."""
@@ -94,6 +95,7 @@ def schedule_lib() -> Iterator[MagicMock]:
 @pytest.fixture
 def clock() -> Iterator[FrozenDateTimeFactory]:
     with freeze_time(START) as frozen:
+        assert isinstance(frozen, FrozenDateTimeFactory)
         yield frozen
 
 
@@ -245,3 +247,21 @@ def test_the_due_check_defaults_to_a_minute() -> None:
 def test_a_due_check_under_a_second_is_rejected(value: Any) -> None:
     with pytest.raises(ConfigurationError, match="greater than or equal to 1"):
         SchedulerSettings(due_check_seconds=value)
+
+
+def test_a_run_never_starts_more_than_the_margin_before_its_interval(fleet: _Fleet) -> None:
+    """A 61-second interval with one replica checking every 60 s: each run starts at least the interval less the margin after the last."""
+    every = timedelta(seconds=61)
+    fleet.check_every_minute([fleet.replica(fleet.recording_job(), every=every, lease_ttl=every)], until=timedelta(minutes=30))
+
+    gaps = [later - earlier for earlier, later in pairwise(fleet.runs)]
+    assert gaps
+    assert min(gaps) >= every - timedelta(seconds=MARGIN)
+    assert max(gaps) <= every + timedelta(seconds=DUE_CHECK)
+
+
+@pytest.mark.parametrize(("margin", "due_check"), [(60, 60), (120, 60)])
+def test_a_hold_margin_not_under_the_due_check_is_rejected(margin: int, due_check: int) -> None:
+    """The margin bounds how early a due job may start; one at or above the due check would let it run every check."""
+    with pytest.raises(ConfigurationError, match="lease_hold_margin_seconds"):
+        SchedulerSettings(lease_hold_margin_seconds=margin, due_check_seconds=due_check)
