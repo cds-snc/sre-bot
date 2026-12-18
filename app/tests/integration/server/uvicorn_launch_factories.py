@@ -1,8 +1,8 @@
 """App factories the uvicorn launch test starts in a subprocess with ``uvicorn --factory``.
 
 Each factory runs the production logging code a real boot runs. ``serving`` serves
-/version over the real pipeline; ``correlated`` adds the request_id middleware and a
-route that logs one event; ``runtime_error`` and ``type_error`` fail inside
+/version over the real pipeline behind the access log middleware; ``correlated`` adds the
+request_id middleware outside it and a route that logs one event; ``runtime_error`` and ``type_error`` fail inside
 the real create_app after the configuration phase's logging setup.
 """
 
@@ -20,7 +20,7 @@ from infrastructure.logging.setup import (
 
 
 def serving() -> FastAPI:
-    """Configure the production pipeline at the level named by LAUNCH_LOG_LEVEL and serve /version."""
+    """Configure the production pipeline at the level named by LAUNCH_LOG_LEVEL and serve /version behind the access log."""
     configure_bootstrap_logging()
     install_uncaught_exception_hook(reported=())
     configure_logging(
@@ -28,12 +28,15 @@ def serving() -> FastAPI:
         LoggingSettings.model_construct(),
         log_level=os.environ.get("LAUNCH_LOG_LEVEL", "INFO"),
     )
+    from server.access_log import AccessLogMiddleware  # noqa: PLC0415 - imported only when this factory runs
+
     app = FastAPI()
 
     @app.get("/version")
     def version() -> dict[str, str]:
         return {"version": "test"}
 
+    app.add_middleware(AccessLogMiddleware, redacted_route_templates=(), user_agent_max_chars=256)
     return app
 
 

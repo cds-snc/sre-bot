@@ -50,3 +50,4 @@ Tickets: TASK-68 (wire or remove the unwired Route53 health check), TASK-53 (the
 - 2026-10-22: the service's health-check grace period exceeds boot time, because the circuit breaker counts failed health checks (TASK-111.16).
 - 2026-11-03: liveness access lines log at DEBUG, never dropped (TASK-28.2).
 - 2026-12-11: the health limit counts in each replica's memory and uses no store (TASK-31.3).
+- 2026-12-18: the liveness rule is applied by the access log middleware on the `http_request_completed` event; uvicorn's access line is off (TASK-232, human).

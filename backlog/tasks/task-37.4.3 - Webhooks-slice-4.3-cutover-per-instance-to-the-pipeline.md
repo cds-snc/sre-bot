@@ -4,7 +4,7 @@ title: 'Webhooks slice 4.3: cutover per instance to the pipeline'
 status: To Do
 assignee: []
 created_date: '2026-11-25T20:48:00Z'
-updated_date: '2026-12-15T21:34:00Z'
+updated_date: '2026-12-18T00:10:00Z'
 labels:
   - migration
   - webhooks
@@ -81,4 +81,6 @@ Change notice: developer notice, no action needed: redelivered SNS messages post
 2026-12-10 (INF-039, TASK-210 plan v2, human-approved): corrects the 2026-12-01 note: an aws_sns instance moves to the pipeline only with a non-empty topic_arns; until then the pipeline applies the sender-account floor (row 22.0a.2: an empty topic_arns no longer means no allowlist). The per-instance flag revert is unchanged.
 
 2026-12-15 (human-approved, doc-11 open decisions, Lane B 2026-12-15 cutover safety, proposals v2): P4. The cutover gate gains an owner (TASK-48.1) and the rejected-delivery capture (TASK-37.4.4): 50 of 105 active instances had no matched traffic in the 2026-12-01 export, so shadow parity cannot be shown for them; they move last, in monitor, after a dated channel notice. Dependencies TASK-37.4.4 and TASK-48.1 added (rows 22.7a, 22.7b).
+
+2026-12-18 (TASK-232): from TASK-232's deploy, /api/v1/hook traffic is on the http_request_completed event instead of uvicorn's access line. A Logs Insights query over /ecs/sre-bot-app that counts both shapes since 2026-11-03: fields @timestamp | filter (logger = "uvicorn.access" and event like "/api/v1/hook") or (event = "http_request_completed" and url.path like "/api/v1/hook") | stats count(*) by bin(1d). The log group keeps 30 days, so the old shape ages out 30 days after that deploy.
 <!-- SECTION:NOTES:END -->

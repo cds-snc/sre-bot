@@ -174,7 +174,7 @@ The bare `/hook/{webhook_id}` is a **durable contract**: its URLs never change a
 
 - Events carry `instance_ref`, the kind id, the protocol and the outcome. No full record and no payload reach Sentinel; `webhook_sent` sends ids, kind and outcome, after a check that no SIEM rule reads the payload fields.
 - **Counters are metrics, not read-modify-write.** Invocation and acknowledgement counts are metrics; the stored `invocation_count` and `acknowledged_count` are not updated by the pipeline. **`acknowledged_count` is approximate.** The incident feature's interim adapter that increments it (`AlertAcknowledgements`, TASK-145.7.10) is tolerated until TASK-37.6.2 replaces the legacy admin surface that displays it.
-- Never logged: the URL token, `Authorization` and signature headers, request bodies. The legacy route meets this rule too: once the record is read it binds `instance_ref` and the mount for every line of the request, and an unknown token's lines name no instance (TASK-217.1); its request path in the access line is TASK-217.2's.
+- Never logged: the URL token, `Authorization` and signature headers, request bodies. The legacy route meets this rule too: once the record is read it binds `instance_ref` and the mount for every line of the request, and an unknown token's lines name no instance (TASK-217.1); its request path on the access event is the route template (TASK-217.2, TASK-232).
 - Alerts on signature-failure spikes, unknown-id sprays, sustained 4xx or 5xx, and dead-lettered items.
 - Events named here: `webhook_unmatched`, `webhook_render_failed`, `webhook_dead_lettered`, `webhook_shadow_result`.
 
@@ -304,3 +304,4 @@ Tolerated until each closes:
 - 2026-12-11: the legacy Slack create writes the instance shape and the legacy create and toggle are audited, the toggle also guarded on the revision it read; replaces the 2026-12-09 acceptance that records created after the upgrade lack an `instance_ref` until TASK-37.6.2 (TASK-37.6.4, human).
 - 2026-12-11: the legacy route, store and Slack admin stop logging the URL token; their lines name `instance_ref`, and the classic Sentinel copy drops it (TASK-217.1, INF-039 Q7, human).
 - 2026-12-14: the SNS sender floor reads the configured accounts plus the organisation's accounts by account group, through a view read on each message; an instance's `topic_arns` cannot name an account outside that list (TASK-210.2, human).
+- 2026-12-18: the legacy route's request path is logged on the `http_request_completed` access event as the route template (TASK-232, human).

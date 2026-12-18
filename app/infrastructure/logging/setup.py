@@ -37,7 +37,6 @@ import structlog
 from structlog.processors import CallsiteParameter
 from structlog.stdlib import BoundLogger
 
-from infrastructure.logging.filters import LivenessAccessFilter, RedactedPathAccessFilter
 from infrastructure.logging.formatters import downgrade_transient_socket_mode_errors, mask_sensitive_data
 from infrastructure.logging.settings import LoggingSettings
 
@@ -266,7 +265,7 @@ def configure_logging(
         for library_logger in _QUIET_LIBRARY_LOGGERS:
             logging.getLogger(library_logger).setLevel(logging.WARNING)
 
-    _route_uvicorn_through_root(logging_settings.redacted_route_templates)
+    _route_uvicorn_through_root()
     logging.captureWarnings(True)
 
     return structlog.stdlib.get_logger()
@@ -279,13 +278,14 @@ _QUIET_LIBRARY_LOGGERS = ("botocore",)
 _UVICORN_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access", "uvicorn.asgi")
 
 
-def _route_uvicorn_through_root(redacted_route_templates: tuple[str, ...]) -> None:
-    """Let uvicorn's loggers propagate to the root handler, redact credential paths and classify liveness access lines.
+def _route_uvicorn_through_root() -> None:
+    """Let uvicorn's loggers propagate to the root handler, and turn its access logger off.
 
     uvicorn installs its own handlers (propagate False) before it imports the app, so
     clearing them here, from the app factory, puts every later uvicorn line in the pipeline.
-    The path filter is replaced on each call, so the loaded [logging] slice's templates win
-    over the bootstrap defaults; it runs before the liveness filter.
+    uvicorn.access keeps no handler and no propagation: uvicorn checks ``hasHandlers()`` for
+    each connection and then writes no access line; the application's access event replaces
+    it (server/access_log.py).
     """
     for name in _UVICORN_LOGGERS:
         uvicorn_logger = logging.getLogger(name)
@@ -293,12 +293,8 @@ def _route_uvicorn_through_root(redacted_route_templates: tuple[str, ...]) -> No
         uvicorn_logger.propagate = True
         uvicorn_logger.setLevel(logging.NOTSET)
     access_logger = logging.getLogger("uvicorn.access")
-    access_logger.filters = [
-        RedactedPathAccessFilter(redacted_route_templates),
-        *(item for item in access_logger.filters if not isinstance(item, RedactedPathAccessFilter)),
-    ]
-    if not any(isinstance(item, LivenessAccessFilter) for item in access_logger.filters):
-        access_logger.addFilter(LivenessAccessFilter())
+    access_logger.filters = []
+    access_logger.propagate = False
 
 
 def configure_bootstrap_logging() -> None:

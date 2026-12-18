@@ -109,8 +109,8 @@ def _stop(process: subprocess.Popen[str]) -> tuple[list[dict[str, Any]], int]:
     return _json_lines(out) + _json_lines(err), process.returncode
 
 
-def _access_lines(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [event for event in events if event["logger"] == "uvicorn.access"]
+def _access_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [event for event in events if event["event"] == "http_request_completed"]
 
 
 def test_missing_environment_is_one_critical_json_line_on_stderr_and_a_non_zero_exit() -> None:
@@ -125,7 +125,8 @@ def test_missing_environment_is_one_critical_json_line_on_stderr_and_a_non_zero_
 
 
 def test_serving_at_info_renders_every_line_as_json_and_keeps_liveness_out() -> None:
-    """Startup, a 404 access line and shutdown are JSON; the /version probe is absent at INFO; SIGTERM logs no error."""
+    """Startup, a 404 access event and shutdown are JSON; the /version probe is absent at INFO; uvicorn writes no
+    access line of its own; SIGTERM logs no error."""
     with _serving("INFO") as (port, process):
         _probe_404(port)
         events, returncode = _stop(process)
@@ -133,20 +134,22 @@ def test_serving_at_info_renders_every_line_as_json_and_keeps_liveness_out() -> 
     # uvicorn re-raises the captured SIGTERM once it has shut down, so the status is the signal.
     assert returncode in {0, -signal.SIGTERM}
     assert any(event["event"].startswith("Finished server process") for event in events)
-    access = _access_lines(events)
-    assert [(line["level"], "/missing" in line["event"]) for line in access] == [("info", True)]
-    assert all("/version" not in line["event"] for line in access)
+    access = _access_events(events)
+    assert [(line["level"], line["url.path"], line["http.response.status_code"]) for line in access] == [
+        ("info", "/missing", 404)
+    ]
+    assert [event for event in events if event["logger"] == "uvicorn.access"] == []
     assert any(event["event"].startswith("Uvicorn running") for event in events)
     assert all(event["timestamp"].endswith("Z") for event in events)
     assert [event for event in events if event["level"] in {"error", "critical"}] == []
 
 
-def test_serving_at_debug_emits_the_liveness_access_line_at_debug() -> None:
-    """With DEBUG enabled the /version probe is emitted as a DEBUG access line instead of being dropped."""
+def test_serving_at_debug_emits_the_liveness_access_event_at_debug() -> None:
+    """With DEBUG enabled the /version probe is emitted as a DEBUG access event instead of being dropped."""
     with _serving("DEBUG") as (_port, process):
         events, _returncode = _stop(process)
 
-    liveness = [line for line in _access_lines(events) if "GET /version" in line["event"]]
+    liveness = [line for line in _access_events(events) if line["url.path"] == "/version"]
     assert liveness
     assert {line["level"] for line in liveness} == {"debug"}
 
@@ -177,8 +180,8 @@ def test_a_type_error_in_the_factory_logs_app_factory_failed_and_uvicorns_messag
 
 
 def test_access_and_route_lines_carry_the_request_id_echoed_to_the_caller() -> None:
-    """Behind the request_id middleware, uvicorn's access line and a route's log line carry the id the
-    response echoes: uvicorn logs the access line inside the request's own send, where the id is bound."""
+    """Behind the request_id middleware, the access event and a route's log line carry the id the response echoes:
+    the access log middleware runs inside the request id middleware, where the id is bound."""
     with _serving("INFO", factory="correlated") as (port, process):
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         try:
@@ -191,5 +194,5 @@ def test_access_and_route_lines_carry_the_request_id_echoed_to_the_caller() -> N
     assert echoed == "launch-1"
     (route_line,) = [event for event in events if event["event"] == "inside_route"]
     assert route_line["request_id"] == "launch-1"
-    (access_line,) = [line for line in _access_lines(events) if "/logged" in line["event"]]
+    (access_line,) = [line for line in _access_events(events) if line["url.path"] == "/logged"]
     assert access_line["request_id"] == "launch-1"
