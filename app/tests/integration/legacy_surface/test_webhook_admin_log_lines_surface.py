@@ -9,10 +9,11 @@ creator and to a reveal, which the admin pins cover.
 from typing import Any
 
 import pytest
+from slack_sdk.errors import SlackApiError
 from structlog.contextvars import merge_contextvars
 from structlog.testing import capture_logs
 
-from .conftest import WEBHOOK_ID, WebhookAdminSurface, click_payload, submission_payload, view_elements
+from .conftest import CHANNEL_ID, WEBHOOK_ID, WebhookAdminSurface, click_payload, submission_payload, view_elements
 
 pytestmark = pytest.mark.integration
 
@@ -54,6 +55,45 @@ def test_webhook_admin_create_logs_the_instance_never_the_token_or_url(webhook_a
     assert "webhook_url" not in created
     assert all(token not in repr(line) for line in entries)
     assert all("/hook/" not in repr(line) for line in entries)
+
+
+@pytest.mark.parametrize(
+    ("info", "join", "slack_error"),
+    [
+        ({"is_private": True, "is_member": False}, None, "not_in_channel"),
+        (
+            {"is_private": False, "is_member": False},
+            SlackApiError("refused", {"ok": False, "error": "method_not_supported_for_channel_type"}),
+            "method_not_supported_for_channel_type",
+        ),
+    ],
+    ids=["private-not-member", "join-refused"],
+)
+def test_webhook_admin_create_refusal_logs_the_channel_and_the_slack_error(
+    webhook_admin_surface: WebhookAdminSurface,
+    info: dict[str, bool],
+    join: SlackApiError | None,
+    slack_error: str,
+) -> None:
+    """A refused channel is logged once as webhook_creation_channel_refused with the channel and the Slack error.
+
+    ``conversations.info`` and ``conversations.join`` are stubbed on the fake Slack client; the
+    event is asserted by name and both fields, so a dropped or renamed signal fails the test.
+    """
+    client = webhook_admin_surface.slack.client
+    client.replies["conversations_info"] = {"ok": True, "channel": {"id": CHANNEL_ID, **info}}
+    if join is not None:
+        client.replies["conversations_join"] = join
+    view = webhook_admin_surface.open("webhooks create")
+    (name_block,) = [block["block_id"] for block in view["blocks"] if block.get("element", {}).get("type") == "plain_text_input"]
+
+    with capture_logs(processors=[merge_contextvars]) as entries:
+        webhook_admin_surface.slack.interaction(submission_payload(view, {name_block: "notify prod alerts"}))
+
+    refused = _event(entries, "webhook_creation_channel_refused")
+    assert (refused["channel"], refused["slack_error"]) == (CHANNEL_ID, slack_error)
+    assert refused["log_level"] == "warning"
+    assert webhook_admin_surface.records.ids() == []
 
 
 @pytest.mark.parametrize("reveal", [True, False], ids=["reveal", "toggle"])
