@@ -4,6 +4,7 @@ title: Notify a person in Slack when an account is linked to them or unlinked
 status: To Do
 assignee: []
 created_date: '2026-12-18T18:48:00Z'
+updated_date: '2026-12-18T19:37:00Z'
 labels:
   - identity
 dependencies:
@@ -30,5 +31,5 @@ Link notice (TASK-83.7 plan v1 P2-P5, approved 2026-12-18; NIST SP 800-63C-4 3.8
 - [ ] #3 A permanent Slack refusal closes the notice as undeliverable and is counted; a transient error keeps it due; a person with no active Slack account keeps it due (tests)
 - [ ] #4 EN and FR catalogue entries exist with parity; the text names the change, when, who, an admin's reason and the contact channel, and holds no email (tests)
 - [ ] #5 decisions/people-and-accounts.md states the notice rule in place of the gap
-- [ ] #6 Ruff, targeted tests, make checks and full mypy pass
+- [ ] #6 Ruff, targeted tests and the make checks pass, and full mypy adds no error to main's baseline (28 errors in 8 files on 2026-12-18; pre-existing errors are called out, not fixed)
 <!-- AC:END -->

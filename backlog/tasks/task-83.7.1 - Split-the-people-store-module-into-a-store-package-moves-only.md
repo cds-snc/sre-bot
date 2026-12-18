@@ -4,7 +4,7 @@ title: Split the people store module into a store package, moves only
 status: Done
 assignee: []
 created_date: '2026-12-18T18:48:00Z'
-updated_date: '2026-12-18T19:29:00Z'
+updated_date: '2026-12-18T19:37:00Z'
 labels:
   - identity
 dependencies: []
@@ -26,7 +26,7 @@ Move-only enabling slice of TASK-83.7 (plan v1 P1; implementation decisions v2 I
 <!-- AC:BEGIN -->
 - [x] #1 store.py is replaced by a store/ package whose modules hold the moved code verbatim; no production line changes beyond imports
 - [x] #2 decisions/feature-packages.md and app/bin/package_layout.toml let store.py grow into store/, and the shape check and its drift test pass
-- [x] #3 Ruff, the people tests, make check-import-contracts, check-package-shape, check-test-seams and full mypy pass
+- [x] #3 Ruff, the people tests, make check-import-contracts, check-package-shape and check-test-seams pass, and full mypy adds no error to main's baseline (28 errors in 8 files on 2026-12-18; pre-existing errors are called out, not fixed)
 <!-- AC:END -->
 
 ## Implementation Notes

@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-18T18:49:00Z'
+updated_date: '2026-12-18T19:38:00Z'
 labels:
   - identity
 dependencies:
@@ -32,5 +33,5 @@ TASK-83.7 plan v1 P6-P9, P11 (approved 2026-12-18), dark. People service operati
 - [ ] #3 Resolving a flag keeps it (evidence pair recorded, flag cleared, people.link.keep audited) or removes it, leaving the account unlinked with a due notice (tests)
 - [ ] #4 Membership for an actor linked to an active, unflagged person is asked by the person's identity subjects; after an unlink no cached verdict grants the account (tests)
 - [ ] #5 decisions/authorization.md records membership through the linked person and the verdict key
-- [ ] #6 Ruff, targeted tests, make checks and full mypy pass
+- [ ] #6 Ruff, targeted tests and the make checks pass, and full mypy adds no error to main's baseline (28 errors in 8 files on 2026-12-18; pre-existing errors are called out, not fixed)
 <!-- AC:END -->

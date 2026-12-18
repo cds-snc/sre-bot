@@ -40,7 +40,7 @@ Who counts as SRE is an IdP-group access policy (TASK-129). The interface (a Sla
 - [ ] #3 An admin link or join records admin provenance and one audit event naming who made it
 - [ ] #4 A link to an identity or account already claimed by another person is rejected and shown to the reviewer
 - [ ] #5 Resolving a flagged sso_email link either keeps it (audited) or removes it, leaving the account unlinked
-- [ ] #6 Full test suite, ruff and mypy pass
+- [ ] #6 Full test suite and ruff pass, and full mypy adds no error to main's baseline (28 errors in 8 files on 2026-12-18; pre-existing errors are called out, not fixed)
 - [ ] #7 Removing a link discards the person's cached authorization verdict and the removed identity or account no longer resolves to the person; undoing a join reverses the tombstone and moves back, in one atomic write, exactly the identities, accounts and homes the join recorded (ones linked after it stay unless SRE moves them in the same action), so those no longer resolve to the survivor, and discards both people's cached verdicts (people-and-accounts.md, 2026-12-09 review)
 <!-- AC:END -->
 
