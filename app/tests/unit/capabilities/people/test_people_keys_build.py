@@ -10,8 +10,8 @@ import uuid
 
 import pytest
 
-from capabilities.people import store as keys
 from capabilities.people.api import Account, Identity, IdentityProvider
+from capabilities.people.store import keys
 
 pytestmark = pytest.mark.unit
 

@@ -27,7 +27,8 @@ from capabilities.people.service import (
     SlackImportPolicy,
     SlackImportReport,
 )
-from capabilities.people.store import RecordPeople, people_table
+from capabilities.people.store.items import people_table
+from capabilities.people.store.people import RecordPeople
 from contracts.operations import OperationResult, OperationStatus
 from contracts.operations.codes import ErrorCode
 from infrastructure.records.in_memory import InMemoryRecordStore

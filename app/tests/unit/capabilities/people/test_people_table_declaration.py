@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from capabilities.people.settings import PeopleSettings
-from capabilities.people.store import people_table
+from capabilities.people.store.items import people_table
 
 pytestmark = pytest.mark.unit
 

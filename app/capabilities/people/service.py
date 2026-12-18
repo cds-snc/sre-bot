@@ -60,7 +60,7 @@ from capabilities.people.domain import (
 )
 from capabilities.people.interfaces import SlackMembers
 from capabilities.people.settings import ImportMode
-from capabilities.people.store import RecordPeople
+from capabilities.people.store.people import RecordPeople
 from contracts.operations.codes import ErrorCode
 from contracts.operations.result import OperationResult
 from contracts.operations.status import OperationStatus

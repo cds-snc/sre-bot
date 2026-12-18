@@ -29,10 +29,10 @@ public_api = "api.py"
 plugin_module = "plugin.py"
 
 # A subdomain named like a layout-table directory or an umbrella kernel would be read as one.
-reserved_subdomains = ["core", "common", "adapters", "entrypoints", "locales", "service", "domain"]
+reserved_subdomains = ["core", "common", "adapters", "entrypoints", "locales", "service", "domain", "store"]
 
-# Modules that may each grow into a package of the same name (service/, domain/).
-grows_into_package = ["service.py", "domain.py"]
+# Modules that may each grow into a package of the same name (service/, domain/, store/).
+grows_into_package = ["service.py", "domain.py", "store.py"]
 
 # Generator flags (--<name>), in the order the interactive mode asks them. "needs"
 # names entries the package must also hold (required, or added by another option).

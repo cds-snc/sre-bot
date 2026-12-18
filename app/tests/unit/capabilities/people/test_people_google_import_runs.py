@@ -18,7 +18,9 @@ from capabilities.directory.api import DirectoryGroup, DirectoryMember, Director
 from capabilities.people.api import Identity, IdentityProvider, Person, PersonStatus, Provenance
 from capabilities.people.domain import EmailKeyer
 from capabilities.people.service import GOOGLE_IMPORT_JOB, IdentityImport, ImportPolicy, ImportReport
-from capabilities.people.store import RecordPeople, claim_key, people_table
+from capabilities.people.store.items import people_table
+from capabilities.people.store.keys import claim_key
+from capabilities.people.store.people import RecordPeople
 from contracts.operations import OperationResult, OperationStatus
 from contracts.operations.codes import ErrorCode
 from contracts.records import RemoveAttribute

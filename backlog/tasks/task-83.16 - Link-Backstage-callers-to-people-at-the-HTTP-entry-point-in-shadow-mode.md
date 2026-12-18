@@ -4,7 +4,7 @@ title: Link Backstage callers to people at the HTTP entry point in shadow mode
 status: In Progress
 assignee: []
 created_date: '2026-12-09T19:06:00Z'
-updated_date: '2026-12-18T17:05:00Z'
+updated_date: '2026-12-18T19:38:00Z'
 labels:
   - identity
 dependencies:
@@ -41,7 +41,7 @@ Not in scope: Slack callers (TASK-83.8), the resolver-claim question with the Ba
 - [x] #3 Concurrent first requests for one account produce one account and one link (atomic claim), and the link's creation emits an audit event through capabilities/audit/api.py (tests)
 - [x] #4 When a later token's email diverges from the linked identity's email, the link is flagged for SRE and its use logged, never moved to another person (tests)
 - [x] #5 Machine principals never resolve to a person; resolution runs behind a setting that defaults to off (tests)
-- [ ] #6 Full test suite, ruff, mypy and lint-imports pass
+- [x] #6 Full test suite, ruff and lint-imports pass, and full mypy adds no error to main's baseline (28 errors in 8 files on 2026-12-18; pre-existing errors are called out, not fixed)
 - [ ] #7 Human, before the setting is turned on in production: the Backstage owners confirm, dated, that sign-in goes only through the trusted IdP with a provider-verified email in allowed domains, with the guest provider and dangerouslyAllowSignInWithoutUserInCatalog disabled; configuration marks the issuer eligible for sso_email only with that confirmation (people-and-accounts.md, 2026-12-09 review)
 <!-- AC:END -->
 
@@ -110,4 +110,8 @@ Before the mode leaves off in production: the Google apply, AC #7 (Backstage own
 - A claim whose person record no longer exists resolves unresolved(error) and logs people_caller_link_failed step=person.
 - The per-request recheck reads the identities holding the token's key in the source tenant: the holder's (or its merge survivor's) identity must hold it, and the active match count feeds the ambiguity rule, so an identity email change or a second identity flags the link; a failed read is unresolved(error).
 - Pushed back: the GSI's eventual consistency at first link; the IdP keeps a primary email unique per tenant, and the recheck on each later request flags an ambiguity once the index shows it.
+
+2026-12-18: #2053 merged 18:29Z (5d2825c4) with every CI check green (tests, build, terraform-plan, CodeQL): AC #6 checked. Stays In Progress for AC #7 (the Backstage owners' dated confirmation, including that the token email is used for account resolution, and the idp_subject question) and H201 (PEOPLE__EMAIL_KEY_SECRET).
+
+2026-12-18 (#2056 review): AC #6 reworded to the project's gate (CLAUDE.md: pre-existing failures are called out, not fixed). Its evidence is #2053's local run (full mypy 28 errors in 8 files, main's baseline, none added; lint-imports kept; see the implementation note above), not CI, which runs no mypy.
 <!-- SECTION:NOTES:END -->
