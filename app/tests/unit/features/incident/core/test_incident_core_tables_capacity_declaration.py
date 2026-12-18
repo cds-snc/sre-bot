@@ -1,4 +1,4 @@
-"""Behavior tests for how terraform/dynamodb.tf provisions the four incident tables.
+"""Behavior tests for how terraform/dynamodb.tf provisions the five incident tables.
 
 Each incident table is on-demand under the two ceiling variables, on the table and
 on each of its global secondary indexes, keeps no fixed capacity, has deletion
@@ -21,6 +21,7 @@ INCIDENT_TABLES = {
     "sre_bot_incident_timeline": 0,
     "sre_bot_incident_status_updates": 0,
     "sre_bot_incident_bindings": 1,
+    "sre_bot_incident_members": 0,
 }
 CEILING = re.compile(
     r"on_demand_throughput \{\s*"

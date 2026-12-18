@@ -550,6 +550,38 @@ resource "aws_dynamodb_table" "sre_bot_incident_bindings" {
   }
 }
 
+# Incident members: one item per person who may see an incident, from a role held or added by
+# hand (decisions/incident-coordination.md). PK is the incident id, the root's for a coordinated
+# incident; SK is the person id (decisions/people-and-accounts.md). No index until a reader lists
+# by person; no expiry, since a member is kept with its incident.
+resource "aws_dynamodb_table" "sre_bot_incident_members" {
+  name                        = "sre_bot_incident_members"
+  hash_key                    = "PK"
+  range_key                   = "SK"
+  billing_mode                = "PAY_PER_REQUEST"
+  deletion_protection_enabled = true
+
+  on_demand_throughput {
+    max_read_request_units  = var.dynamodb_max_read_request_units
+    max_write_request_units = var.dynamodb_max_write_request_units
+  }
+
+  point_in_time_recovery {
+    enabled                 = true
+    recovery_period_in_days = 35
+  }
+
+  attribute {
+    name = "PK"
+    type = "S"
+  }
+
+  attribute {
+    name = "SK"
+    type = "S"
+  }
+}
+
 # Dedicated table for idempotency cache
 # Stores cached API responses with automatic TTL-based expiration
 resource "aws_dynamodb_table" "sre_bot_idempotency" {
@@ -653,6 +685,7 @@ locals {
     aws_dynamodb_table.incidents_table.arn,
     aws_dynamodb_table.sre_bot_incident_timeline.arn,
     aws_dynamodb_table.sre_bot_incident_bindings.arn,
+    aws_dynamodb_table.sre_bot_incident_members.arn,
     aws_dynamodb_table.sre_bot_idempotency.arn,
     aws_dynamodb_table.sre_bot_audit_trail.arn,
     aws_dynamodb_table.sre_bot_webhook_inbox.arn,
