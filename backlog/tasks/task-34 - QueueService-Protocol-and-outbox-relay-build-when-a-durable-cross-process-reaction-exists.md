@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: 2026-07-07 19:56
-updated_date: '2026-12-17T19:18:00Z'
+updated_date: '2026-12-18T16:27:00Z'
 labels:
   - infrastructure
   - phase-4
@@ -67,6 +67,8 @@ TASK-34.2 implementation decisions I1-I6 approved 2026-12-17 (human); see TASK-3
 
 <!-- SECTION:NOTES:BEGIN -->
 Dark PR (TASK-34.1, 34.3, 34.4, 34.5) built 2026-12-17. DoD #1 stays open: TASK-165.2.5 registers the first handler and sets [queue] enabled in production.
+
+2026-12-18 (TASK-165.2.7 D7, human): TASK-165.2.5 is deferred with Backstage, so it is no longer the first consumer, and incident members need no queue (one conditional write per change). The first consumer is the first Slack-first one, named at TASK-165.3's planning; this task stays In Progress until it turns [queue] enabled on.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

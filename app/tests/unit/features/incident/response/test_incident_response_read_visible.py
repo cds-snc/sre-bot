@@ -200,3 +200,61 @@ async def test_a_store_failure_is_relayed() -> None:
     result = await list_visible(FailingStore(), RestrictedCheck(False), SIZES, page_size=1, page_token=None)
 
     assert (result.status, result.retry_after) == (OperationStatus.TRANSIENT_ERROR, 2)
+
+
+class MemberCheck:
+    """Answers whether the caller is a member of an incident, from a fixed set of ids, counting the incidents asked about."""
+
+    def __init__(self, *incident_ids: str) -> None:
+        self.incident_ids = set(incident_ids)
+        self.asked: list[str] = []
+
+    async def __call__(self, incident: Incident) -> bool:
+        self.asked.append(incident.id)
+        return incident.id in self.incident_ids
+
+
+async def test_a_member_reads_their_security_incident_without_the_restricted_check() -> None:
+    """Membership is asked first, and a member never needs incident.read_restricted."""
+    check = RestrictedCheck(False)
+    member = MemberCheck("i-1")
+
+    result = await get_visible(incident_store_with(_incident("i-1", security=True)), "i-1", check, is_member=member)
+
+    assert result.data is not None and result.data.id == "i-1"
+    assert member.asked == ["i-1"]
+    assert check.asked == 0
+
+
+async def test_a_non_member_without_the_permission_gets_the_unknown_answer() -> None:
+    """Not a member of this incident and no restricted permission: the same NOT_FOUND as an unknown id."""
+    unknown = await get_visible(incident_store_with(), "i-1", RestrictedCheck(False), is_member=MemberCheck())
+
+    hidden = await get_visible(
+        incident_store_with(_incident("i-1", security=True)), "i-1", RestrictedCheck(False), is_member=MemberCheck("i-2")
+    )
+
+    assert hidden == unknown
+
+
+async def test_membership_is_asked_only_for_security_incidents() -> None:
+    """An ordinary incident is visible to every reader; no membership read is spent on it."""
+    member = MemberCheck()
+
+    await get_visible(incident_store_with(_incident("i-1")), "i-1", RestrictedCheck(False), is_member=member)
+
+    assert member.asked == []
+
+
+async def test_a_listing_shows_a_member_the_security_incidents_they_belong_to_only() -> None:
+    """Each security incident is checked on its own: the member sees theirs, not another one."""
+    store = incident_store_with(
+        _incident("mine", hours=3, security=True), _incident("theirs", hours=2, security=True), _incident("open", hours=1)
+    )
+
+    page = (
+        await list_visible(store, RestrictedCheck(False), SIZES, page_size=5, page_token=None, is_member=MemberCheck("mine"))
+    ).data
+
+    assert page is not None
+    assert [incident.id for incident in page.incidents] == ["mine", "open"]

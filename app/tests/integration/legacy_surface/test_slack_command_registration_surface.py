@@ -106,6 +106,7 @@ REGISTERED_COMMAND_TREE: dict[str, bool] = {
     "sre.incident": False,
     "sre.incident.close": False,
     "sre.incident.draft": False,
+    "sre.incident.members": False,
     "sre.incident.schedule": False,
     "sre.incident.roles": False,
     "sre.incident.roles.manage": False,

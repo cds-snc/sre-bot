@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T22:05:00Z'
-updated_date: '2026-12-18T00:10:00Z'
+updated_date: '2026-12-18T16:27:00Z'
 labels:
   - audit
   - observability
@@ -55,6 +55,8 @@ Sources: https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
 2026-12-11 (TASK-217 plan v2, human-approved, note A3): candidate for the catalogue: a /hook request with an unknown or inactive legacy token is a failed authentication (OWASP Logging Vocabulary authn_fail) and today leaves only CloudWatch lines (webhook_invocation with instance_ref null, the access line's 404 on /hook/{webhook_id}). If it becomes a security_audit event (SREBot_SecurityEvents_CL, no Sentinel change), bound its volume first: one event per address per window, aligned with TASK-49's per-address count and negative cache for unknown ids; never the URL token or a digest of it (security.md).
 
 2026-12-18 (TASK-232): the http_request_completed access event is application log data, not an audit record. It stays out of the catalogue and the Sentinel audit stream.
+
+2026-12-18 (TASK-165.2.7 D6, human): add incident.member.add and incident.member.remove to the catalogue: target kind incident_member, id <incident id>/<person id> (<incident id>/slack:<user id> for a pick linked to no person), Slack actor reference, outcomes applied, refused (PERSON_NOT_LINKED, PERSON_INACTIVE, INCIDENT_MEMBERS_LIMIT; one refused record with target kind incident for a submitter outside member_change_roles or linked to no person), failed (INCIDENT_MEMBER_WRITE_FAILED). Incident role changes are still not audited.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

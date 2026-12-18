@@ -378,6 +378,9 @@ def build_incident_transcript_reader() -> SlackIncidentTranscriptReader:
 # Slack answers an invite of someone already there, or of the bot itself, with an
 # error; for the incident the invite is done.
 _INVITE_DONE = frozenset({"already_in_channel", "cant_invite_self"})
+_REMOVE_DONE = frozenset({"not_in_channel", "cant_kick_self"})
+# A workspace preference, an Enterprise rule or the user's organisation keeps the account in.
+_REMOVE_REFUSED = frozenset({"restricted_action", "enterprise_is_restricted", "leave_failed"})
 _ARCHIVE_DONE = frozenset({"already_archived"})
 # Slack refuses a bot's join of a private channel; for the incident the channel is not writable.
 _JOIN_REFUSED = frozenset({"method_not_supported_for_channel_type"})
@@ -784,6 +787,25 @@ class SlackIncidentConversation:
             if exc.response.get("error") in _INVITE_DONE:
                 return OperationResult.success()
             return _conversation_failure("invite", conversation, exc)
+        return OperationResult.success()
+
+    async def remove(self, conversation: ConversationReference, account_id: str) -> OperationResult[None]:
+        """Remove the Slack account from the channel (``conversations.kick``); one not in it, or the bot, counts as removed.
+
+        A workspace that restricts removals answers a failure the caller reports; nothing is retried.
+        """
+        if conversation.system is not WorkplaceSystem.SLACK:
+            return _conversation_unsupported(conversation)
+        try:
+            await self._writes.conversations_kick(channel=conversation.vendor_id, user=account_id)
+        except SlackApiError as exc:
+            code = exc.response.get("error")
+            if code in _REMOVE_DONE:
+                return OperationResult.success()
+            if code in _REMOVE_REFUSED:
+                logger.warning("incident_conversation_remove_refused", conversation_id=conversation.vendor_id, slack_error=code)
+                return OperationResult.permanent_error(f"Slack remove refused: {code}", ErrorCode.CONVERSATION_NOT_WRITABLE)
+            return _conversation_failure("remove", conversation, exc)
         return OperationResult.success()
 
     async def archive(self, conversation: ConversationReference) -> OperationResult[None]:

@@ -4,7 +4,7 @@ title: E4 Coordination foundations
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-12-18T15:36:00Z'
+updated_date: '2026-12-18T16:27:00Z'
 labels:
   - incident
 milestone: m-7
@@ -333,6 +333,8 @@ Handbook, for your team: it cites NIST SP 800-61 revision 2, which revision 3 re
 2026-12-14 (human, plan v2, every question as recommended): split into TASK-165.2.1 to TASK-165.2.7; this task coordinates them and closes when all are done. The waits on people and on TASK-34 sit on the slices that need them. Order: .1, .2, then .3 after TASK-218; .4 rides next to .5, its only consumer; .6 and .7 wait for people. Decisions are in decisions/incident-coordination.md. The incident read API sends no ETag: nothing writes an incident over HTTP yet and the record has no change counter, so a tag would promise a condition no write can check; the first HTTP write decides it.
 
 2026-12-18 (TASK-165.2.6, Copilot on #2052): the Slices section's "Slice 6's revert would delete its table, so it is only reverted while the table is empty" does not hold: the table has deletion protection, so a revert's apply fails. Slice 6 rolls back by reverting its IAM change alone; removing the table is two PRs (protection off, then delete).
+
+2026-12-18 (TASK-165.2.7, plan v2, human): TASK-83.16 removed from TASK-165.2.7's dependencies (Backstage deferred; Slack-first). Slice 7 as built: role membership computed on each read from the incident's role holders through the person's linked Slack accounts; the members table holds only members added by hand; /sre incident members in the incident's conversation; the read API names roles and members by person id; dark behind [incident_response] members_enabled. HTTP callers are no members until TASK-83.8 resolves them to people.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

@@ -58,6 +58,11 @@ class IncidentResponseSettings(ConfigurationSlice):
             incident commander. The declarer may when nobody holds any of them.
         security_incident_conversation: whether an incident declared as a security incident gets a public or a
             private conversation; default public.
+        members_enabled: whether incident membership grants access and members can be added; a release toggle,
+            off by default, deleted at cutover.
+        member_change_roles: incident roles whose holders may add and remove members; default the incident
+            commander. The declarer may when nobody holds any of them.
+        members_max_added: most members one incident may have added by hand.
         stale_nudge_schedule: UTC time (HH:MM) the stale nudge runs at each day.
         stale_after_days: days without a person's post that make an open incident stale.
         stale_nudge_lease_ttl_seconds: lease one nudge run holds, sized to the job's longest run.
@@ -102,6 +107,23 @@ class IncidentResponseSettings(ConfigurationSlice):
         description=(
             "Incident roles whose holders may turn an incident's security flag off; the declarer may when none of them is held."
         ),
+    )
+    members_enabled: bool = Field(
+        default=False,
+        description=(
+            "Whether incident membership grants access to a security incident and members can be added in Slack; "
+            "a release toggle, deleted once members are on in production."
+        ),
+    )
+    member_change_roles: tuple[IncidentRole, ...] = Field(
+        default=(IncidentRole.INCIDENT_COMMANDER,),
+        description="Incident roles whose holders may add and remove members; the declarer may when none of them is held.",
+    )
+    members_max_added: int = Field(
+        default=50,
+        ge=1,
+        le=100,
+        description="Most members one incident may have added by hand; the Slack picker allows no more.",
     )
     security_incident_conversation: SecurityIncidentConversation = Field(
         default=SecurityIncidentConversation.PUBLIC,
@@ -169,7 +191,7 @@ class IncidentResponseSettings(ConfigurationSlice):
             raise ValueError(f"a declared incident starts Open or In Progress, not {value.value}")
         return value
 
-    @field_validator("security_flag_change_roles")
+    @field_validator("security_flag_change_roles", "member_change_roles")
     @classmethod
     def _roles_once_each(cls, value: tuple[IncidentRole, ...]) -> tuple[IncidentRole, ...]:
         if not value:

@@ -8,10 +8,13 @@ substitution) and never import adapters.
 from datetime import timedelta
 
 from capabilities.ai_writing.api import AIWriter, get_ai_writer
+from capabilities.audit.api import AuditTrail, build_audit_trail
 from capabilities.oncall.api import OnCallLookup, get_oncall_lookup
+from capabilities.people.api import People, build_people
 from contracts.coordination import ConditionalWriteStore
 from contracts.languages import LanguagePolicy
 from contracts.records import RecordStore
+from contracts.services import ServiceResolver
 from contracts.workplace import ConfiguredSystems, WorkplaceSystem
 from features.incident.common.settings import get_incident_core_settings
 from features.incident.common.vocabulary import IncidentRole, Severity
@@ -44,6 +47,7 @@ from features.incident.response.service.capture import CapturePorts
 from features.incident.response.service.card import CardProjector, CardRenderer
 from features.incident.response.service.declare import ChatSurface, DeclarePolicy, DeclarePorts
 from features.incident.response.service.list_rebuild import ListRebuildPorts
+from features.incident.response.service.members import MemberPolicy
 from features.incident.response.service.nudge import NudgePorts
 from features.incident.response.service.summary import SummaryPolicy
 from features.incident.response.settings import SecurityIncidentConversation, get_incident_response_settings
@@ -97,6 +101,27 @@ def placement_schedule_lookup() -> PlacementScheduleLookup:
 def offered_severities() -> tuple[Severity, ...]:
     """Return the severity levels offered for a new choice, in display order, read now."""
     return get_incident_core_settings().offered_severities
+
+
+def people(services: ServiceResolver) -> People:
+    """Return the people capability over the scope's records contract."""
+    return build_people(services)
+
+
+def audit_trail(services: ServiceResolver) -> AuditTrail:
+    """Return the audit trail over the scope's records contract."""
+    return build_audit_trail(services)
+
+
+def member_policy(slack_tenant: str | None) -> MemberPolicy:
+    """Return the [incident_response] member settings, read now, with the Slack tenant accounts are named in."""
+    settings = get_incident_response_settings()
+    return MemberPolicy(
+        enabled=settings.members_enabled,
+        slack_tenant=slack_tenant,
+        change_roles=settings.member_change_roles,
+        max_added=settings.members_max_added,
+    )
 
 
 def security_flag_change_roles() -> tuple[IncidentRole, ...]:
