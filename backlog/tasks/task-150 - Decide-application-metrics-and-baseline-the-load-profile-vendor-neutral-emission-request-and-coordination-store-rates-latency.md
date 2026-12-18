@@ -5,8 +5,8 @@ title: >-
   emission, request and coordination-store rates, latency
 status: To Do
 assignee: []
-created_date: '2026-10-14 19:03'
-updated_date: '2026-10-15 17:53'
+created_date: 2026-10-14 19:03
+updated_date: '2026-12-18T00:10:00Z'
 labels:
   - architecture
   - observability
@@ -15,7 +15,7 @@ references:
   - decisions/observability.md
   - decisions/reliability.md
   - decisions/cloud-portability.md
-  - 'https://github.com/cds-snc/sre-bot/issues/1717'
+  - https://github.com/cds-snc/sre-bot/issues/1717
 priority: medium
 ordinal: 384000
 ---
@@ -46,3 +46,9 @@ Dashboards and alarm tuning beyond what the decision needs; choosing the coordin
 - [ ] #4 The split of responsibility with TASK-127 is written in both tasks
 - [ ] #5 Follow-up implementation tasks exist, each passing the single-PR size gate, including one to capture and record a baseline load profile
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-18 (TASK-232): http_request_duration_s on the http_request_completed access event is a log field, not a metric. An inbound latency metric, if chosen, is OpenTelemetry's http.server.request.duration (histogram, seconds) and is decided here.
+<!-- SECTION:NOTES:END -->

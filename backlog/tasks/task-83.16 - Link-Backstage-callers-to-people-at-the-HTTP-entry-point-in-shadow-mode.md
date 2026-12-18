@@ -4,7 +4,7 @@ title: Link Backstage callers to people at the HTTP entry point in shadow mode
 status: To Do
 assignee: []
 created_date: '2026-12-09T19:06:00Z'
-updated_date: '2026-12-17T21:08:00Z'
+updated_date: '2026-12-18T00:10:00Z'
 labels:
   - identity
 dependencies:
@@ -51,4 +51,6 @@ Not in scope: Slack callers (TASK-83.8), the resolver-claim question with the Ba
 2026-12-17 (TASK-83.6 plan v2, human-approved): the per-request email lookup is this task's: a sparse GSI on the identity claims' email_key attribute ("v1:" + sha256 of the lowercased, trimmed email, written by the identity imports; api.py email_key() hashes the same way), terraform first with its iam.tf /index/* line, local copy and drift test; GSI hits are re-read by key, since a GSI is eventually consistent only and a miss proves nothing. A per-request link is re-checked by the next import, which flags it when its evidence matches more than one active identity. A Backstage issuer is marked eligible through [people] sso_email_sources ({platform, tenant, idp, allowed_domains, confirmed_on}) and lapses after [people] sso_email_reconfirm_days (365): a lapsed source makes no new link and flags none. Use api.py's sso_email decide() and recheck() so both platforms apply one rule. email_key is personal data: never logged or audited.
 
 2026-12-17 (TASK-83.6 implementation decisions I1-I9, human-approved): export EmailKey (domain.py) and the sso_email decide()/recheck() rules from api.py here, with this first outside consumer; TASK-83.6 keeps them private. Emails are normalized by strip then lower(), ASCII only.
+
+2026-12-18 (TASK-232): the http_request_completed access event never carries an email, email_key or person id. A linked caller is logged, if at all, on its own event.
 <!-- SECTION:NOTES:END -->

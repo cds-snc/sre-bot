@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: 2026-09-15 19:39
-updated_date: '2026-11-30T18:56:00Z'
+updated_date: '2026-12-18T00:10:00Z'
 labels:
   - infrastructure
   - observability
@@ -58,6 +58,8 @@ Scope (terraform only, after TASK-28.2 makes every line JSON):
 2026-11-03 (from TASK-28.4's approved plan): no terraform metric filter or saved query keys on a startup event, so 28.4's demotions change no metric. Hazard while the filters stay free-text: the error pattern in terraform/local.tf skips only level warning|info, so a DEBUG line containing error or exception would count when [logging] level is DEBUG; matching on $.level fields removes it.
 
 2026-11-30 hand-off from TASK-37.3.1 (plan v2 R1-R5, human-approved): candidate field filter: { $.event = "webhook_dead_lettered" } (ERROR since TASK-37.3.1).
+
+2026-12-18 (TASK-232): uvicorn's text access line is replaced by the http_request_completed event (decisions/observability.md). Its 5xx metric pattern is { $.event = "http_request_completed" && $.['http.response.status_code'] >= 500 }: a dotted key is matched in single-quoted bracket notation (https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/FilterAndPatternSyntax.html). The skip clause HTTP/1.[01]. [1-4]xx in terraform/local.tf no longer matches anything; access events are INFO and already skipped by level.{0,6}info. Delete it with the free-text filters.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

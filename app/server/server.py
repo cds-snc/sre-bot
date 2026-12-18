@@ -6,6 +6,8 @@ from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
 from api.router import api_router
 from contracts.http import problem_responses
+from infrastructure.logging.settings import get_logging_settings
+from server.access_log import AccessLogMiddleware
 from server.configuration import load_host_configuration
 from server.lifespan import build_lifespan
 from server.problems import install_problem_handler
@@ -60,6 +62,13 @@ def _build_app() -> FastAPI:
     app.add_middleware(
         RequestBodyLimitMiddleware,
         max_body_size=configuration.server.max_body_bytes,
+    )
+    logging_settings = get_logging_settings()
+    # Just inside the request id: the access event carries the id and times every other layer.
+    app.add_middleware(
+        AccessLogMiddleware,
+        redacted_route_templates=logging_settings.redacted_route_templates,
+        user_agent_max_chars=logging_settings.user_agent_max_chars,
     )
     # Added last, so it is outermost: every answer, the body cap's and CORS's included, carries the id.
     app.add_middleware(RequestIdMiddleware, max_chars=configuration.server.request_id_max_chars)

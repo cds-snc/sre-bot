@@ -80,3 +80,24 @@ def test_a_malformed_template_error_names_its_position_never_its_value():
 
     assert "positions [1]" in str(raised.value)
     assert "leaky-secret-text" not in str(raised.value)
+
+
+class TestLoggingSettingsUserAgentCap:
+    """user_agent_max_chars caps the caller's user agent on the access event."""
+
+    def test_defaults_to_256(self):
+        """The ci files give the base default."""
+        assert LoggingSettings(_env_file=None).user_agent_max_chars == 256
+
+    def test_reads_the_cap_from_env(self, monkeypatch):
+        monkeypatch.setenv("LOGGING__USER_AGENT_MAX_CHARS", "64")
+        assert LoggingSettings(_env_file=None).user_agent_max_chars == 64
+
+    @pytest.mark.parametrize("value", [31, 2049])
+    def test_rejects_a_cap_outside_32_to_2048(self, value):
+        with pytest.raises(ConfigurationError, match="user_agent_max_chars"):
+            LoggingSettings(_env_file=None, user_agent_max_chars=value)
+
+    @pytest.mark.parametrize("value", [32, 2048])
+    def test_accepts_both_bounds(self, value):
+        assert LoggingSettings(_env_file=None, user_agent_max_chars=value).user_agent_max_chars == value
