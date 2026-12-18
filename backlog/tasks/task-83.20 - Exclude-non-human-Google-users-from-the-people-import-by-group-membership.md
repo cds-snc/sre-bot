@@ -4,7 +4,7 @@ title: Exclude non-human Google users from the people import by group membership
 status: Done
 assignee: []
 created_date: '2026-12-17T23:57:00Z'
-updated_date: '2026-12-18T00:14:00Z'
+updated_date: '2026-12-18T00:41:00Z'
 labels:
   - people
 dependencies:
@@ -62,6 +62,8 @@ Rollout (H194): create or choose the group(s), add the non-human accounts (neste
 2026-12-18 J5 (human): a listed user is non-human when its Directory user id equals the id of a USER-type member of a configured group (the member id is the underlying entity's id; Member resource, developers.google.com/workspace/admin/directory/reference/rest/v1/members#Member). Members of other types are ignored. The Google adapter fills DirectoryMember.provider_user_id from the member id for USER members.
 
 2026-12-18 implementation verified: AC trace: #1 test_guests_non_human_group_members_..., test_a_person_whose_user_joins_a_non_human_group_turns_inactive, test_a_group_member_of_another_type_or_with_another_id_is_not_skipped; #2 test_non_human_groups_come_from_the_environment_only, test_a_non_human_group_is_a_bare_group_id, production names row, terraform/ssm.tf; #3 test_a_non_human_group_the_run_cannot_read_fails_it_before_any_write (unreadable, unknown); #4 google_non_human_org_units, ImportPolicy.is_non_human and their tests removed, RETIRED entry in app/bin/audit_env_names.py, app/.env.example regenerated; #5 people-and-accounts.md :39-40, checks and changelog, TASK-83.13 note; #6 ruff clean, people, directory, configuration, bin and people integration tests 1038 passed, make checks OK, full mypy 28 errors in 8 untouched files (baseline), deploy configuration check passed. The Google adapter now fills DirectoryMember.provider_user_id for USER members (J5); group keys stay stripped and lowercased (an existing test pins it; Directory group ids are lowercase).
+
+2026-12-18: the SSM name moved out of #2049 into a terraform-only follow-up PR (task-83.20-ssm-name): a mixed merge starts the deploy and the Terraform Apply together, and the deploy renders from the family's latest revision, which would carry the placeholder secret and fail boot (precedent: #2012 code, then #2011 names).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
