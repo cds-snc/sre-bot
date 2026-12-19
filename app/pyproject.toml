@@ -231,7 +231,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
-    "ruff==0.17.6",
+    "ruff==0.17.7",
     "mypy==2.4.1",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
@@ -246,7 +246,7 @@ dev = [
     "google-api-python-client-stubs>=1.40.0",
     "import-linter>=2.15",
     "tomlkit>=0.15.2",
-    "schemathesis==4.35.2",
+    "schemathesis==4.35.3",
     "hypothesis==6.170.32",
 ]
 
