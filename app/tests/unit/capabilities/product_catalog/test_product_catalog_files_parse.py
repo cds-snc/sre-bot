@@ -26,7 +26,7 @@ def test_a_component_file_becomes_a_product(tmp_path: Path) -> None:
     document["spec"]["system"] = "example"
     write_product(tmp_path, document)
 
-    assert load_products(tmp_path).items(COMPONENTS)["example-website"] == Product(
+    assert load_products(tmp_path).items(COMPONENTS)["default/example-website"] == Product(
         ref=EntityRef("component", "default", "example-website"),
         names={"en-US": "Example", "fr-FR": "Exemple"},
         owner=EntityRef("group", "example-org", "example-team"),
@@ -39,7 +39,7 @@ def test_a_component_file_becomes_a_product(tmp_path: Path) -> None:
 def test_a_system_file_becomes_a_product_in_no_system(tmp_path: Path) -> None:
     write_product(tmp_path, product_document("example", kind="System"))
 
-    product = load_products(tmp_path).items(SYSTEMS)["example"]
+    product = load_products(tmp_path).items(SYSTEMS)["default/example"]
 
     assert (str(product.ref), product.system, product.contacts) == ("system:default/example", None, ())
 
@@ -47,7 +47,7 @@ def test_a_system_file_becomes_a_product_in_no_system(tmp_path: Path) -> None:
 def test_a_contact_without_an_on_call_schedule_is_enough(tmp_path: Path) -> None:
     write_product(tmp_path, product_document(on_call=None, contacts="slack-group:T1/S1"))
 
-    assert load_products(tmp_path).items(COMPONENTS)["example-website"].on_call is None
+    assert load_products(tmp_path).items(COMPONENTS)["default/example-website"].on_call is None
 
 
 def test_a_file_with_neither_a_schedule_nor_a_contact_is_refused(tmp_path: Path) -> None:
@@ -63,7 +63,7 @@ def test_fields_the_bot_does_not_read_are_accepted(tmp_path: Path) -> None:
     document["spec"]["dependsOn"] = ["resource:default/db"]
     write_product(tmp_path, document)
 
-    assert load_products(tmp_path).items(COMPONENTS)["example-website"].name("en-US") == "Example"
+    assert load_products(tmp_path).items(COMPONENTS)["default/example-website"].name("en-US") == "Example"
 
 
 def test_a_short_owner_and_system_take_the_files_own_namespace(tmp_path: Path) -> None:
@@ -73,7 +73,7 @@ def test_a_short_owner_and_system_take_the_files_own_namespace(tmp_path: Path) -
     document["spec"] |= {"owner": "example-team", "system": "example"}
     write_product(tmp_path, document)
 
-    product = load_products(tmp_path).items(COMPONENTS)["example-website"]
+    product = load_products(tmp_path).items(COMPONENTS)["example-org/example-website"]
 
     assert (str(product.owner), str(product.system)) == ("group:example-org/example-team", "system:example-org/example")
 

@@ -15,6 +15,7 @@ without any boots with an empty catalogue. `content/examples/product-catalog/` s
 | Field | Meaning |
 | --- | --- |
 | `metadata.name` | The product's name in the catalogue; equals the file name |
+| `metadata.namespace` | `default` when absent; two files may share a name in different namespaces, each in a folder of its own |
 | `sre-bot/title-en-US`, `sre-bot/title-fr-FR` | The name people see, both required |
 | `sre-bot/on-call` | Who responds to its incidents: `<system>:<schedule id>` |
 | `sre-bot/contacts` | Who else to bring in, one per line: a schedule, or `slack-group:<tenant>/<group id>` |

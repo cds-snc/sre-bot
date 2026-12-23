@@ -32,10 +32,10 @@ def _only(root: Path) -> ContentProblem:
 
 
 @pytest.mark.parametrize("api_version", ["probe.example/v1", "probe.example/v2"])
-def test_an_entity_file_loads_under_its_name(tmp_path: Path, api_version: str) -> None:
+def test_an_entity_file_loads_under_its_namespace_and_name(tmp_path: Path, api_version: str) -> None:
     write_item(tmp_path, PARTS, "bolt.yaml", part_text("bolt", api_version=api_version))
 
-    assert dict(_loader(tmp_path).load().items(PARTS)) == {"bolt": "default"}
+    assert dict(_loader(tmp_path).load().items(PARTS)) == {"default/bolt": "default"}
 
 
 def test_an_entity_as_a_catalogue_api_returns_it_loads(tmp_path: Path) -> None:
@@ -43,7 +43,7 @@ def test_an_entity_as_a_catalogue_api_returns_it_loads(tmp_path: Path) -> None:
     text = part_text("bolt", extra="  uid: abc\n  etag: def\nrelations: []\nstatus: {}\n")
     write_item(tmp_path, PARTS, "bolt.yaml", text)
 
-    assert list(_loader(tmp_path).load().items(PARTS)) == ["bolt"]
+    assert list(_loader(tmp_path).load().items(PARTS)) == ["default/bolt"]
 
 
 @pytest.mark.parametrize(
@@ -76,11 +76,18 @@ def test_one_name_in_two_folders_is_refused_naming_both_files(tmp_path: Path) ->
     assert "probe/parts/a/bolt.yaml" in problem.message
 
 
+def test_one_name_in_two_namespaces_is_two_items(tmp_path: Path) -> None:
+    write_item(tmp_path, PARTS, "a/bolt.yaml", part_text("bolt"))
+    write_item(tmp_path, PARTS, "b/bolt.yaml", part_text("bolt", extra="  namespace: other\n"))
+
+    assert dict(_loader(tmp_path).load().items(PARTS)) == {"default/bolt": "default", "other/bolt": "other"}
+
+
 def test_both_headers_load_side_by_side_and_are_not_interchangeable(tmp_path: Path) -> None:
     write_item(tmp_path, PARTS, "bolt.yaml", part_text("bolt"))
     write_item(tmp_path, WIDGETS, "first.yaml", widget_text("first"))
     catalogue = _loader(tmp_path, PARTS, WIDGETS).load()
-    assert (list(catalogue.items(PARTS)), list(catalogue.items(WIDGETS))) == (["bolt"], ["first"])
+    assert (list(catalogue.items(PARTS)), list(catalogue.items(WIDGETS))) == (["default/bolt"], ["first"])
 
     write_item(tmp_path, WIDGETS, "second.yaml", part_text("second"))
     with pytest.raises(ContentLoadError):
@@ -91,7 +98,7 @@ def test_both_headers_load_side_by_side_and_are_not_interchangeable(tmp_path: Pa
 def test_names_a_catalogue_accepts_are_accepted(tmp_path: Path, name: str) -> None:
     write_item(tmp_path, PARTS, f"{name}.yaml", part_text(name))
 
-    assert list(_loader(tmp_path).load().items(PARTS)) == [name]
+    assert list(_loader(tmp_path).load().items(PARTS)) == [f"default/{name}"]
 
 
 @pytest.mark.parametrize("name", ["-a", "a-", ".a", "a b", "a/b", "a" * 64])

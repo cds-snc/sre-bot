@@ -19,9 +19,9 @@ class ProvisionedProductCatalog(ProductCatalog):
         return OperationResult.success(tuple(sorted(products, key=lambda product: str(product.ref))))
 
     async def get_product(self, ref: EntityRef) -> OperationResult[Product]:
-        """Return the product of the file with this name and kind, or ``NOT_FOUND``."""
+        """Return the product of the file with this kind, namespace and name, or ``NOT_FOUND``."""
         for kind in PRODUCT_KINDS:
-            product = self._content.items(kind).get(ref.name)
+            product = self._content.items(kind).get(f"{ref.namespace}/{ref.name}")
             if product is not None and product.ref == ref:
                 return OperationResult.success(product)
         return OperationResult.error(OperationStatus.NOT_FOUND, "No such product", ErrorCode.NOT_FOUND)

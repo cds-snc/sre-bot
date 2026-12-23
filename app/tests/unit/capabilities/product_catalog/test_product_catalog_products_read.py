@@ -65,6 +65,20 @@ async def test_a_product_is_read_by_its_full_reference(build: Build, tmp_path: P
     assert component.data is not None and component.data.name("en-US") == "Notify component"
 
 
+async def test_one_name_in_two_namespaces_is_two_products(build: Build, tmp_path: Path) -> None:
+    other = product_document("notify", title_en_US="Other Notify")
+    other["metadata"]["namespace"] = "other"
+    write_product(tmp_path, product_document("notify", title_en_US="Default Notify"))
+    write_product(tmp_path, other, folder="other")
+    catalog = build(tmp_path)
+
+    first = await catalog.get_product(EntityRef.parse("component:default/notify"))
+    second = await catalog.get_product(EntityRef.parse("component:other/notify"))
+
+    assert first.data is not None and first.data.name("en-US") == "Default Notify"
+    assert second.data is not None and second.data.name("en-US") == "Other Notify"
+
+
 async def test_a_reference_the_catalogue_does_not_hold_is_not_found(build: Build, tmp_path: Path) -> None:
     result = await build(tmp_path).get_product(EntityRef.parse("system:default/gone"))
 

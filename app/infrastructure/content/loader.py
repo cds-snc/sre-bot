@@ -199,7 +199,7 @@ class ContentLoader:
                 for detail in error.errors()
             )
             return None
-        if model.id != path.stem:
+        if model.file_name != path.stem:
             problems.append(ContentProblem(kind.key, name, kind.id_field, "must equal the file name without its extension"))
             return None
         return model

@@ -41,6 +41,11 @@ class ContentDocument(BaseModel):
         description="The item's identifier; it equals the file name without the .yaml extension.",
     )
 
+    @property
+    def file_name(self) -> str:
+        """The file name the item must have, without its extension."""
+        return self.id
+
 
 class EntityMetadata(BaseModel):
     """The identifying part of an entity file; a kind's metadata model extends it."""
@@ -75,7 +80,12 @@ class EntityDocument(BaseModel):
 
     @property
     def id(self) -> str:
-        """The item's identifier within its content kind: the entity's name."""
+        """The item's identifier within its content kind, ``<namespace>/<name>``: a name is unique per namespace only."""
+        return f"{self.metadata.namespace}/{self.metadata.name}"
+
+    @property
+    def file_name(self) -> str:
+        """The file name the item must have, without its extension."""
         return self.metadata.name
 
 
@@ -135,7 +145,7 @@ class ContentKind[M: ContentDocument | EntityDocument, T]:
 
     @property
     def id_field(self) -> str:
-        """Where a file of this kind holds its item's identifier."""
+        """The field a problem with an item's identifier or file name is reported on."""
         return "id" if self.header is None else "metadata.name"
 
 

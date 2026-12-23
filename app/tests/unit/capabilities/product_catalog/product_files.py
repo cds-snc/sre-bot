@@ -29,11 +29,13 @@ def product_document(name: str = "example-website", *, kind: str = "Component", 
     }
 
 
-def write_product(root: Path, document: dict[str, Any]) -> None:
-    """Write a product file where its kind and name put it."""
-    folder = root / "product-catalog" / f"{document['kind'].lower()}s"
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / f"{document['metadata']['name']}.yaml").write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
+def write_product(root: Path, document: dict[str, Any], *, folder: str = "") -> None:
+    """Write a product file where its kind and name put it, in ``folder`` under the kind when given."""
+    directory = root / "product-catalog" / f"{document['kind'].lower()}s" / folder
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"{document['metadata']['name']}.yaml").write_text(
+        yaml.safe_dump(document, allow_unicode=True), encoding="utf-8"
+    )
 
 
 def load_products(root: Path) -> ContentCatalogue:
