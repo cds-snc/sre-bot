@@ -24,6 +24,7 @@ def test_the_api_exports_the_lookup_the_types_the_constants_and_the_accessors() 
         "MANAGE_PERMISSION",
         "OPSGENIE",
         "ROTATIONS",
+        "SCHEDULE_SYSTEMS",
         "Account",
         "OnCallLookup",
         "OnCallPerson",

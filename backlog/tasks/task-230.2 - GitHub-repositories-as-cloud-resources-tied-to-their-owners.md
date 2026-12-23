@@ -4,10 +4,12 @@ title: GitHub repositories as cloud resources tied to their owners
 status: To Do
 assignee: []
 created_date: '2026-12-16T21:45:00Z'
+updated_date: '2026-12-23T15:50:00Z'
 labels:
   - cloud
   - github
-dependencies: []
+dependencies:
+  - TASK-165.1.5
 parent_task_id: TASK-230
 priority: low
 ordinal: 641000
@@ -23,3 +25,11 @@ Roadmap ruling (human, 2026-12-16): the bot is the operations platform that lets
 <!-- AC:BEGIN -->
 - [ ] #1 The inventory lists the organisation's repositories with their owner, or flags those without one
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23 (human, TASK-165.1 D32): the repository listing is built by TASK-165.1.4; this task reuses it and takes owners from the ProductCatalog contract (the bot's own catalogue by default), not from Backstage directly.
+
+2026-12-23 (human, scope ruling), replaces the note above: TASK-165.1.4 is deferred; owners and repositories come with TASK-165.1.5.
+<!-- SECTION:NOTES:END -->

@@ -61,6 +61,7 @@ managed_content = "capabilities.managed_content.plugin"
 people = "capabilities.people.plugin"
 directory = "capabilities.directory.plugin"
 queue = "capabilities.queue.plugin"
+product_catalog = "capabilities.product_catalog.plugin"
 [tool.uv]
 required-version = ">=0.12.12"
 exclude-newer = "7 days"
@@ -248,6 +249,7 @@ dev = [
     "tomlkit>=0.15.2",
     "schemathesis==4.35.2",
     "hypothesis==6.170.32",
+    "jsonschema-rs==0.65.0",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -470,6 +472,7 @@ protected_modules = [
     "capabilities.people.plugin",
     "capabilities.directory.plugin",
     "capabilities.queue.plugin",
+    "capabilities.product_catalog.plugin",
 ]
 allowed_importers = []
 unmatched_ignore_imports_alerting = "error"
@@ -535,12 +538,14 @@ name = "(r) Capabilities are independent of each other, above the audit capabili
 # decisions/plugin-architecture.md: a capability may use another only through a layer below it and
 # only through that capability's api.py (contract s). Audit is the shared bottom layer; cloud accounts,
 # managed content and people are shared layers above it, used by the top layer (on-call takes its
-# Account type from people); a new capability joins the top layer here by review. The directory sits
+# Account type from people); on-call is one layer lower than the product catalogue, which holds its
+# schedule references; a new capability joins the top layer here by review. The directory sits
 # beside audit at the bottom: people reads each identity provider through it.
 type = "layers"
 containers = ["capabilities"]
 layers = [
-    "ai_writing | oncall | queue | webhooks",
+    "ai_writing | product_catalog | queue | webhooks",
+    "oncall",
     "cloud_accounts | managed_content | people",
     "audit | directory",
 ]
@@ -549,7 +554,7 @@ layers = [
 id = "capability-api-only"
 name = "(s) A capability imports another capability through its api.py only"
 type = "forbidden"
-source_modules = ["capabilities.ai_writing", "capabilities.oncall", "capabilities.people", "capabilities.webhooks"]
+source_modules = ["capabilities.ai_writing", "capabilities.oncall", "capabilities.people", "capabilities.product_catalog", "capabilities.webhooks"]
 forbidden_modules = [
     "capabilities.audit.adapters",
     "capabilities.audit.domain",
@@ -569,6 +574,14 @@ forbidden_modules = [
     "capabilities.managed_content.service",
     "capabilities.managed_content.settings",
     "capabilities.managed_content.store",
+    "capabilities.oncall.adapters",
+    "capabilities.oncall.domain",
+    "capabilities.oncall.interfaces",
+    "capabilities.oncall.providers",
+    "capabilities.oncall.schemas",
+    "capabilities.oncall.service",
+    "capabilities.oncall.settings",
+    "capabilities.oncall.store",
     "capabilities.people.domain",
     "capabilities.people.providers",
     "capabilities.people.settings",

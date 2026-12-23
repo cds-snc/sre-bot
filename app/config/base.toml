@@ -507,6 +507,7 @@ oncall = true
 ai_writing = true
 webhooks = true
 notify_key_leak = true
+product_catalog = true
 
 [plugins.cloud_operations]
 # No plugin yet: the AWS surfaces are still legacy modules (TASK-88).

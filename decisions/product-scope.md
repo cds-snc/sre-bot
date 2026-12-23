@@ -19,7 +19,7 @@ The bot was named for site reliability engineering and the root README described
 
 | Area | Packages |
 | --- | --- |
-| Incident response | `incident`, `webhooks`, `oncall` capability (with the self-managed rotations, an on-call schedule source, and `/sre rotations`, [oncall.md](oncall.md)), `oncall_sync`, `ai_writing` capability, `notify_key_leak` (the GC Notify API-key leak response) |
+| Incident response | `incident`, `webhooks`, `oncall` capability (with the self-managed rotations, an on-call schedule source, and `/sre rotations`, [oncall.md](oncall.md)), `oncall_sync`, `ai_writing` capability, `notify_key_leak` (the GC Notify API-key leak response), `product_catalog` capability ([product-catalog.md](product-catalog.md)) |
 | Cloud operations | AWS account health, spending, Lambda surfaces; the `cloud_accounts` capability (AWS, then Azure read-only); findings to owners, guardrail evidence, cost per owner (TASK-230) |
 | Platform access | `access` umbrella, AWS Identity Center, Google Workspace provisioning; GitHub, Entra and SCIM platforms, eligibility policies, time-limited and break-glass grants, reviews (TASK-166) |
 | Workplace utilities | `talent`, ATIP, `secret`, `geolocate`, `rant` |
@@ -59,3 +59,4 @@ A capability belongs to the area of its consumers; one used by two or more areas
 - 2026-11-30: `notify_key_leak` is in incident response (TASK-37.3.1, human).
 - 2026-12-16: direction for small SRE teams at enterprise scale across incident response, cloud estates (AWS, Azure, GitHub) and SaaS access; delegation to owners through the catalogue, decided with the Backstage work; GC Cloud Guardrails as the access and cloud baseline; order: incident work, the paging decision (TASK-146), platform access (TASK-166), cloud operations (TASK-230) (human).
 - 2026-12-17: the 2026-12-16 comparison with a commercial incident management platform recorded: not adopted, its fitting features became TASK-226 to TASK-229 (human).
+- 2026-12-23: `product_catalog` is in incident response, for on-call only for now; ownership across products still follows the Backstage work (TASK-165.1.1, human).

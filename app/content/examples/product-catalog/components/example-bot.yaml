@@ -1,0 +1,13 @@
+# One deployable service with its own on-call schedule: the usual case.
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: example-bot
+  annotations:
+    sre-bot/title-en-US: Example bot
+    sre-bot/title-fr-FR: Robot exemple
+    sre-bot/on-call: opsgenie:00000000-0000-0000-0000-000000000000
+spec:
+  type: service
+  lifecycle: production
+  owner: group:example-org/example-operations

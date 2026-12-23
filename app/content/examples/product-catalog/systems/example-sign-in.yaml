@@ -1,0 +1,12 @@
+# Several components run and presented as one service, with one on-call schedule and one contact.
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: example-sign-in
+  annotations:
+    sre-bot/title-en-US: Example sign-in
+    sre-bot/title-fr-FR: Connexion exemple
+    sre-bot/on-call: opsgenie:11111111-1111-1111-1111-111111111111
+    sre-bot/contacts: slack-group:T00000000/S11111111
+spec:
+  owner: group:example-org/example-identity

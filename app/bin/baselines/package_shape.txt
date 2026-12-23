@@ -20,3 +20,6 @@ capabilities/directory:readme-consumers
 
 # TASK-165.2.5 is the first consumer of capabilities.queue; the entry goes once its README names that feature package.
 capabilities/queue:readme-consumers
+
+# TASK-165.1.3 is the first consumer of capabilities.product_catalog; the entry goes once its README names that feature package.
+capabilities/product_catalog:readme-consumers

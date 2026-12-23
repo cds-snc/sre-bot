@@ -1,0 +1,17 @@
+# A component reached through contacts only. It has its own file because its contacts are its own;
+# the system it belongs to is a product of its own.
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: example-website
+  annotations:
+    sre-bot/title-en-US: Example website
+    sre-bot/title-fr-FR: Site Web exemple
+    sre-bot/contacts: |
+      rotations:example-website-help
+      slack-group:T00000000/S00000000
+spec:
+  type: website
+  lifecycle: production
+  owner: group:example-org/example-web
+  system: example-sign-in

@@ -136,8 +136,9 @@ check-task-references:
 check-exactly-once: # Fail on a claim of exactly-once delivery in app/ or decisions/ (decisions/reliability.md)
 	uv run python -m bin.check_exactly_once
 
-check-content-schemas: # Fail when a content kind's checked-in schema drifts or any content file fails its kind
+check-content-schemas: # Fail when a content kind's checked-in schema drifts or any content file fails its kind or Backstage's own schemas
 	uv run python -m bin.check_content_schemas
+	uv run python -m bin.check_backstage_entities
 
 export-content-schemas: # Regenerate the checked-in content schemas; pass DIR=path to also export them elsewhere
 	uv run python -m bin.check_content_schemas --write $(if $(DIR),--export $(DIR))

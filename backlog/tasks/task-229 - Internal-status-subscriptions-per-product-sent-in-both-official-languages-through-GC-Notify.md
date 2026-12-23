@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T21:45:00Z'
+updated_date: '2026-12-23T15:50:00Z'
 labels:
   - incident
   - comms
@@ -26,3 +27,9 @@ Roadmap ruling (human, 2026-12-16): the bot is the operations platform that lets
 - [ ] #1 A person can subscribe to and unsubscribe from a product's internal status
 - [ ] #2 An approved status update for an incident affecting the product reaches its subscribers in the configured languages
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23 (human, scope ruling): until TASK-165.1.5, the catalogue lists on-call products only, so this works for those products.
+<!-- SECTION:NOTES:END -->
