@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T21:45:00Z'
+updated_date: '2026-12-23T15:50:00Z'
 labels:
   - webhooks
   - incident
@@ -29,3 +30,9 @@ Roadmap ruling (human, 2026-12-16): the bot is the operations platform that lets
 - [ ] #2 Alerts for other products, and alerts after the window ends, behave as before
 - [ ] #3 An incident for a product under an active window shows the window
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23 (human, scope ruling): until TASK-165.1.5, the catalogue lists on-call products only, so this works for those products.
+<!-- SECTION:NOTES:END -->

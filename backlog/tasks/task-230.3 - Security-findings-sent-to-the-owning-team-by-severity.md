@@ -4,12 +4,13 @@ title: Security findings sent to the owning team by severity
 status: To Do
 assignee: []
 created_date: '2026-12-16T21:45:00Z'
+updated_date: '2026-12-23T15:50:00Z'
 labels:
   - cloud
   - security
 dependencies:
   - TASK-37.3
-  - TASK-165.1
+  - TASK-165.1.5
 parent_task_id: TASK-230
 priority: medium
 ordinal: 642000
@@ -26,3 +27,9 @@ Roadmap ruling (human, 2026-12-16): the bot is the operations platform that lets
 - [ ] #1 A finding reaches the resource owner's channel, and SRE when no owner is known
 - [ ] #2 The severity-to-action mapping is configuration
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23 (human, scope ruling): resource owners come with TASK-165.1.5; the bot's own catalogue holds on-call products only.
+<!-- SECTION:NOTES:END -->

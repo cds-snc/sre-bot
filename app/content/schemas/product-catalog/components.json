@@ -1,0 +1,138 @@
+{
+  "$defs": {
+    "ComponentSpec": {
+      "description": "What the bot reads of a component.",
+      "properties": {
+        "owner": {
+          "description": "The team that owns the product, as a group reference such as group:<namespace>/<team>.",
+          "title": "Owner",
+          "type": "string"
+        },
+        "system": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The system the component belongs to; it needs no file here.",
+          "title": "System"
+        }
+      },
+      "required": [
+        "owner"
+      ],
+      "title": "ComponentSpec",
+      "type": "object"
+    },
+    "ProductAnnotations": {
+      "additionalProperties": true,
+      "description": "The bot's own fields; every other annotation is accepted and not read.",
+      "properties": {
+        "sre-bot/contacts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Who to bring in besides the on-call people, one per line: <system>:<schedule id> or slack-group:<tenant>/<group id>.",
+          "title": "Sre-Bot/Contacts"
+        },
+        "sre-bot/on-call": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The schedule of who responds to its incidents, as <system>:<schedule id>.",
+          "title": "Sre-Bot/On-Call"
+        },
+        "sre-bot/title-en-US": {
+          "description": "The product's name in English.",
+          "minLength": 1,
+          "title": "Sre-Bot/Title-En-Us",
+          "type": "string"
+        },
+        "sre-bot/title-fr-FR": {
+          "description": "The product's name in French.",
+          "minLength": 1,
+          "title": "Sre-Bot/Title-Fr-Fr",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sre-bot/title-en-US",
+        "sre-bot/title-fr-FR"
+      ],
+      "title": "ProductAnnotations",
+      "type": "object"
+    },
+    "ProductMetadata": {
+      "description": "The product's name in the catalogue and the bot's fields.",
+      "properties": {
+        "annotations": {
+          "$ref": "#/$defs/ProductAnnotations"
+        },
+        "name": {
+          "description": "The entity's name; it equals the file name without the .yaml extension.",
+          "maxLength": 63,
+          "pattern": "^[a-z0-9]+(?:[-_.]+[a-z0-9]+)*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "namespace": {
+          "default": "default",
+          "description": "The entity's namespace.",
+          "maxLength": 63,
+          "pattern": "^[a-z0-9]+(?:-+[a-z0-9]+)*$",
+          "title": "Namespace",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "annotations"
+      ],
+      "title": "ProductMetadata",
+      "type": "object"
+    }
+  },
+  "description": "A product that is one deployable service, as a Backstage Component.",
+  "properties": {
+    "apiVersion": {
+      "description": "The version of the entity format.",
+      "title": "Apiversion",
+      "type": "string"
+    },
+    "kind": {
+      "const": "Component",
+      "title": "Kind",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/ProductMetadata"
+    },
+    "spec": {
+      "$ref": "#/$defs/ComponentSpec"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "title": "ComponentFile",
+  "type": "object"
+}

@@ -2,8 +2,8 @@
 
 Files are untrusted input. A file is read only when it is a regular ``.yaml`` file under
 the kind's own directory, within the size limit; it is parsed with a safe loader that
-refuses duplicate mapping keys, checked for its ``kind`` and ``version``, then validated
-by the kind's file model. Every problem is collected and raised once, so a deployment
+refuses duplicate mapping keys, checked for its header (``kind`` and ``version``, or the
+entity envelope the kind declares), then validated by the kind's file model. Every problem is collected and raised once, so a deployment
 fixes them in one pass; a problem names the file and field, never the input value.
 """
 
@@ -16,7 +16,15 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from contracts.content import ContentCatalogue, ContentDocument, ContentKind, ContentLoadError, ContentProblem
+from contracts.content import (
+    ContentCatalogue,
+    ContentDocument,
+    ContentKind,
+    ContentLoadError,
+    ContentProblem,
+    EntityDocument,
+    EntityHeader,
+)
 
 YAML_SUFFIX = ".yaml"
 
@@ -96,7 +104,7 @@ class ContentLoader:
                 continue
             item_id, built = item
             if item_id in items:
-                problems.append(ContentProblem(kind.key, name, "id", f"duplicates the id of {origins[item_id]}"))
+                problems.append(ContentProblem(kind.key, name, kind.id_field, f"duplicates the id of {origins[item_id]}"))
                 continue
             items[item_id] = built
             origins[item_id] = name
@@ -178,28 +186,45 @@ class ContentLoader:
 
     def _validate(
         self, kind: ContentKind[Any, Any], document: dict[str, Any], path: Path, name: str, problems: list[ContentProblem]
-    ) -> ContentDocument | None:
-        before = len(problems)
-        if document.get("kind") != kind.key:
-            problems.append(ContentProblem(kind.key, name, "kind", f"must be {kind.key}, the kind of its directory"))
-        version = document.get("version")
-        if isinstance(version, bool) or version not in kind.versions:
-            supported = ", ".join(str(number) for number in sorted(kind.versions))
-            problems.append(ContentProblem(kind.key, name, "version", f"unsupported version; supported: {supported}"))
-        if len(problems) > before:
+    ) -> ContentDocument | EntityDocument | None:
+        header = self._native_header(kind, document) if kind.header is None else self._entity_header(kind.header, document)
+        if header:
+            problems.extend(ContentProblem(kind.key, name, field, message) for field, message in header)
             return None
         try:
-            model: ContentDocument = kind.model.model_validate(document)
+            model: ContentDocument | EntityDocument = kind.model.model_validate(document)
         except ValidationError as error:
             problems.extend(
                 ContentProblem(kind.key, name, ".".join(str(part) for part in detail["loc"]), detail["msg"])
                 for detail in error.errors()
             )
             return None
-        if model.id != path.stem:
-            problems.append(ContentProblem(kind.key, name, "id", "must equal the file name without its extension"))
+        if model.file_name != path.stem:
+            problems.append(ContentProblem(kind.key, name, kind.id_field, "must equal the file name without its extension"))
             return None
         return model
+
+    @staticmethod
+    def _native_header(kind: ContentKind[Any, Any], document: Mapping[str, Any]) -> list[tuple[str, str]]:
+        """Return what is wrong with the ``kind`` and ``version`` of a native file, as fields and messages."""
+        wrong: list[tuple[str, str]] = []
+        if document.get("kind") != kind.key:
+            wrong.append(("kind", f"must be {kind.key}, the kind of its directory"))
+        version = document.get("version")
+        if isinstance(version, bool) or version not in kind.versions:
+            supported = ", ".join(str(number) for number in sorted(kind.versions))
+            wrong.append(("version", f"unsupported version; supported: {supported}"))
+        return wrong
+
+    @staticmethod
+    def _entity_header(header: EntityHeader, document: Mapping[str, Any]) -> list[tuple[str, str]]:
+        """Return what is wrong with the ``apiVersion`` and ``kind`` of an entity file, as fields and messages."""
+        wrong: list[tuple[str, str]] = []
+        if document.get("apiVersion") not in sorted(header.api_versions):
+            wrong.append(("apiVersion", f"unsupported version; supported: {', '.join(sorted(header.api_versions))}"))
+        if document.get("kind") != header.kind:
+            wrong.append(("kind", f"must be {header.kind}, the kind of its directory"))
+        return wrong
 
     def _relative(self, path: Path) -> str:
         try:

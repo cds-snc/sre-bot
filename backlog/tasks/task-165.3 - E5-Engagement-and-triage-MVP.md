@@ -4,12 +4,13 @@ title: E5 Engagement and triage MVP
 status: To Do
 assignee: []
 created_date: '2026-11-03T18:58:00Z'
-updated_date: '2026-12-18T16:27:00Z'
+updated_date: '2026-12-23T15:58:00Z'
 labels:
   - incident
 milestone: m-7
 dependencies:
-  - TASK-165.1
+  - TASK-165.1.1
+  - TASK-165.1.2
   - TASK-165.2
 references:
   - decisions/incident-coordination.md
@@ -45,6 +46,10 @@ Deliver the first coordinated-incident workflow before workstreams or playbooks 
 2026-12-11 (TASK-215, SEC.2d plan v2, human): the WAF's 8 KB body rule no longer blocks on /api/v1/ (it only labels there; the app's 512 KiB cap is the body limit, security.md Edge limits). This task's API bodies need no scope-down decision; the per-address edge limit on /api/v1/ is waf_api_rate_limit_per_address (default 6,000 per 5 min), to be reset from measured Backstage volume.
 
 2026-12-18 (TASK-165.2.7 plan v2, human): for this task's planning: (1) a member=me filter on GET /api/v1/incidents (large-scale-incident-analysis.md :1628), left out of TASK-165.2.7; (2) a privileged incident.member.manage permission for the security tier, once a chat caller can hold a declared permission (after TASK-83.8); (3) name TASK-34's first consumer, Slack-first (TASK-165.2.5 is deferred and incident members need no queue); (4) a /members sub-resource with its first HTTP writer.
+
+2026-12-23 (human, TASK-165.1 decision session): an engagement names a product, which is a Backstage Component or System, stored as its full entity reference. This task waits on TASK-165.1.1 and TASK-165.1.2 only.
+
+2026-12-23 (human, scope ruling): the catalogue holds on-call products only, so an engagement may name a product that has no file; this task's plan settles how. A file is not a precondition.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

@@ -59,6 +59,7 @@ The app is the organisation's internal operations platform, with incident respon
 | [languages.md](languages.md) | Which languages a message uses: instance languages for shared messages, the user's choice for direct interactions | target |
 | [organisation-content.md](organisation-content.md) | choosing configuration, code or content, and a content kind's source; rules every kind follows | target |
 | [provisioned-content.md](provisioned-content.md) | content as files: format, schema, loading, ownership, rollback with the image | target |
+| [product-catalog.md](product-catalog.md) | the products with on-call people or contacts: identity, Backstage's file format, what changes when Backstage is the source | target |
 | [managed-content.md](managed-content.md) | content as records changed in flight: validated, authorised, versioned, audited writes; untrusted reads; schema evolution | target |
 | [migration.md](migration.md) | The strangler plan for `app/modules/`: rebuild by surface, non-layer directories | now |
 

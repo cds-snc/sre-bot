@@ -6,12 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T21:45:00Z'
+updated_date: '2026-12-23T15:50:00Z'
 labels:
   - webhooks
   - incident
 dependencies:
   - TASK-37.3
-  - TASK-165.1
+  - TASK-165.1.5
 priority: medium
 ordinal: 630000
 ---
@@ -27,3 +28,9 @@ Roadmap ruling (human, 2026-12-16): the bot is the operations platform that lets
 - [ ] #1 GitHub deployment events and the bot's own deploys are stored as change events mapped to a product
 - [ ] #2 An incident shows the changes to its product within the configured look-back period
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23 (human, scope ruling): mapping a repository's deployment to its product needs repositories, which come with TASK-165.1.5; the bot's own catalogue holds on-call products only.
+<!-- SECTION:NOTES:END -->

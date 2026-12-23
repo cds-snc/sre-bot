@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from contracts.content import ContentDocument, ContentKind
+from contracts.content import ContentDocument, ContentKind, EntityDocument, EntityHeader
 
 
 class WidgetDocument(ContentDocument):
@@ -39,3 +39,21 @@ def write_item(root: Path, kind: ContentKind, relative: str, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
+
+
+class PartDocument(EntityDocument):
+    """File model of the test-only kind whose files carry an entity envelope."""
+
+
+PARTS = ContentKind(
+    owner="probe",
+    name="parts",
+    model=PartDocument,
+    build=lambda document: document.metadata.namespace,
+    header=EntityHeader(api_versions=frozenset({"probe.example/v1", "probe.example/v2"}), kind="Part"),
+)
+
+
+def part_text(name: str, *, api_version: str = "probe.example/v1", kind: str = "Part", extra: str = "") -> str:
+    """Return the text of an entity file for the test-only entity kind; ``extra`` is appended as top-level YAML."""
+    return f"apiVersion: {api_version}\nkind: {kind}\nmetadata:\n  name: {name}\n{extra}"

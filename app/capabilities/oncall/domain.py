@@ -28,6 +28,8 @@ from capabilities.people.api import Account
 
 OPSGENIE = "opsgenie"
 ROTATIONS = "rotations"
+# Every system a ``ScheduleReference`` may name: one per schedule source the lookup is built over.
+SCHEDULE_SYSTEMS = frozenset({OPSGENIE, ROTATIONS})
 SLACK_PLATFORM = "slack"
 # Swap any shift and record anyone's time off (decisions/authorization.md); members act on their own without it.
 MANAGE_PERMISSION = "oncall.rotation.manage"

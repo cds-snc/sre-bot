@@ -17,10 +17,13 @@ The rules below were checked against six cases: a CVE, a compromised credential,
 
 ### One incident per event
 
-- A coordinating incident is an ordinary incident. Products take part through **engagements**, which it owns and which name a product, never a repository. Closing an engagement never closes the incident.
+- A coordinating incident is an ordinary incident. Products take part through **engagements**, which it owns and which name a product ([product-catalog.md](product-catalog.md)), never a repository. Closing an engagement never closes the incident.
+- **What no product team owns is engaged as `unowned`**, held by the coordinator with its reason, so it stays visible until someone takes it. An engagement never targets a person.
+- **The affected assets of an engagement are records of their own**, never a list on it. A person confirms each one, whoever proposed it.
 - **Findings** are optional records inside a coordinating incident, for a report with many issues. Each carries a reference to its source. They are never a vulnerability register and nothing is imported from scanners. A finding does not list its products: they are read from its action items.
 - **Action items** are the incident's one task record ([incident-management.md](incident-management.md)). Progress per repository lives on them. An item lives on the incident doing the work and carries the root incident's id.
 - **An embargo covers the whole incident.** Disclosure dates are tracked and reminded; a date never publishes anything.
+- **Tracking stays as confidential as the incident.** While an incident has the security flag or an embargo, no issue is created in a public repository and none of its text is sent there. The repository's visibility is read at that moment, and one that cannot be read counts as public.
 
 ### Who may see an incident
 
@@ -79,10 +82,12 @@ One function, `can_view` in the incident feature's `core/`, decides, and every r
 
 Ticket: TASK-165. Tolerated until it closes:
 
-- no members, engagements, findings or embargo, so only the two permissions and the conversation decide.
+- no members, engagements, findings or embargo, so only the two permissions and the conversation decide;
+- no tracking issue is created from an incident yet (TASK-147), so nothing enforces the confidentiality rule.
 
 **Changes:**
 - 2026-12-14: Accepted (TASK-165.2 plan v2, human).
 - 2026-12-14: TASK-165.2.2 (TASK-165.2 plan v2, human): a command reads the incident of the conversation it is run in; turning the security flag off needs a configured role.
 - 2026-12-14: TASK-218 (human): a security incident's conversation can be private by configuration; the incident list stays open to the organisation and shows security incidents.
 - 2026-12-18: TASK-165.2.7 (plan v2, human): role membership computed on each read and members added by hand stored; a fresh check, an inactive person no member; `member_change_roles`; a private conversation follows the members added by hand; audit events for add and remove.
+- 2026-12-23: TASK-165.1 decision session (human): unowned work is an engagement the coordinator holds, never a person; assets are records of their own; tracking issues of a flagged or embargoed incident never reach a public repository.

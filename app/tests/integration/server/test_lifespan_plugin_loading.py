@@ -50,6 +50,7 @@ ENABLED_PLUGINS = {
     "directory",
     "managed_content",
     "people",
+    "product_catalog",
     "queue",
     "notify_key_leak",
 }
