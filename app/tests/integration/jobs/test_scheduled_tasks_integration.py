@@ -38,9 +38,10 @@ class TestScheduledTasksInitialization:
         """Two 5-minute jobs, one 2-hour job and one daily job (00:00) are scheduled."""
         scheduled_tasks.init(MagicMock(), MagicMock())
 
-        assert set(schedule_builders) == {(300,), (7200,), ()}
+        # The 2-hour leased provisioning is checked every due_check_seconds (60) and runs when due.
+        assert set(schedule_builders) == {(300,), (60,), ()}
         assert schedule_builders[(300,)].seconds.do.call_count == 2
-        assert schedule_builders[(7200,)].seconds.do.call_count == 1
+        assert schedule_builders[(60,)].seconds.do.call_count == 1
         daily = schedule_builders[()].day.at
         assert [call.args for call in daily.call_args_list] == [("00:00",)]
         assert daily.return_value.do.call_count == 1

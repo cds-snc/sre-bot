@@ -68,15 +68,22 @@ class _ScheduleBackgroundJobRegistry(BackgroundJobRegistry):
         if run_at_start and lease_ttl is not None:
             raise ValueError(f"run_at_start is for Tier-1 jobs only; leased job {job_name} cannot ask for it")
         job_to_run, min_hold = _leased_or_plain(job_name, job, lease_ttl, every=every)
-        seconds = int(every.total_seconds())
-        scheduled = schedule_lib.every(seconds).seconds.do(safe_run(job_to_run))
+        tick = every
+        due_check: timedelta | None = None
+        if lease_ttl is not None:
+            check = timedelta(seconds=get_scheduler_settings().due_check_seconds)
+            if every > check:
+                job_to_run = _when_due(job_name, job_to_run, every=every)
+                tick = due_check = check
+        scheduled = schedule_lib.every(int(tick.total_seconds())).seconds.do(safe_run(job_to_run))
         if run_at_start:
             scheduled.tag(_RUN_AT_START_TAG)
         logger.debug(
             "background_job_scheduled",
             job_name=job_name,
             cadence="interval",
-            every_seconds=seconds,
+            every_seconds=int(every.total_seconds()),
+            due_check_seconds=_seconds(due_check),
             lease_ttl_seconds=_seconds(lease_ttl),
             lease_min_hold_seconds=_seconds(min_hold),
             run_at_start=run_at_start,
@@ -127,6 +134,34 @@ def _leased_or_plain(
     leased.__module__ = job.__module__
     leased.__name__ = getattr(job, "__name__", "leased_job")
     return leased, min_hold
+
+
+def _when_due(job_name: str, job: Callable[[], None], *, every: timedelta) -> Callable[[], None]:
+    """Return the leased job gated by its due record, so it runs about one interval after the fleet's last start.
+
+    The due record `scheduler-due:<job_name>` is a lease of interval - [scheduler]
+    lease_hold_margin_seconds that is acquired on a due check and never released: while
+    it lives the job is not due, on any replica, across deploys. A run therefore starts
+    at most the margin early and at most one due check late; the margin keeps the
+    whole-second expiry and the replicas' unaligned checks from pushing every run a
+    check later, which would drift the cadence by up to a check per interval. A check that acquires it
+    runs the leased job, whose run lease still keeps two runs apart; a run that fails, or
+    finds the run lease held, still consumes the interval. An overdue job runs once. A
+    store that cannot be read fails closed, so the job is not due (decisions/reliability.md).
+    """
+    margin = get_scheduler_settings().lease_hold_margin_seconds
+    due_store = get_lease_store(int(every.total_seconds()) - margin)
+    due_key = f"scheduler-due:{job_name}"
+
+    def when_due() -> None:
+        if due_store.acquire(due_key) is None:
+            return
+        job()
+
+    # safe_run logs the module and name of the job it wraps.
+    when_due.__module__ = job.__module__
+    when_due.__name__ = getattr(job, "__name__", "due_job")
+    return when_due
 
 
 def safe_run(job: Callable[..., Any]) -> Callable[..., None]:
