@@ -12,7 +12,7 @@ services:
     working_dir: /home/dynamodblocal
   # Valkey 8, the engine of the production rate-limit cache, for the RateLimiter conformance suite.
   valkey:
-    image: "valkey/valkey:8.1@sha256:d7fbb828d41b0d6859be1f33d53f65b5f7c3f07a4052e6b83b3b3664d2f147cd"
+    image: "valkey/valkey:8.1@sha256:77155c89fcd7fd7a2c129f308630ca0807dc152b913897c7b03e5cfc29197dc0"
     container_name: valkey
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
